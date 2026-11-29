@@ -894,6 +894,11 @@ class Scan(unittest.TestCase):
         self.assertEqual((store["github"]["invented-owner/lantern"]["tag"], store["github"]["invented-owner/lantern"]["v"]), ("v2.1", 2))
         self.net.asked.clear()
         self.assertEqual(updates.scan(rows, "", self.net, store, now=self.now + 60)["github"]["asked"], 0)      # asked a minute ago: kept
+        # MT85: a scan the owner pressed for asks a repository again after a few minutes; a scan at a start, after half a day.
+        self.assertEqual(updates.scan(rows, "", self.net, store, now=self.now + 600)["github"]["asked"], 0)
+        self.assertEqual(updates.scan(rows, "", self.net, store, now=self.now + 600, github_again=updates.GITHUB_PRESSED)["github"]["asked"], 1)
+        self.assertEqual(updates.scan(rows, "", self.net, store, now=self.now + 660, github_again=updates.GITHUB_PRESSED)["github"]["asked"], 0)
+        self.assertEqual([h.get("If-None-Match") for u, h in self.net.asked if "api.github.com" in u][-1], 'W/"abc"')      # with the mark of the answer it has
         self.net.answers["/repos/invented-owner/lantern/releases?"] = (404, {}, None)
         updates.scan(rows, "", self.net, store, now=self.now + 120, force=True)
         self.assertEqual(updates.verdict(rows[0], store)["text"], "GitHub shows no release for this repository (no such repository, or it is private)")

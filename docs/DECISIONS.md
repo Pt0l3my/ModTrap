@@ -109,6 +109,7 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   Install mods is taken in by its run).
   MT84 (a newer version's installer shows, and begins with, what the older version was installed with: by the
   answers noted at its install, or, without a note, by its files, shown only).
+  MT85 ("Scan for updates" in the Updater list's own header; a pressed scan asks GitHub afresh; "Health scan").
 - **Open.** Nothing. Followed meanwhile, for the owner to confirm: MT12 (no session link in commits), MT13 (the
   reference system).
 
@@ -2361,3 +2362,22 @@ updater and installer page)"
   that does not tell them apart. This is shown and not chosen: it is read from files, not from what was answered.
 - A mod ModTrap installed through an installer before this version is covered while its unpacked copy is kept
   (the newest fifty installs, MT81): the answers are read from that copy.
+
+## MT85
+
+**"Scan for updates" in the Updater list's own header; the top bar's two buttons say what each is** · *2026-11-29 · The owner's report and request*
+
+**Owner's words.** "what does scan and rescan do, is it only for health? I have no way to refresh updater to check
+what mods have been updated. Can you add scan for mod updates button?"
+
+**Settled** (DESIGN§44, WHY§154; the owner may overrule any of it):
+
+- **The button was there and out of sight.** "Scan for updates" stood in the card at the top of the Updater
+  list. Since the lists begin at their bottom (MT79), that card is some hundreds of rows above what is shown. The
+  button, "Stop the scan" and one line of how the scan stands (going and at what; when the last one was and how
+  many updates are out) are now in the list's own header, beside its arrows, which stays in sight.
+- **A scan the owner presses for asks afresh.** Nexus is asked at every scan when each mod last had a new file.
+  GitHub was asked about a repository at most once in half a day, which a press for "now" did not mean: a
+  pressed scan asks a repository again once five minutes have passed. A scan at a start keeps the half day.
+- **The top bar.** "Rescan" reads the modlist again from MO2's files, and its hint says that it neither looks for
+  updates nor scans for health. "Scan" is named "Health scan", which is what it is.

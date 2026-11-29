@@ -176,6 +176,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 151 | 2026-11-28 | The version in a download's name is not always the file's; the code at its end is the file | FACT | #updates #add |
 | 152 | 2026-11-28 | A run that hands its work over must look again; better that it does not hand it over | FACT | #updates #add #page |
 | 153 | 2026-11-28 | What an older version was installed with: a note where there is one, the files where there is none | METHOD | #add #updates #page |
+| 154 | 2026-11-29 | A list that opens at its bottom hides what stands at its top | FACT | #page #updates |
 
 ## Entries
 
@@ -4219,3 +4220,21 @@ them; the addresses were read by a session that can), and the time the second pa
   mod it adds, and MO2 rewrites it; ModTrap's own folder is where its notes on a mod live.
 - Checked in a browser on an invented list: an option marked by the files, highlighted, the installer's own
   suggestion left chosen. The note's path is covered by tests through two updates and a rename.
+
+### 154. A list that opens at its bottom hides what stands at its top
+
+`2026-11-29` · FACT · `#page #updates` · refs: MT85, MT79, MT37, DESIGN§44, DESIGN§37, WHY§145, WHY§147
+
+- FACT (the code): the Updater list's scan button, its Nexus key and its Wabbajack file stood in cards above the
+  rows, inside the pane that scrolls. MT79 made every list begin at its bottom. On the owner's list that put the
+  button 3,600 rows up, on a page whose header showed only two arrows. The owner took it that there was none.
+- This is the cost of MT79 that was not counted then: whatever a list's top holds besides rows is hidden by it.
+  The Mods and Plugins lists hold nothing there; the Updater list did.
+- So what is pressed often goes in the header, which does not scroll: the scan, its stop, and a line of its
+  state. The cards stay at the list's top, one press on ▲ away, for what is set once (the key, the list's file).
+- FACT (the code): a scan asked GitHub about a repository only if the last asking was over twelve hours ago,
+  pressed or not. Nexus has no such rule: each scan asks when every mod last had a new file. A repository
+  asked again with the mark of the answer ModTrap holds answers "not changed", which costs none of GitHub's
+  hourly allowance, so asking again at a press is cheap. Five minutes keeps a second press from asking twice.
+- The names: "Rescan" and "Scan" in the top bar, and "Scan for updates" out of sight, read as one thing with
+  three names. Each now says what it does where it stands.

@@ -468,6 +468,16 @@ class PageTests(unittest.TestCase):
         self.assertIn("this is told by the files, and what is chosen to begin with is the installer's own suggestion", self.js)
         self.assertRegex(self.css, r"\.iopt\.before \{[^}]*box-shadow")
 
+    def test_scan_for_updates_is_in_the_updater_lists_own_header(self):
+        """MT85: the list opens at its bottom (MT79); a button at the list's top is then out of sight."""
+        head = re.search(r'<section id="tab-updates".*?<div class="scroll">', self.html, re.S).group(0)
+        for wanted in ('id="updates-scan"', ">Scan for updates</button>", 'id="updates-stop"', 'id="updates-scan-said"'):
+            self.assertIn(wanted, head)
+        self.assertIn('$("updates-scan").addEventListener("click", scanUpdates);', self.js)
+        self.assertIn("  updatesBar();", self.js)
+        self.assertIn(">Health scan</button>", self.html)                    # the top bar's two buttons say what each is
+        self.assertIn("It does not look for updates", self.html)
+
     def test_what_says_modtrap_is_at_work_keeps_moving_where_the_pc_asks_for_less_motion(self):
         """MT72: a spinner that stands still reads as stuck. Only what is for show stands still."""
         still = " ".join(re.findall(r"@media \(prefers-reduced-motion: reduce\) \{(.*?)\}\s*\}", self.css, re.S))

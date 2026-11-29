@@ -33,8 +33,8 @@
       <select id="profile" title="Profile: which of this modlist's profiles to read" hidden></select>
       <button type="button" id="browse" title="Look for the modlist's folder on this PC">Browse…</button>
       <button type="submit">Open</button>
-      <button type="button" id="rescan" title="Read the modlist again, after you have changed something in MO2" hidden>Rescan</button>
-      <button type="button" id="scan-list" title="Look through the whole modlist for the same mod twice, mods that do nothing where they stand, and files this game does not load. It only reads. What it finds is on the Health tab." hidden>Scan</button>
+      <button type="button" id="rescan" title="Reads the modlist again from MO2's files: its mods, plugins and load order. For after you changed something in MO2. It does not look for updates (that is “Scan for updates”, on the Updater list) and it is not the Health scan" hidden>Rescan</button>
+      <button type="button" id="scan-list" title="Look through the whole modlist for the same mod twice, mods that do nothing where they stand, and files this game does not load. It only reads. What it finds is on the Health tab." hidden>Health scan</button>
     </form>
   </div>
   <div id="summary" class="summary" hidden>
@@ -286,7 +286,9 @@
   <section id="tab-updates" class="tab" hidden>
     <div class="tools slim">
       <span class="listnav"><button type="button" class="navbtn" data-list="updates" data-to="top" title="To the top of the list" aria-label="To the top of the list">▲</button><button type="button" class="navbtn" data-list="updates" data-to="bottom" title="To the bottom of the list" aria-label="To the bottom of the list">▼</button></span>
-      <span class="dim small">the Updater list: to its top, or to its bottom</span>
+      <button type="button" id="updates-scan" class="primary" title="Asks Nexus and GitHub now whether the modlist's mods have newer files. It only asks and reads: nothing in the modlist changes">Scan for updates</button>
+      <button type="button" id="updates-stop" title="Stops the scan; what was asked so far is kept" hidden>Stop the scan</button>
+      <span id="updates-scan-said" class="dim small"></span>
     </div>
     <div class="scroll">
       <div id="updates-head" class="pad"></div>

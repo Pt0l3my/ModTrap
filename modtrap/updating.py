@@ -731,8 +731,10 @@ class Updating:
             try:
                 if key and not only:
                     self._account()
+                # A scan the owner pressed for asks GitHub afresh (MT85): what was asked at the last start, hours
+                # ago, is not what "scan now" means. An answer that has not changed costs none of GitHub's allowance.
                 updates.scan(rows, key, self.net, self.store, progress=lambda t: self.work.update(text=t), stopped=self._stop.is_set,
-                             force=bool(only))
+                             force=bool(only), github_again=updates.GITHUB_PRESSED if why == "asked for" else None)
                 with self._lock:
                     self.work = {"state": "idle", "text": "", "started": 0.0, "error": ""}
             except Exception as e:

@@ -1183,10 +1183,43 @@ async function loadUpdates() {
     || Object.keys((d.watch || {}).waiting || {}).length)) state.updatesTimer = setTimeout(loadUpdates, 2000);
 }
 function upFilter(key, value) { state.upFilter = Object.assign({ state: "", origin: "", on: false, fav: false, text: "" }, state.upFilter, { [key]: value }); renderUpdates(true); }
+// "Scan for updates" (MT85): in the list's own header, which stays in sight wherever the list is scrolled to, and in
+// the card at the list's top. One press asks Nexus and GitHub now.
+async function scanUpdates() {
+  const d = state.updates;
+  if (!d) return;
+  const num = (n) => (n || 0).toLocaleString("en-GB");
+  const nexus = (d.hosts || {}).nexus || 0, github = (d.hosts || {}).github || 0;
+  if (!nexus && !github) {
+    // Nothing can be asked: said at once (WHY§107). Nexus itself needs no key (MT44).
+    toast("None of the mods has a source that can be asked: give the Wabbajack file, or add source links (right-click a mod).");
+    return;
+  }
+  state.upScanAsked = true;
+  try { await api("/api/updates/scan", {}); toast("Scanning for updates: asking Nexus about " + num(nexus) + " mods" + (github ? " and GitHub about " + num(github) : "") + ". On a large list the first scan takes a few minutes."); } catch (e) { toast(e.message); }
+  loadUpdates();
+}
+async function stopUpdatesScan() { try { await api("/api/updates/stop", {}); } catch (e) { toast(e.message); } loadUpdates(); }
+function updatesBar() {
+  const d = state.updates;
+  const scan = $("updates-scan"), stop = $("updates-stop"), said = $("updates-scan-said");
+  const going = !!(d && d.scan.state === "going");
+  scan.disabled = !d || going;
+  scan.textContent = going ? "Scanning…" : "Scan for updates";
+  stop.hidden = !going;
+  const last = d && d.last && d.last.when ? new Date(d.last.when * 1000).toLocaleString("en-GB") : "";
+  const out = d ? (d.counts.update || 0) : 0;
+  said.textContent = !d ? "" : going ? "ModTrap is " + (d.scan.text || "scanning") + "…" : d.scan.error ? d.scan.error
+    : last ? "Last scan: " + last + ". " + (out ? plural(out, "update") + " out." : "No update is out.") : "No scan has been made yet.";
+}
+$("updates-scan").addEventListener("click", scanUpdates);
+$("updates-stop").addEventListener("click", stopUpdatesScan);
+
 function renderUpdates(listOnly) {
   const head = $("updates-head"), box = $("updates-list");
   if (!head || !box) return;
   const d = state.updates;
+  updatesBar();
   const num = (n) => (n || 0).toLocaleString("en-GB");
   const badge = $("updates-count");
   if (badge) { badge.hidden = !(d && d.counts.update); badge.textContent = d ? d.counts.update : ""; }
@@ -1197,19 +1230,9 @@ function renderUpdates(listOnly) {
   if (!listOnly && !typing) {
     const going = d.scan.state === "going";
     const scan = el("button", { type: "button", class: "primary", text: going ? "Scanning…" : "Scan for updates", disabled: going });
-    scan.addEventListener("click", async () => {
-      const nexus = (d.hosts || {}).nexus || 0, github = (d.hosts || {}).github || 0;
-      if (!nexus && !github) {
-        // Nothing can be asked: said at once (WHY§107). Nexus itself needs no key (MT44).
-        toast("None of the mods has a source that can be asked: give the Wabbajack file, or add source links (right-click a mod).");
-        return;
-      }
-      state.upScanAsked = true;
-      try { await api("/api/updates/scan", {}); toast("Scanning for updates: asking Nexus about " + num(nexus) + " mods" + (github ? " and GitHub about " + num(github) : "") + ". On a large list the first scan takes a few minutes."); } catch (e) { toast(e.message); }
-      loadUpdates();
-    });
+    scan.addEventListener("click", scanUpdates);
     const stop = going ? el("button", { type: "button", text: "Stop the scan" }) : null;
-    if (stop) stop.addEventListener("click", async () => { try { await api("/api/updates/stop", {}); } catch (e) { toast(e.message); } });
+    if (stop) stop.addEventListener("click", stopUpdatesScan);
     const kids = [el("div", { class: "card-head" }, el("h2", { text: "Updates" }), el("span", {}, stop, " ", scan)),
       el("p", { class: "dim", text: "Where each mod came from, read from MO2's own records on this PC, and whether a newer file of it is out, asked of Nexus and GitHub. A scan only asks and reads. A newer file is fetched only when you press a mod's update button, and nothing in the modlist changes before Install mods has shown you its plan." })];
     if (going) kids.push(el("p", { class: "would-needs" }, el("span", { class: "spinner small", "aria-hidden": "true" }), " ModTrap is " + (d.scan.text || "scanning") + "…"));

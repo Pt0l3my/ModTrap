@@ -64,6 +64,7 @@ GITHUB_PER_SCAN = 40
 GITHUB_RESERVE = 5
 ASK_AGAIN = 28 * 86400               # a mod not in the month's list is asked about again after this long
 GITHUB_AGAIN = 12 * 3600
+GITHUB_PRESSED = 300                  # a scan the owner pressed for asks a repository again after this many seconds (MT85)
 GITHUB_RELEASES = 10                  # the newest releases of a repository that are asked for
 GITHUB_KEPT = 2                       # what is kept of a repository is of this making; an older record is asked for anew
 STORE = "updates.json"
@@ -695,11 +696,15 @@ def _scan_public(rows: list[dict], wanted: dict, net: Net, store: dict, now: flo
 
 
 def scan(rows: list[dict], key: str, net: Net, store: dict | None = None, now: float | None = None, progress=None,
-         stopped=None, per_scan: int = NEXUS_PER_SCAN, force: bool = False, pause: float = PUBLIC_PAUSE) -> dict:
+         stopped=None, per_scan: int = NEXUS_PER_SCAN, force: bool = False, pause: float = PUBLIC_PAUSE,
+         github_again: float | None = None) -> dict:
     """Asks Nexus and GitHub about the mods of `rows` that need asking, keeps the answers, and gives an account:
     {"nexus": {"mods", "asked", "left", "month_list", "why_stopped", "day_left", "hour_left"}, "github": {...},
     "seconds", "when"}. `progress(text)` is told what it is at; `stopped()` ends it early. `force`: every mod of
-    `rows` is asked about now, whatever was kept (the owner asked about these mods by name)."""
+    `rows` is asked about now, whatever was kept (the owner asked about these mods by name). `github_again`: a
+    repository asked about less than this many seconds ago is not asked again; a scan the owner pressed for gives
+    a few minutes (MT85), a scan at a start half a day."""
+    github_again = GITHUB_AGAIN if github_again is None else github_again
     store = load() if store is None else store
     now = time.time() if now is None else now
     started = time.monotonic()
@@ -810,7 +815,7 @@ def scan(rows: list[dict], key: str, net: Net, store: dict | None = None, now: f
     gh["repos"] = len(repos)
     for n, repo in enumerate(repos):
         prev = store["github"].get(repo)
-        if prev is not None and prev.get("v") == GITHUB_KEPT and prev.get("asked", 0) > now - GITHUB_AGAIN and not force:
+        if prev is not None and prev.get("v") == GITHUB_KEPT and prev.get("asked", 0) > now - github_again and not force:
             continue
         if halted():
             gh["why_stopped"] = "stopped"
@@ -820,7 +825,7 @@ def scan(rows: list[dict], key: str, net: Net, store: dict | None = None, now: f
             gh["why_stopped"] = "GitHub allows a program without an account few questions an hour; the rest follow later"
         if gh["why_stopped"]:
             gh["left"] = sum(1 for x in repos[n:] if store["github"].get(x) is None or store["github"][x].get("v") != GITHUB_KEPT
-                             or store["github"][x].get("asked", 0) <= now - GITHUB_AGAIN)
+                             or store["github"][x].get("asked", 0) <= now - github_again)
             break
         say("asking GitHub about repository %d of %d" % (n + 1, len(repos)))
         h_req = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}

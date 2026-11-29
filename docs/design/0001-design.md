@@ -1459,3 +1459,17 @@ By 1 and 2 ("record"), `fomod.prior_picks` turns the names into picks for the ne
 `Api._installer_rec` puts under whatever the owner answers, for the view and for the build. By 3 ("files") no
 pick is made. Either way the options are marked in the view (`before`: "record" or "files"), and the page
 highlights them, with a line above the questions saying which of the two it is and what is chosen to begin with.
+
+## 44. The Updater list's header (MT85)
+
+The header above the Updater list's scrolling pane holds, beside the arrows of §37: "Scan for updates"
+(`scanUpdates`: the scan of §38 and MT37 for every mod that can be asked about), "Stop the scan" while one is
+going, and one line (`updatesBar`): what the scan is at; or its error; or when the last scan was and how many
+updates are out; or that none was made. The card at the list's top keeps the same two buttons and the account of
+the last scan in full.
+
+`updates.scan` takes `github_again`: the seconds within which a repository is not asked again. A scan the owner
+pressed for (`Updating.start` with nothing named) gives `GITHUB_PRESSED`, five minutes; every other scan
+`GITHUB_AGAIN`, twelve hours. A mod asked about by name is asked whatever was kept, as before.
+
+The top bar: "Rescan" (reads the modlist again) and "Health scan" (§25).
