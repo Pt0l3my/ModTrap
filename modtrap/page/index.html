@@ -75,7 +75,7 @@
   <button data-group="modlist" data-tab="health">Health <span id="health-count" class="count">0</span></button>
   <button data-group="modlist" data-tab="tools">Tools</button>
   <button data-group="demaster" data-tab="pick" title="Tick the mods to take out: what is ticked here goes to the dry run and the demaster">Pick mods</button>
-  <button data-group="demaster" data-tab="selection">Selection <span id="sel-count" class="count">0</span></button>
+  <button data-group="demaster" data-tab="selection" title="The demaster library: the mods that are demastered, the mods added to be demastered next, and the tools to run again">Library <span id="sel-count" class="count">0</span></button>
   <button data-group="demaster" data-tab="job">Dry run <span id="job-badge" class="count" hidden></span></button>
   <button data-group="demaster" data-tab="steps">Steps <span id="steps-count" class="count" hidden></span></button>
   <button data-group="demaster" data-tab="process" title="The demaster as it goes: each stage a box, its tasks inside, coloured as they are carried out">Process <span id="process-dot" class="live-dot" hidden></span></button>
@@ -201,9 +201,12 @@
       <button id="demaster" class="gated" disabled>Demaster Selected</button>
       <span class="dim" id="demaster-hint">The dry run starts your xEdit through MO2 and lists what would be taken out of each dependant. It changes nothing.</span>
     </div>
-    <div id="demaster-box" class="pad" hidden></div>
-    <div id="plan" class="pad" hidden></div>
-    <div id="selection" class="scroll pad"></div>
+    <div class="scroll" id="library-pane">
+      <div id="library" class="pad" hidden></div>
+      <div id="demaster-box" class="pad" hidden></div>
+      <div id="plan" class="pad" hidden></div>
+      <div id="selection" class="pad"></div>
+    </div>
   </section>
 
   <section id="tab-job" class="tab" hidden>
@@ -215,7 +218,7 @@
       <button id="job-copy" type="button" title="Copy these lines, to paste when asking for help. Your folders are already replaced by placeholders.">Copy the lines</button>
     </div>
     <div class="split">
-      <div id="job-result" class="scroll pad"><p class="dim">Tick mods on Pick mods, then press “Dry run through xEdit” on the Selection tab.</p></div>
+      <div id="job-result" class="scroll pad"><p class="dim">Tick mods on Pick mods, then press “Dry run through xEdit” on the Library tab.</p></div>
       <pre id="job-log" class="terminal side" tabindex="0" aria-label="The dry run's lines"></pre>
     </div>
   </section>

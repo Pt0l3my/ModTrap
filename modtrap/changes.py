@@ -877,7 +877,7 @@ class Changes:
             board.mark("install", "reread", process.DONE)
             problems = bool(self.dm_check and self.dm_check.get("new_problems"))
             board.mark("install", "health", process.FAILED if problems else process.DONE,
-                       "the check found something: see the Selection tab" if problems else "clean")
+                       "the check found something: see the Library tab" if problems else "clean")
             self.dm_state = "installed"
             paths.write_atomic(dm.dir / "plan.json", (json.dumps(dict(self._plan_public(dm.plan), when=time.strftime(
                 "%Y-%m-%dT%H:%M:%S"), written=dm.written), indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
@@ -931,6 +931,53 @@ class Changes:
                         "stale": [x["plugin"] for x in remade], "remade": remade,
                         "unfinished": unfinished, "left_behind": left_behind})
         return out
+
+    # --- the demaster library (MT87) ----------------------------------------------------------------------------------
+
+    def library(self) -> dict:
+        """The demaster library of this session (MT87): every mod a demaster that is in place took out, newest
+        demaster first, each with the demaster it belongs to; and the tools that have had a run noted with any of
+        those demasters, in the order of their last runs. Read from the jobs' own folders: a demaster cleared from
+        the History's list is still in place, and so still here.
+        {"standing": [{"mod", "job", "when", "mod_name", "there", "enabled"}], "tools": [{"title", "when", "files", "there"}]}"""
+        try:
+            folders = sorted((p for p in self._jobs_dir().iterdir() if p.is_dir() and p.name.startswith("demaster-")), reverse=True)
+        except (OSError, Bad):
+            return {"standing": [], "tools": []}
+        m = self.api.model
+        inst = m.instance if m is not None else None
+        standing, seen, ran = [], set(), {}
+        for d in folders:
+            try:
+                with open(d / "plan.json", "rb") as f:
+                    data = json.loads(f.read(16 * 1024 * 1024).decode("utf-8"))
+                with open(d / "installed.json", "rb") as f:
+                    done = json.loads(f.read(16 * 1024 * 1024).decode("utf-8"))
+                if safe.Safe(d / "safe").reverted:
+                    continue
+            except (OSError, ValueError, safe.Refused):
+                continue
+            off = {fold(x) for x in done.get("disabled", []) if isinstance(x, str)}
+            for name in data.get("mods", []):
+                if not isinstance(name, str) or fold(name) in seen or fold(name) not in off:
+                    continue                             # a mod the demaster left enabled (something in it needed the owner) is not taken out yet
+                seen.add(fold(name))
+                mod = inst.mod(name) if inst is not None else None
+                standing.append({"mod": mod.name if mod is not None else name, "job": d.name, "when": data.get("when", ""),
+                                 "mod_name": done.get("mod", ""), "there": mod is not None, "enabled": bool(mod is not None and mod.enabled)})
+            for title, note in self._tools_run_of(d).items():
+                when = str(note.get("when", ""))
+                if title not in ran or when > ran[title]["when"]:
+                    ran[title] = {"title": title, "when": when, "files": int(note.get("files", 0) or 0), "_job": d.name}
+        titles = {e.title for e in inst.executables} if inst is not None else set()
+        return {"standing": standing, "tools": [{"title": x["title"], "when": x["when"], "files": x["files"], "there": x["title"] in titles}
+                                                for x in sorted(ran.values(), key=lambda x: (x["when"], x["_job"]))]}
+
+    def waiting(self, mods: list[str]) -> list[str]:
+        """Of the library's mods as the page names them, those still to be demastered: a mod a demaster in place
+        took out, and that is still disabled, is not demastered a second time (MT87)."""
+        done = {fold(x["mod"]) for x in self.library()["standing"] if not x["enabled"]}
+        return [n for n in mods if fold(n) not in done]
 
     # --- the tools run after a demaster (MT29, WHY§91) ----------------------------------------------------------------
 
@@ -1445,7 +1492,7 @@ class Changes:
                 and self.api.model is not None and dm.model is not self.api.model:
             self._drop("the modlist has been read again since")
             dm = None
-        out: dict = {"state": self.dm_state, "message": self.dm_message, "jobs": self.demaster_jobs()}
+        out: dict = {"state": self.dm_state, "message": self.dm_message, "jobs": self.demaster_jobs(), "library": self.library()}
         if dm is not None:
             out.update({"job": dm.dir.name, "plan": self._plan_public(dm.plan), "written": list(dm.written),
                         "check": self.dm_check})

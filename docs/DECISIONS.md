@@ -112,8 +112,9 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   MT85 ("Scan for updates" in the Updater list's own header; a pressed scan asks GitHub afresh; "Health scan").
   MT86 (an installer's answers can be given again, and are asked again before an update that would lose a needed
   plugin; its pictures; what a one-choice group had in the older version).
-- **Open.** MT87 (a demaster library: as now, redone whole, or one that grows; recommended: one that grows).
-  Followed meanwhile, for the owner to confirm: MT12 (no session link in commits), MT13 (the
+  MT87 (the demaster library: what is demastered stays, what is added is demastered on top, the steps are the
+  whole library's, and the tools can be run again alone).
+- **Open.** Nothing. Followed meanwhile, for the owner to confirm: MT12 (no session link in commits), MT13 (the
   reference system).
 
 ## MT1
@@ -2445,3 +2446,24 @@ in jobs.
 
 **Recommendation: C.** It gives what was asked for (one list, everything demastered together, one button) without
 paying for the whole library at each addition, and keeps a Revert that reaches one mod.
+
+**Answered, 2026-12-02.** The owner: "about demaster, what I want is to be able to rerun tools for the existing
+demaster (so not the whole process just tools such as synthesis, and to be able to add more mods to the demaster
+library, then redo the remaster (that keeps the existing demastered mod information)."
+
+**Settled, and built in 0.3.78** (DESIGN§46, WHY§157; the owner may overrule any of it):
+
+- **The library is what is ticked.** A mod that a demaster in place has taken out stays in the library, ticked,
+  for as long as that demaster stands; it cannot be unticked, only put back by that demaster's Revert. A mod
+  ticked besides is "added, to be demastered". The Selection tab is the Library tab: its first card lists both.
+- **Adding and demastering again keeps what stands.** "Dry run through xEdit" and "Demaster Selected" work on the
+  added mods alone, from the plugins as MO2 now loads them, so on top of the earlier demasters. What was
+  demastered before is not made again and loses nothing. Each go keeps its own mod of ModTrap's and its own
+  Revert, as before (C of the options above).
+- **The steps are the whole library's.** The Steps tab, the scanner's look through settings files and the
+  verdicts on the tools are for every mod of the library together.
+- **The tools alone.** "Run the tools again…" on the Library tab offers the tools that have had a run noted with
+  a demaster of the library, and those the steps name; the owner unticks what is not wanted, and ModTrap starts
+  the rest one after another through MO2, as after a demaster. No dry run and no demaster is made.
+- **Not built:** making every demaster of the library again from nothing in one go. Revert of each, then
+  "Demaster Selected" with all of them ticked, does that today.

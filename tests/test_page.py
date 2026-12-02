@@ -503,6 +503,25 @@ class PageTests(unittest.TestCase):
         self.assertRegex(self.css, r"\.stage \{[^}]*min-width: 0")
         self.assertRegex(self.css, r"\.stage-note \{[^}]*overflow-wrap: anywhere")
 
+    def test_the_demaster_library_keeps_what_is_demastered_and_runs_the_tools_alone(self):
+        """MT87."""
+        self.assertIn('>Library <span id="sel-count" class="count">0</span></button>', self.html)
+        pane = re.search(r'<div class="scroll" id="library-pane">.*?</section>', self.html, re.S).group(0)
+        self.assertLess(pane.index('id="library"'), pane.index('id="demaster-box"'))          # the library's card stands first
+        self.assertIn("function libDone() { return new Set(libStanding().filter((x) => x.there && !x.enabled).map((x) => x.mod)); }", self.js)
+        # The dry run and the demaster are for what was added; what is demastered cannot be unticked.
+        self.assertEqual(self.js.count("sameMods(job.plan.trapped_mods, libWaiting())"), 2)
+        self.assertEqual(self.js.count('api("/api/dryrun/start", { mods: libWaiting() })'), 2)
+        self.assertNotIn("mods: [...state.picked] })", self.js.split("async function showPlan")[1].split("\n}\n")[0])
+        self.assertIn("if (!on && libDone().has(name)) {", self.js)
+        self.assertIn("stays in the library while its demaster is in place", self.js)
+        # The tools alone: the owner's own choice of them, started as the row after a demaster starts them.
+        self.assertIn('text: "Run the tools again…"', self.js)
+        self.assertIn("Only the tools run: no dry run and no demaster is made, and the library stays as it is.", self.js)
+        self.assertIn("startToolsRow(list);", self.js)
+        self.assertIn('const queued = queue ? queue.find((x) => !state.toolsTried["again:" + x]) : "";', self.js)
+        self.assertRegex(self.js, r"const GATED = /\^\(Run the tools again\|")
+
     def test_what_says_modtrap_is_at_work_keeps_moving_where_the_pc_asks_for_less_motion(self):
         """MT72: a spinner that stands still reads as stuck. Only what is for show stands still."""
         still = " ".join(re.findall(r"@media \(prefers-reduced-motion: reduce\) \{(.*?)\}\s*\}", self.css, re.S))

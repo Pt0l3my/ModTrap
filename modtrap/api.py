@@ -1546,11 +1546,22 @@ class Api:
         self.tooljob.stop()
         return self.tooljob.public()
 
+    def _to_demaster(self, body: dict) -> list[str]:
+        """The mods a dry run is for: the library's mods as the page names them, without those a demaster in place
+        has taken out already (MT87). Those stay as they are; what is added is demastered on top of them."""
+        mods = self._mods(body)
+        if self.changes is None:
+            return mods
+        left = self.changes.waiting(mods)
+        if mods and not left:
+            raise Bad("every mod of the library is demastered already: tick another mod on Pick mods to add it")
+        return left
+
     def dry_plan(self, body: dict) -> dict:
         if self._locked():
             raise Bad(self._locked())
         try:
-            return dryrun.plan(self._need(), self._mods(body)).public()
+            return dryrun.plan(self._need(), self._to_demaster(body)).public()
         except dryrun.Refused as e:
             raise Bad(str(e)) from None
 
@@ -1565,7 +1576,7 @@ class Api:
                 raise Bad(self._locked())
             s = self.session
             try:
-                p = dryrun.plan(m, self._mods(body))
+                p = dryrun.plan(m, self._to_demaster(body))
                 base = self.store.dir(s.id) / "jobs" if s is not None else None
                 job = dryrun.Job(m, p, dryrun.new_job_dir(base), launcher=self._launch, running=self.running,
                                  poll=self.poll, closer=self.closer, presser=self.presser)
@@ -1582,38 +1593,60 @@ class Api:
         return job.public()
 
     def _touched_for(self, mods: list[str]) -> tuple[dict | None, str]:
-        """What a dry run of these mods told about the records they really change (XE01§18), and that dry run's
-        id; (None, "") when no dry run at hand told it. The dry run in hand is looked at first, then this
-        session's earlier ones: what a mod changes stays true after the modlist has moved on (WHY§66)."""
-        want = sorted(mods)
+        """What dry runs of these mods told about the records they really change (XE01§18), and those dry runs'
+        ids; (None, "") when no dry run at hand told it. The dry run in hand is looked at first, then this
+        session's earlier ones: what a mod changes stays true after the modlist has moved on (WHY§66). A library
+        whose mods were demastered in several goes (MT87) is told by the dry run of each go, newest first: what one
+        told of a plugin is not overwritten by an older one."""
+        want = set(mods)
+        told: dict = {}
+        counts: dict = {}
+        ids: list[str] = []
+        covered: set[str] = set()
+
+        def take(plan_mods: object, res: object, name: str) -> None:
+            if not isinstance(plan_mods, list) or not plan_mods or not set(plan_mods) <= want or set(plan_mods) <= covered:
+                return
+            if not isinstance(res, dict) or not res.get("touched") or not isinstance(res.get("changes"), dict):
+                return                                   # told by a script that tells stakes (WHY§69), or not at all
+            for k, v in res["touched"].items():
+                told.setdefault(k, v)
+            for k, v in res["changes"].items():
+                counts.setdefault(k, v)
+            covered.update(plan_mods)
+            ids.append(name)
+
         job = self.job
         if job is not None:
             pub = job.public()
-            res = pub.get("result") or {}
-            if pub.get("state") == "done" and sorted(pub.get("plan", {}).get("trapped_mods", [])) == want \
-                    and res.get("touched") and "changes" in res:     # told by a script that tells stakes (WHY§69)
-                return dict(res["touched"], **{"": res["changes"]}), str(pub.get("id", ""))
+            if pub.get("state") == "done":
+                take(pub.get("plan", {}).get("trapped_mods"), pub.get("result"), str(pub.get("id", "")))
         s = self.session
-        if s is None:
-            return None, ""
-        try:
-            folders = sorted((p for p in (self.store.dir(s.id) / "jobs").iterdir()
-                              if p.is_dir() and p.name.startswith("dryrun-")), reverse=True)[:12]
-        except OSError:
-            return None, ""
-        for d in folders:
+        if s is not None and covered != want:
             try:
-                with open(d / "job.json", "rb") as f:
-                    meta = json.loads(f.read(4 * 1024 * 1024).decode("utf-8"))
-                if sorted(meta.get("plan", {}).get("trapped_mods", [])) != want:
+                folders = sorted((p for p in (self.store.dir(s.id) / "jobs").iterdir()
+                                  if p.is_dir() and p.name.startswith("dryrun-")), reverse=True)[:40]
+            except OSError:
+                folders = []
+            for d in folders:
+                if covered == want:
+                    break
+                if d.name in ids:
                     continue
-                with open(d / "result.json", "rb") as f:
-                    res = json.loads(f.read(64 * 1024 * 1024).decode("utf-8"))
-            except (OSError, ValueError, AttributeError):
-                continue
-            if isinstance(res, dict) and res.get("touched") and isinstance(res.get("changes"), dict):
-                return dict(res["touched"], **{"": res["changes"]}), d.name
-        return None, ""
+                try:
+                    with open(d / "job.json", "rb") as f:
+                        meta = json.loads(f.read(4 * 1024 * 1024).decode("utf-8"))
+                    plan_mods = meta.get("plan", {}).get("trapped_mods")
+                    if not isinstance(plan_mods, list) or not plan_mods or not set(plan_mods) <= want or set(plan_mods) <= covered:
+                        continue
+                    with open(d / "result.json", "rb") as f:
+                        res = json.loads(f.read(64 * 1024 * 1024).decode("utf-8"))
+                except (OSError, ValueError, AttributeError, TypeError):
+                    continue
+                take(plan_mods, res, d.name)
+        if not ids:
+            return None, ""
+        return dict(told, **{"": counts}), "+".join(ids)
 
     def steps(self, body: dict) -> dict:
         """The steps for the ticked mods (DESIGN§14). The part that reads folders takes seconds on a large list:

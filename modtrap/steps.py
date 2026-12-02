@@ -479,7 +479,10 @@ def compile_steps(m: model.Model, mod_names: list[str], job: dict | None = None,
                  and any(fold(x) in tf for x in r.masters)]
     active_left = [r for r in remaining if r.active]
     result = job.get("result") if job and job.get("state") == "done" else None
-    same_job = bool(job and sorted(job.get("plan", {}).get("trapped_mods", [])) == sorted(x.name for x in mods))
+    # The dry run at hand is these mods' where it read every one of them that is still enabled, and none besides: a
+    # mod of the library that a demaster has taken out already (MT87) is disabled, and no dry run is made of it again.
+    job_mods = set(job.get("plan", {}).get("trapped_mods", [])) if job else set()
+    same_job = bool(job_mods and job_mods <= {x.name for x in mods} and {x.name for x in mods if x.enabled} <= job_mods)
     verdict = {}
     if result and same_job:
         verdict = {fold(f["name"]): f for f in result["files"]}
@@ -509,7 +512,7 @@ def compile_steps(m: model.Model, mod_names: list[str], job: dict | None = None,
     elif job and same_job and job.get("state") not in ("failed", "stopped", "done"):
         dry_state, dry_note = "going", "The dry run is going: see the Dry run tab."
     elif active_left:
-        dry_state, dry_note = "to do", "Press “Dry run through xEdit” on the Selection tab."
+        dry_state, dry_note = "to do", "Press “Dry run through xEdit” on the Library tab."
     else:
         dry_state, dry_note = "not needed", "Nothing depends on these plugins any more."
     need_dry = dry_state in ("to do", "going")

@@ -678,6 +678,73 @@ class DemasterThroughThePage(unittest.TestCase):
         self.ready()
         self.assertEqual(ch.tools_run(), {})                              # reverted: every tool is to run again next time
 
+    def steps_of(self, mods: list[str]) -> dict:
+        for _ in range(400):
+            st = self.api.post("/api/steps", {"mods": mods})[1]
+            if not st["looking"]:
+                return st
+            time.sleep(0.02)
+        self.fail("the steps were never worked out")
+
+    def test_the_library_keeps_what_is_demastered_and_a_mod_added_is_demastered_on_top(self) -> None:
+        """MT87, the owner: "to be able to add more mods to the demaster library, then redo the remaster (that keeps
+        the existing demastered mod information)"."""
+        ch = self.api.changes
+
+        def lib() -> dict:
+            return self.api.state()["demaster"]["library"]
+
+        def put_in_place() -> None:
+            self.api.post("/api/demaster/start", {})
+            self.assertEqual(self.worked()["state"], "verified")
+            self.assertEqual(self.api.post("/api/demaster/install", {})[1]["check"]["ok"], True)
+            self.ready()
+
+        self.assertEqual(lib(), {"standing": [], "tools": []})
+        self.dry_run()
+        put_in_place()
+        self.assertEqual([(x["mod"], x["mod_name"], x["there"], x["enabled"]) for x in lib()["standing"]], [("Bramble", "ModTrap - Bramble", True, False)])
+        ch.tool_ran("Invented Patcher", 2)
+        # What is demastered is not demastered again: with nothing added there is nothing to make a dry run of.
+        with self.assertRaises(Bad) as c:
+            self.api.post("/api/dryrun/start", {"mods": ["Bramble"]})
+        self.assertIn("every mod of the library is demastered already", str(c.exception))
+        # A mod is added. The steps are for the whole library; the dry run is for what was added, alone.
+        both = ["Bramble", "Quill"]
+        self.assertEqual([(x["key"], x["state"]) for x in self.steps_of(both)["steps"]][:1], [("dry", "to do")])
+        p = self.api.post("/api/dryrun/plan", {"mods": both})[1]
+        self.assertEqual((p["trapped_mods"], p["dependants"]), (["Quill"], ["Collection - Quill.esp", "Generated.esp"]))
+        self.api.post("/api/dryrun/start", {"mods": both})
+        self.api.job.join(20)
+        self.assertEqual((self.api.job.state, self.api.job.plan.trapped_mods), ("done", ["Quill"]))
+        st = self.steps_of(both)
+        self.assertEqual((st["mods"], [(x["key"], x["state"]) for x in st["steps"]][:3]), (both, [("dry", "done"), ("switch-off", "to do"), ("demaster", "to do")]))
+        plan = self.api.post("/api/demaster/plan", {})[1]
+        self.assertEqual((plan["mods"], plan["mod_name"], [x["plugin"] for x in plan["demaster"]]), (["Quill"], "ModTrap - Quill", ["Generated.esp"]))
+        put_in_place()
+        # Both stand, each in its own demaster; the plugin both changed is the later one's copy, made from the earlier one's.
+        self.assertEqual([(x["mod"], x["mod_name"], x["enabled"]) for x in lib()["standing"]],
+                         [("Quill", "ModTrap - Quill", False), ("Bramble", "ModTrap - Bramble", False)])
+        inst = instance.load(self.root)
+        self.assertEqual([(m.name, m.enabled) for m in inst.mods if m.name.startswith("ModTrap - ")], [("ModTrap - Bramble", True), ("ModTrap - Quill", True)])
+        m = model.build(inst)
+        self.assertEqual((m.issues, m.row("Generated.esp").source, list(m.row("Generated.esp").masters)), ([], "ModTrap - Quill", ["Skyrim.esm"]))
+        st = self.steps_of(both)
+        self.assertEqual([(x["key"], x["state"]) for x in st["steps"] if x["key"] in ("dry", "switch-off", "demaster", "disable", "health")],
+                         [("dry", "done"), ("switch-off", "done"), ("demaster", "done"), ("disable", "done"), ("health", "done")])
+        # The tools that have had their run with the library, in the order of their last runs: for "Run the tools again".
+        self.assertEqual(ch.tools_run(), {})                              # a new demaster asks for every tool again
+        ch.tool_ran("xEdit", 1)
+        self.assertEqual([(t["title"], t["files"], t["there"]) for t in lib()["tools"]], [("Invented Patcher", 2, False), ("xEdit", 1, True)])
+        # A demaster cleared from the History's list is still in place, and so still in the library.
+        self.api.post("/api/jobs/clear", {})
+        self.assertEqual([x["mod"] for x in lib()["standing"]], ["Quill", "Bramble"])
+        # The later one reverted: its mod is to be demastered again, the earlier one stands as it did.
+        self.api.post("/api/demaster/revert", {"job": lib()["standing"][0]["job"]})
+        self.ready()
+        self.assertEqual(([x["mod"] for x in lib()["standing"]], [t["title"] for t in lib()["tools"]]), (["Bramble"], ["Invented Patcher"]))
+        self.assertEqual(self.api.post("/api/dryrun/plan", {"mods": both})[1]["trapped_mods"], ["Quill"])
+
     def test_nothing_is_started_while_modtrap_is_still_reading_or_scanning(self) -> None:
         """WHY§92: ModTrap's own scans are told in its state, and while one goes every start is refused in words the
         one go waits on. When it has finished, the same start goes through."""

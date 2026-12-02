@@ -179,6 +179,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 154 | 2026-11-29 | A list that opens at its bottom hides what stands at its top | FACT | #page #updates |
 | 155 | 2026-12-02 | The page stuttered every few seconds, and ModTrap grew slower with each install: what was found | FACT | #page #speed #updates #history #add |
 | 156 | 2026-12-02 | An update that failed on an installer's answers failed again; what a one-choice group had; a check that read the first build | FACT | #add #updates #fomod #page |
+| 157 | 2026-12-02 | The demaster library: read from the demasters in place, not kept as a list of its own | METHOD | #demaster #steps #page #tools |
 
 ## Entries
 
@@ -4301,3 +4302,30 @@ them; the addresses were read by a session that can), and the time the second pa
 - FACT: an installer's `<image path>` was not read at all. It is now read, and the picture given by a route of
   its own, as data, so that the page's rule of naming no outside address holds (the page sets it on the image
   by `setAttribute`).
+
+### 157. The demaster library: read from the demasters in place, not kept as a list of its own
+
+`2026-12-02` · METHOD · `#demaster #steps #page #tools` · refs: MT87, MT29, MT20, DESIGN§46, DESIGN§14, WHY§61, WHY§66, WHY§91
+
+- FACT (the code, before): a ticked mod that is disabled was refused by the dry run. After a demaster, to
+  demaster another mod the owner had to untick the first; the steps were then the second mod's alone, and the
+  first one's tools were out of sight. That is the "swapping between demasters" of the owner's question. The
+  demasters themselves always stood together (WHY§61).
+- METHOD: the library is not a new store. What stands is read from the session's demaster folders (in place,
+  not reverted, the mod named among those it disabled); what waits is what is ticked besides. A list kept
+  apart could disagree with the folders after a Revert; this cannot. A demaster cleared from the History's list
+  is still in place, so the library reads the folders, not that list.
+- METHOD: one rule in two places. The dry run is made for the ticked mods without those that stand
+  (`Changes.waiting`); the steps take a dry run as theirs where it read every ticked mod that is still enabled
+  and none besides. With one mod and one demaster both read as before.
+- METHOD: what a mod's records are (WHY§66) is told by the dry run of the go that took it out. For a library
+  of several goes those are gathered, newest first, each adding only what was not told yet.
+- Rejected: one demaster of the whole library at each addition (B of MT87). Each addition would run xEdit over
+  every dependant of every mod again, and one plugin that needs the owner would hold back all of them. Rejected
+  too: one mod of ModTrap's for all goes; a Revert of one go could then not be told from the others' files.
+- FACT: once a tool has run without a mod, nothing in its output names the mod, and the steps rightly say the
+  tool needs no new run. A row driven by the steps would then start nothing. So "Run the tools again" goes by
+  ModTrap's own notes of the tools' runs (MT29), kept with each demaster, in the order of their last runs, and
+  adds what the steps name. A new demaster still asks for every tool afresh, as MT29 has it.
+- Shown in a browser on the invented list: one mod demastered, a second added and demastered on top, both
+  listed, the load order clean, the first one's tick refused, the tools offered and started alone.

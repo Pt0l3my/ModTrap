@@ -1502,3 +1502,34 @@ be left empty and has nothing there, `"step.group.none"`; the view marks that gr
 the rows. `pollUpdatesLive` asks it every two seconds while a scan, a wait or a fetch is going, and `loadUpdates`
 (the rows) when one of them ends, and every ten seconds of a scan. `renderUpdates` and `renderUpdater` draw only
 while their tab is looked at; the count on the tab is kept up always.
+
+## 46. The demaster library (MT87)
+
+**What it is.** `Changes.library()` reads the session's `demaster-*` folders, newest first: one that has
+`installed.json` and whose safe is not reverted is in place, and each mod of its plan that it disabled is
+*standing*: `{mod, job, when, mod_name, there, enabled}`. With them, the tools noted in those folders'
+`tools-run.json` (§14, MT29), the latest note of each, in the order of the runs: `{title, when, files, there}`.
+The page gets both with the demaster's state (`demaster.library`).
+
+**What is ticked.** The page keeps every standing mod that is still disabled in the ticked set (`libraryKeep`),
+and refuses to untick it (`togglePick`). `libWaiting()` is the ticked set without them.
+
+**The dry run and the demaster.** `/api/dryrun/plan` and `/api/dryrun/start` take the ticked mods and drop the
+standing ones (`Api._to_demaster`, `Changes.waiting`); with nothing left they refuse, saying that everything is
+demastered. The demaster follows the dry run as before (§6): its own job, its own mod "ModTrap - <the added
+mods>" on top, its own Revert. A plugin an earlier go changed is read where MO2 now loads it, so from that go's
+copy.
+
+**The steps.** `/api/steps` is asked with the whole ticked set. `compile_steps` takes the dry run at hand as
+these mods' where its mods are among them and include every one that is still enabled. `Api._touched_for`
+gathers what the dry runs of the several goes told (XE01§18), newest first.
+
+**The Library tab** (the tab named Selection before). One scrolling pane: the library's card (`renderLibrary`:
+demastered, added, the tools), then the demasters in place with their Revert, the dry run's plan, and a card for
+each ticked mod.
+
+**The tools alone.** "Run the tools again…" (`toolsAgain`) offers the noted tools that are still in MO2's list
+and the tools the steps name, each ticked; `startToolsRow(list)` then starts them one after another
+(`toolsInARow` with `state.toolsQueue`), by the same rules as the row after a demaster (§16.8): one at a time,
+a tool that wrote its output is followed by the next, one that wrote nothing ends the row. Each run is noted
+with the newest demaster in place, as any run is.

@@ -181,7 +181,7 @@ function el(tag, attrs, ...kids) {
 // ModTrap's own reading and scanning (WHY§92). While any of it goes, nothing that changes the modlist or starts a
 // program can be begun: the buttons that would are greyed and do nothing, and the header says what ModTrap is at.
 // The server refuses the same starts; the one go waits and takes its step again.
-const GATED = /^(Dry run through xEdit|Start the dry run|Demaster Selected|Demaster what is left|Go ahead|Put them in place|Put them back in place|Revert|Uninstall|Start it through MO2|Start the tools one after another|Run the probe|Remove the test mods|Install mod$|Update mod$|Manual placement|OK, install it there|Retire ModTrap|Check through xEdit|Check again through xEdit)/;
+const GATED = /^(Run the tools again|Dry run through xEdit|Start the dry run|Demaster Selected|Demaster what is left|Go ahead|Put them in place|Put them back in place|Revert|Uninstall|Start it through MO2|Start the tools one after another|Run the probe|Remove the test mods|Install mod$|Update mod$|Manual placement|OK, install it there|Retire ModTrap|Check through xEdit|Check again through xEdit)/;
 function settled() { return state.status === "ready" && !(state.working || []).length; }
 function atWork() {
   if (state.status === "reading") return "reading the modlist";
@@ -1855,27 +1855,130 @@ function updateDryButton() {
   const busy = state.job && !["done", "failed", "stopped"].includes(state.job.state);
   const locked = state.session && state.session.locked;
   const b = $("dry-run");
-  b.disabled = !state.picked.size || busy || !!locked;
-  b.title = locked ? "Not now: " + locked : !state.picked.size ? "Tick a mod first" : "";
+  const waits = libWaiting().length;
+  b.disabled = !waits || busy || !!locked;
+  b.title = locked ? "Not now: " + locked : !state.picked.size ? "Tick a mod first" : !waits ? "Every mod of the library is demastered already: tick another on Pick mods to add it" : "";
 }
 
 // --- the demaster itself (DESIGN§6.3 to §6.5), behind the switch (WHY§46) -------------------------------------------
 
 function sameMods(a, b) { return JSON.stringify([...a].sort()) === JSON.stringify([...b].sort()); }
 
+// The demaster library (MT87): what is ticked is the library. A mod a demaster in place has taken out stays in it,
+// ticked, for as long as that demaster stands; a mod ticked besides is demastered on top of what stands. The dry run
+// and the demaster are for the mods still to be taken out; the steps, and the tools to run again, are for all of them.
+function libStanding() { return ((state.demaster || {}).library || {}).standing || []; }
+function libDone() { return new Set(libStanding().filter((x) => x.there && !x.enabled).map((x) => x.mod)); }
+function libWaiting() { const done = libDone(); return [...state.picked].filter((n) => !done.has(n)); }
+function libraryKeep() {
+  if (state.status !== "ready" || !state.groups || state.applying) return;
+  const lib = (state.demaster || {}).library || {};
+  let added = 0;
+  for (const n of libDone()) {
+    if (state.picked.has(n)) continue;
+    const m = findMod(n);
+    if (!m || m.kind !== "mod") continue;
+    state.picked.add(n); added++;
+    if (m.row) { m.row.classList.add("picked"); const box = m.row.querySelector("input.pickbox"); if (box) box.checked = true; }
+  }
+  if (added) {
+    $("sel-count").textContent = state.picked.size; $("sel-count").classList.toggle("on", state.picked.size > 0);
+    $("group-count").textContent = state.picked.size; $("group-count").classList.toggle("on", state.picked.size > 0);
+    saveUi(); updateTray(); renderSteps(); renderSelection();
+  }
+  renderLibrary();
+}
+// The library's card stands first on its tab, above the demasters in place and the ticked mods' own cards. It is
+// drawn anew only when something it shows has changed.
+function renderLibrary() {
+  const box = $("library");
+  const lib = (state.demaster || {}).library || {};
+  const key = JSON.stringify([lib, [...state.picked], !!state.changes, !!(state.session && state.session.locked), toolGoing(state.tool),
+    state.dmChain === "tools" ? [state.toolsNow || "", state.toolsTitle || "", state.toolsQueue || null] : 0]);
+  if (key === state.libKey) return;
+  state.libKey = key;
+  const card = state.status === "ready" ? libraryCard() : null;
+  box.hidden = !card;
+  box.replaceChildren(...(card ? [card] : []));
+  updateDryButton(); updateDemasterButton();
+}
+// The tools again, and nothing else (MT87): those that have had a run noted with a demaster of the library, in the
+// order of their last runs, and those the steps name. Each is started as the row after a demaster starts it.
+async function toolsAgain() {
+  const lib = (state.demaster || {}).library || {};
+  const titles = [];
+  for (const t of lib.tools || []) if (t.there && !titles.includes(t.title)) titles.push(t.title);
+  for (const st of (state.stepsData || {}).steps || []) {
+    if (!st.key.startsWith("tool:") || st.state === "not needed") continue;
+    for (const i of st.items || []) if (i.tool && !titles.includes(i.tool)) titles.push(i.tool);
+  }
+  if (!titles.length) { toast("No tool has had a run noted with this library yet, and its steps name none to run. Any tool of the modlist can be started from the Tools tab."); return; }
+  const rows = titles.map((t) => { const b = el("input", { type: "checkbox", checked: true }); return { title: t, box: b, row: el("label", { class: "tickoff" }, b, t) }; });
+  const ok = await modalBox("Run these tools again, one after another?\n\nOnly the tools run: no dry run and no demaster is made, and the library stays as it is. ModTrap runs and closes the tools it can; any other is yours to work, then close. Untick a tool to leave it out.",
+    { yes: "Run them", no: "Not now", nodes: [el("div", { class: "toolpick" }, ...rows.map((r) => r.row))] });
+  const list = rows.filter((r) => r.box.checked).map((r) => r.title);
+  if (!ok || !list.length) return;
+  startToolsRow(list);
+}
+function libraryCard() {
+  const stand = libStanding().filter((x) => x.there), done = libDone(), wait = libWaiting();
+  const lib = (state.demaster || {}).library || {};
+  if (!stand.length && !wait.length) return null;
+  const card = el("div", { class: "card libcard" }, el("h2", { text: "Demaster library" }),
+    el("p", { class: "dim", text: "Every mod a demaster has taken out of this modlist, and the mods ticked to be taken out next. A mod you add is demastered on top of what is in place: what was demastered before stays as it is and is not done again. The steps, and the tools to run again, are for the whole library." }));
+  card.append(el("h3", { text: "Demastered: " + stand.filter((x) => !x.enabled).length }));
+  if (stand.length) card.append(el("ul", { class: "liblist" }, ...stand.map((x) => el("li", {}, modLink(x.mod),
+    el("span", { class: "dim", text: "  " + (x.when || "").replace("T", " ") + (x.mod_name ? " · its plugins' copies are in “" + x.mod_name + "”" : "") }),
+    x.enabled ? el("span", { class: "tag warn", text: "enabled again in MO2", title: "The demaster that took this mod out is still in place, but the mod is enabled. Disable it in MO2, or Revert that demaster on the History tab." }) : null))));
+  else card.append(el("p", { class: "dim", text: "None yet." }));
+  card.append(el("h3", { text: "Added, to be demastered: " + wait.length }));
+  if (wait.length) {
+    card.append(el("ul", { class: "liblist" }, ...wait.map((n) => {
+      const un = el("button", { type: "button", text: "Take out of the library" });
+      un.addEventListener("click", () => togglePick(n, false));
+      return el("li", {}, modLink(n), un);
+    })));
+    card.append(el("p", { class: "dim", text: state.changes ? "“Demaster Selected” above demasters " + (wait.length === 1 ? "this mod" : "these " + wait.length + " mods") + (done.size ? ", on top of the " + plural(done.size, "mod") + " already demastered." : ".")
+      : "“Dry run through xEdit” above reads what depends on " + (wait.length === 1 ? "this mod." : "these mods.") }));
+  } else {
+    const go = el("button", { type: "button", text: "Add a mod on Pick mods" });
+    go.addEventListener("click", () => showTab("pick"));
+    card.append(el("p", { class: "dim" }, "Nothing is waiting. ", go));
+  }
+  if (done.size || (lib.tools || []).length) {
+    card.append(el("h3", { text: "The tools" }));
+    const ran = (lib.tools || []).filter((t) => t.there);
+    card.append(el("p", { class: "dim", text: ran.length ? "Run with this library so far: " + ran.map((t) => "“" + t.title + "” (" + t.when.replace("T", " ") + ")").join(", ") + "."
+      : "No tool has had a run noted with this library yet. The Steps tab says which are to run." }));
+    if (state.dmChain === "tools" && state.toolsQueue) {
+      const stop = el("button", { type: "button", text: "Stop the row" });
+      stop.addEventListener("click", () => { state.dmChain = ""; state.toolsNow = ""; state.toolsQueue = null; toast("Stopped. A tool that is open stays open; the rest are yours."); renderLibrary(); });
+      const at = state.toolsQueue.indexOf(state.toolsTitle);
+      card.append(el("p", { class: "wait-note", role: "status" }, "The tools are being run again, one after another" + (state.toolsNow && at >= 0 ? ": “" + state.toolsTitle + "”, " + (at + 1) + " of " + state.toolsQueue.length + ". " : ". "), stop));
+    } else if (state.changes) {
+      const again = el("button", { type: "button", text: "Run the tools again…", disabled: !!(state.session && state.session.locked) || state.dmChain === "tools" || toolGoing(state.tool),
+        title: "Only the tools: no dry run, no demaster. You choose which, and ModTrap starts them one after another through MO2" });
+      again.addEventListener("click", toolsAgain);
+      card.append(el("p", {}, again));
+    }
+  }
+  return card;
+}
+
 function updateDemasterButton() {
   const b = $("demaster");
   const d = state.demaster;
   const job = state.job;
-  const dryDone = job && job.state === "done" && !job.past && !job.stale && sameMods(job.plan.trapped_mods, state.picked);
+  const dryDone = job && job.state === "done" && !job.past && !job.stale && sameMods(job.plan.trapped_mods, libWaiting());
   const locked = state.session && state.session.locked;
   const going = d && (d.state === "working" || d.state === "verified");
   const dryBusy = job && !["done", "failed", "stopped"].includes(job.state);
   const probing = state.probe && state.probe.state === "working";
   const probe = state.changes ? probeReason() : "";
-  b.disabled = !state.changes || !state.picked.size || !!locked || !!going || !!dryBusy || !!probing;
+  const waits = libWaiting().length;
+  b.disabled = !state.changes || !waits || !!locked || !!going || !!dryBusy || !!probing;
   b.title = !state.changes ? "Switched off. ModTrap changes a modlist only when it is started with --allow-changes, which is for once it has been proven on your PC. Until then the Steps tab lists the steps to do by hand." :
-    locked ? "Not now: " + locked : !state.picked.size ? "Tick a mod first" : probing ? "The probe is running; the demaster follows by itself if you started it from here" :
+    locked ? "Not now: " + locked : !state.picked.size ? "Tick a mod first" : !waits ? "Every mod of the library is demastered already: tick another on Pick mods to add it" : probing ? "The probe is running; the demaster follows by itself if you started it from here" :
     dryBusy ? "The dry run is going" : going ? "A demaster is already in hand: see below" :
     probe ? "First runs the probe (" + probe + "), then goes on by itself" :
     !dryDone ? "Runs the dry run first, then shows what ModTrap would do and asks before doing it" : "Shows what ModTrap would do, and asks before doing it";
@@ -1883,9 +1986,10 @@ function updateDemasterButton() {
   pg.disabled = b.disabled; pg.title = b.title;
   // What the button will do first is said in plain sight, not only when the mouse rests on it (WHY§60).
   const hint = $("demaster-hint");
-  hint.className = probe && state.picked.size ? "would-needs" : "dim";
+  hint.className = probe && waits ? "would-needs" : "dim";
   hint.textContent = probing ? "The probe is running (Tools tab)." :
-    probe && state.picked.size ? "“Demaster Selected” will first run the probe again (a few minutes, on invented test plugins, undone afterwards): " + probe + ". Then it goes on by itself." :
+    state.picked.size && !waits ? "Every mod of the library is demastered. Tick another mod on Pick mods to add it; “Run the tools again” below runs only the tools." :
+    probe && waits ? "“Demaster Selected” will first run the probe again (a few minutes, on invented test plugins, undone afterwards): " + probe + ". Then it goes on by itself." :
     state.changes ? "“Demaster Selected” does the whole demaster in one go: the dry run if needed, its plan for you to confirm, then everything. “Dry run through xEdit” only looks, and changes nothing." :
     "The dry run starts your xEdit through MO2 and lists what would be taken out of each dependant. It changes nothing.";
 }
@@ -1897,7 +2001,7 @@ function goTab(name) { if (state.tab !== "process") showTab(name); }
 const BEING_READ = /being read|still at work/;
 
 async function demasterGo() {
-  if (!state.changes || !state.picked.size) { showTab("selection"); return; }
+  if (!state.changes || !libWaiting().length) { showTab("selection"); return; }
   if ((state.settings || {}).follow) showTab("process");            // the owner's setting: watch it where it shows
   if (state.probe && state.probe.state === "working") { goTab("tools"); return; }
   if (probeReason()) {
@@ -1919,7 +2023,7 @@ async function demasterGo() {
   // go waits for it instead of giving up (WHY§71).
   if (!settled()) { waitForModlist(); return; }
   const job = state.job;
-  const dryDone = job && job.state === "done" && !job.past && !job.stale && sameMods(job.plan.trapped_mods, state.picked);
+  const dryDone = job && job.state === "done" && !job.past && !job.stale && sameMods(job.plan.trapped_mods, libWaiting());
   goTab("selection");
   if (dryDone) {
     await askDemasterPlan();
@@ -1930,7 +2034,7 @@ async function demasterGo() {
   try {
     state.dmError = ""; state.dmPlan = null;
     state.dmChainFrom = job ? job.id : "";
-    await api("/api/dryrun/start", { mods: [...state.picked] });
+    await api("/api/dryrun/start", { mods: libWaiting() });
     state.dmChain = "dry";
     state.jobSeen = "";
     goTab("job");
@@ -1997,7 +2101,7 @@ function demasterChain() {
       demasterCall("/api/demaster/install", { close_mo2: true }, "In place. ModTrap is reading the modlist again.", true).then(() => {
         if (BEING_READ.test(state.dmError || "")) { state.dmError = ""; state.dmChain = "install"; renderDemaster(true); return; }
         const set = state.settings || {}, placed = state.demaster && state.demaster.state === "installed";
-        if (placed && set.auto_tools) { state.dmChain = "tools"; state.toolsTried = {}; state.toolsAgain = {}; state.toolsNow = ""; toast("In place. The tools that are to run again are started one after another."); }
+        if (placed && set.auto_tools) { state.dmChain = "tools"; state.toolsQueue = null; state.toolsTried = {}; state.toolsAgain = {}; state.toolsNow = ""; toast("In place. The tools that are to run again are started one after another."); }
         else if (placed && set.open_mo2_after) call("/api/mo2/open", {}).catch((e) => toast(e.message));
       });
     }
@@ -2031,8 +2135,9 @@ function autoGo() {
 // The owner's setting (DESIGN§19): after the demaster, each tool that is to run again is started through MO2 as soon
 // as the one before it has closed. The owner still works each tool; ModTrap cannot press a tool's own buttons. A tool
 // that closes without having written anything ends the row: something did not go as meant, and that is the owner's.
-function startToolsRow() {
+function startToolsRow(queue) {
   state.dmChain = "tools"; state.toolsTried = {}; state.toolsAgain = {}; state.toolsNow = "";
+  state.toolsQueue = Array.isArray(queue) && queue.length ? queue : null;      // the owner's own choice of tools (MT87), or the steps'
   toast("The tools that are to run again are started one after another. ModTrap runs and closes the ones it can; any other is yours to work, then close.");
   state.processText = ""; renderProcess();
 }
@@ -2056,17 +2161,20 @@ function toolsInARow() {
       toast("“" + title + "” wrote nothing: " + t.retry + ". ModTrap starts it once more.");
       state.stepsText = ""; state.stepsKey = ""; state.processText = "";
     } else {
-      state.dmChain = "";
+      state.dmChain = ""; state.toolsQueue = null;
       toast(t && t.title === title && t.state === "failed" ? "“" + title + "” did not get to its run, so ModTrap stops here: " + (t.message || "see the Tools tab") : "“" + title + "” closed without writing anything new, so ModTrap stops here. The tool's card on the Tools tab says what its own log holds.");
       return;
     }
   }
-  if (!d || state.stepsLooking || state.stepsKey === "" || !settled()) return;   // the steps are being worked out again
-  const next = d.steps.find((st) => st.key.startsWith("tool:") && st.state === "to do" && !st.manual &&
-    !state.toolsTried[st.key] && (st.items || []).some((i) => i.tool));
+  const queue = state.toolsQueue;
+  if (!settled() || (!queue && (!d || state.stepsLooking || state.stepsKey === ""))) return;   // the steps are being worked out again
+  const queued = queue ? queue.find((x) => !state.toolsTried["again:" + x]) : "";
+  const next = queue ? (queued ? { key: "again:" + queued, items: [{ tool: queued }] } : null)
+    : d.steps.find((st) => st.key.startsWith("tool:") && st.state === "to do" && !st.manual &&
+      !state.toolsTried[st.key] && (st.items || []).some((i) => i.tool));
   if (!next) {
-    state.dmChain = "";
-    toast("Every tool that was to run again has had its run. What is left is yours: the Process tab's last box.");
+    state.dmChain = ""; state.toolsQueue = null;
+    toast(queue ? "Every tool you chose has had its run." : "Every tool that was to run again has had its run. What is left is yours: the Process tab's last box.");
     if ((state.settings || {}).open_mo2_after) call("/api/mo2/open", {}).catch((e) => toast(e.message));
     return;
   }
@@ -2077,7 +2185,7 @@ function toolsInARow() {
       state.toolsNow = ""; delete state.toolsTried[next.key];
       if (OTHER_MO2.test(e.message)) waitThen("mo2", () => { state.dmChain = "tools"; });
       else if (BEING_READ.test(e.message)) { /* ModTrap is still at work: the row takes this tool up again in the next round */ }
-      else { state.dmChain = ""; toast(e.message); }
+      else { state.dmChain = ""; state.toolsQueue = null; toast(e.message); }
     }).finally(() => { state.toolsBusy = false; });
 }
 
@@ -2942,6 +3050,13 @@ function updateTray() {
 }
 
 function togglePick(name, on) {
+  if (!on && libDone().has(name)) {                     // demastered and in place: it stays in the library (MT87)
+    const kept = findMod(name);
+    const keptBox = kept && kept.row ? kept.row.querySelector("input.pickbox") : null;
+    if (keptBox) keptBox.checked = true;
+    toast("“" + name + "” is demastered and stays in the library while its demaster is in place. To take it out, Revert that demaster on the History tab.");
+    return;
+  }
   if (on) state.picked.add(name); else { state.picked.delete(name); state.details.delete(name); }
   const m = findMod(name);
   if (m && m.row) {
@@ -2960,6 +3075,7 @@ function togglePick(name, on) {
   updateTray();
   renderSteps();
   renderSelection();
+  renderLibrary();
 }
 
 // --- the Modlist page as MO2's own list (MT56): tick to enable, drag to move, a separator's name, undo, the scanner ---
@@ -4931,8 +5047,8 @@ async function renderSelection() {
   if (!state.picked.size) {
     const go = el("button", { type: "button", text: "Go to Pick mods" });
     go.addEventListener("click", () => showTab("pick"));
-    box.replaceChildren(el("div", { class: "card" }, el("h2", { text: "Nothing is ticked yet" }),
-      el("p", { class: "dim", text: "Tick the mods you want to take out on Pick mods. This tab then shows every plugin that depends on them, and from here you start the dry run. Tip: “Has dependants” there shows the mods that cannot simply be disabled." }), go));
+    box.replaceChildren(el("div", { class: "card" }, el("h2", { text: "The demaster library is empty" }),
+      el("p", { class: "dim", text: "Tick the mods you want to take out on Pick mods: that adds them to the library. This tab then shows every plugin that depends on them, and from here you start the dry run. A mod that is demastered stays in the library, and more can be added at any time. Tip: “Has dependants” there shows the mods that cannot simply be disabled." }), go));
     return;
   }
   const cards = [];
@@ -4944,8 +5060,9 @@ async function renderSelection() {
     }
     if (!state.picked.has(name)) continue;
     const card = el("div", { class: "card" });
-    const un = el("button", { text: "Untick" });
-    un.addEventListener("click", () => togglePick(name, false));
+    const stands = libDone().has(name);
+    const un = stands ? el("span", { class: "tag good", text: "demastered" }) : el("button", { text: "Untick" });
+    if (!stands) un.addEventListener("click", () => togglePick(name, false));
     card.append(el("div", { class: "card-head" }, el("h2", {}, modLink(d.name)), un));
     if (d.error) { card.append(el("p", { class: "message bad", text: d.error })); cards.push(card); continue; }
     const n = d.groups.reduce((a, g) => a + g.plugins.length, 0);
@@ -5005,7 +5122,7 @@ function cameFrom(e) {
 async function showPlan() {
   const box = $("plan");
   let p;
-  try { p = await api("/api/dryrun/plan", { mods: [...state.picked] }); } catch (e) {
+  try { p = await api("/api/dryrun/plan", { mods: libWaiting() }); } catch (e) {
     box.hidden = false;
     box.replaceChildren(el("div", { class: "card" }, el("p", { class: "message bad", text: e.message })));
     return;
@@ -5015,7 +5132,7 @@ async function showPlan() {
   cancel.addEventListener("click", () => { box.hidden = true; });
   start.addEventListener("click", async () => {
     start.disabled = true;
-    try { await api("/api/dryrun/start", { mods: [...state.picked] }); box.hidden = true; state.jobSeen = ""; showTab("job"); tick(); }
+    try { await api("/api/dryrun/start", { mods: libWaiting() }); box.hidden = true; state.jobSeen = ""; showTab("job"); tick(); }
     catch (e) { start.disabled = false; box.append(el("p", { class: "message bad", text: e.message })); }
   });
   box.hidden = false;
@@ -5415,25 +5532,25 @@ function taskActions(stage, task, first, firstOpen) {
     if (p) {
       out.push(el("span", { class: "act-note", text: plural(p.demaster.length, "plugin") + " to demaster, " + plural(p.switch_off.length, "patch", "patches") + " to switch off, " +
         plural((p.disable_mods || []).length + (p.blocked ? 0 : p.mods.length), "mod") + " to disable" + (p.needs_you.length ? ", " + p.needs_you.length + " left to you" : "") + "." }));
-      out.push(actButton("Go ahead", planGoAhead, true), actButton("Not now", async () => planNotNow()), navButton("selection", "The whole plan, on Selection"));
+      out.push(actButton("Go ahead", planGoAhead, true), actButton("Not now", async () => planNotNow()), navButton("selection", "The whole plan, on Library"));
     } else if (processIdle()) {
-      out.push(actButton("Show the plan", askDemasterPlan, true), navButton("selection", "Selection"));
+      out.push(actButton("Show the plan", askDemasterPlan, true), navButton("selection", "Library"));
     }
   }
   if (first && firstOpen && can && processIdle() && ["probe", "dry"].includes(stage.key) && ["waiting", "failed"].includes(stage.state) && !state.dmPlan) {
     const probe = probeReason();
     out.push(actButton(stage.state === "failed" ? "Try again: Demaster Selected" : "Demaster Selected", demasterGo, true),
       el("span", { class: "act-note", text: probe ? "Runs the probe first, then the dry run, then asks you with the plan." : "Runs the dry run, then asks you with the plan." }),
-      navButton(stage.key === "probe" ? "tools" : "selection", stage.key === "probe" ? "The probe, on Tools" : "Selection"));
+      navButton(stage.key === "probe" ? "tools" : "selection", stage.key === "probe" ? "The probe, on Tools" : "Library"));
   }
   if (task.state === "failed") {
     if (stage.key === "change" && d && d.state === "failed") out.push(actButton("Close this", () => demasterCall("/api/demaster/drop", {})));
-    out.push(navButton(stage.key === "probe" ? "tools" : stage.key === "dry" ? "job" : "selection", stage.key === "probe" ? "Tools" : stage.key === "dry" ? "Dry run" : "Selection"),
+    out.push(navButton(stage.key === "probe" ? "tools" : stage.key === "dry" ? "job" : "selection", stage.key === "probe" ? "Tools" : stage.key === "dry" ? "Dry run" : "Library"),
       navButton("log", "Log"));
   }
   if (stage.key === "install" && first && d && d.state === "verified" && state.dmChain !== "install") {
     out.push(actButton("Put them in place", putInPlace, true), actButton("Not now", () => demasterCall("/api/demaster/drop", {})),
-      navButton("selection", "What is ready, on Selection"));
+      navButton("selection", "What is ready, on Library"));
   }
   if (stage.key === "install" && task.key === "left") {
     out.push(navButton("steps", "What is left, on Steps"), navButton("job", "What it takes from the mod, on Dry run"));
@@ -5445,7 +5562,7 @@ function taskActions(stage, task, first, firstOpen) {
       out.push(el("span", { class: "act-note", text: "The tools are being started one after another. ModTrap runs and closes the ones it can; any other is yours to work, then close." }),
         actButton("Stop the row", async () => { state.dmChain = ""; state.toolsNow = ""; toast("Stopped. A tool that is open stays open; the rest are yours."); }));
     } else if (processIdle() && !toolGoing(state.tool)) {
-      out.push(actButton("Start the tools one after another", async () => startToolsRow(), true));
+      out.push(actButton("Start the tools one after another", async () => startToolsRow(null), true));
     }
   }
   if (stage.key === "after" && (task.state === "yours" || task.state === "done")) {
@@ -6977,6 +7094,7 @@ async function tick() {
   state.probe = s.probe || null;
   ticksOfThisDemaster();
   demasterChain();
+  libraryKeep();
   state.save = s.save || null;
   renderSave();
   const toolText = JSON.stringify(s.tool || null);
@@ -7248,7 +7366,7 @@ $("expand-all").addEventListener("click", () => { state.collapsed.clear(); filte
 $("mods-clear").addEventListener("click", clearModFilters);
 $("plugins-clear").addEventListener("click", clearPluginFilters);
 $("tray-review").addEventListener("click", () => showTab("selection"));
-$("tray-clear").addEventListener("click", () => { for (const n of [...state.picked]) togglePick(n, false); });
+$("tray-clear").addEventListener("click", () => { for (const n of libWaiting()) togglePick(n, false); });
 $("s-health").addEventListener("click", () => showTab("health"));
 $("s-mo2").addEventListener("click", toggleMo2);
 $("s-tools").addEventListener("click", () => showTab("tools"));
