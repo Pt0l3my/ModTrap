@@ -357,6 +357,24 @@ class Updating:
                           "waiting": {m: {"minutes": max(0, int((WAIT_SECONDS - (time.time() - w["since"])) // 60)), "name": w["name"], "saw": w.get("saw") or ""}
                                       for m, w in self.waiting.items()}}}
 
+    def live(self, model, stage=None) -> dict:
+        """What changes from one moment to the next on the Updates tab, without its rows (WHY§155): how the scan
+        stands, what is being fetched, what is waited for. The page asks for this every two seconds while one of
+        them is going, and for the rows only when one has ended."""
+        if stage is not None:
+            self._ctx = (model, stage)
+        if stage is not None and self.waiting:
+            self._watch()
+            try:
+                self.look(model, stage)
+            except Exception as e:
+                log.warn("looking for a download failed: %s", logbook.why(e))
+        return {"scan": dict(self.work), "last": self.store.get("last") or None, "reading": self.reading["state"] == "going",
+                "fetching": {k: dict(v) for k, v in self.fetching.items()},
+                "watch": {"folder": str(self.downloads_folder()), "there": self.downloads_folder().is_dir(),
+                          "waiting": {m: {"minutes": max(0, int((WAIT_SECONDS - (time.time() - w["since"])) // 60)), "name": w["name"], "saw": w.get("saw") or ""}
+                                      for m, w in self.waiting.items()}}}
+
     # --- waiting for a download the owner starts in the browser (MT42) ---------------------------------------------------
     def downloads_folder(self) -> Path:
         """Where the owner's browser saves downloads: the folder they named, else Windows' own Downloads folder."""

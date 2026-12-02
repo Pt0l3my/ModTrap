@@ -190,6 +190,84 @@ class Reading(unittest.TestCase):
                 self.assertFalse((Path(d) / "built").exists())
                 self.assertFalse((Path(d) / "climbed.esp").exists())
 
+    def test_what_an_older_version_was_installed_with_is_told_by_its_files(self) -> None:
+        """MT84, MT86: options of one group that fill the same places are told apart; a group of which the older
+        version has nothing says "none"; a newer version that added files to an option still counts."""
+        xml = """<config><moduleName>Lamps</moduleName>
+<requiredInstallFiles><file source="Core\\Lamps.esp" destination="Lamps.esp"/></requiredInstallFiles>
+<installSteps order="Explicit"><installStep name="Lights"><optionalFileGroups order="Explicit">
+<group name="Gems" type="SelectAtMostOne"><plugins order="Explicit">
+<plugin name="Regular"><description/><files><folder source="GemsA" destination=""/></files><typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+<plugin name="Rustic"><description/><files><folder source="GemsB" destination=""/></files><typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+</plugins></group>
+<group name="Potions" type="SelectAtMostOne"><plugins order="Explicit">
+<plugin name="Dim"><description/><files><folder source="PotA" destination=""/></files><typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+<plugin name="Bright"><description/><files><folder source="PotB" destination=""/></files><typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+</plugins></group>
+<group name="Candles" type="SelectExactlyOne"><plugins order="Explicit">
+<plugin name="Tall"><description/><files><folder source="CanA" destination=""/></files><typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+<plugin name="Short"><description/><files><folder source="CanB" destination=""/></files><typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+</plugins></group>
+<group name="Braziers" type="SelectExactlyOne"><plugins order="Explicit">
+<plugin name="Lit"><description/><files><folder source="Bra" destination=""/></files><typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+<plugin name="Leave as they are"><description/><typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+</plugins></group>
+<group name="Places" type="SelectAny"><plugins order="Explicit">
+<plugin name="College"><description/><files><folder source="Col" destination=""/></files><typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+<plugin name="Harbour"><description/><files><folder source="Har" destination=""/></files><typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+</plugins></group>
+</optionalFileGroups></installStep></installSteps></config>"""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root, old = Path(tmp.name) / "new", Path(tmp.name) / "old"
+        write(root / "fomod" / "ModuleConfig.xml", xml.encode())
+        for name, data in {"Core/Lamps.esp": b"esp", "GemsA/lights/gems.json": b"regular 2", "GemsB/lights/gems.json": b"rustic 2",
+                           "PotA/lights/potions.json": b"dim", "PotB/lights/potions.json": b"bright",
+                           "CanA/lights/candles.json": b"tall", "CanA/lights/tall_only.json": b"t", "CanB/lights/candles.json": b"short 2",
+                           "Bra/lights/braziers.json": b"lit", "Col/lights/college.json": b"c", "Col/lights/college_new.json": b"added in this version",
+                           "Har/lights/harbour.json": b"h"}.items():
+            write(root / name, data)
+        # The older version: gems of a kind neither option's file is the same as now; potions of the brighter kind,
+        # byte for byte; candles tall, known by the file only that option has; no brazier; the college, in its older state.
+        for name, data in {"Lamps.esp": b"esp", "lights/gems.json": b"regular 1", "lights/potions.json": b"bright", "lights/candles.json": b"tall 1",
+                           "lights/tall_only.json": b"t", "lights/college.json": b"c"}.items():
+            write(old / name, data)
+        inst = fomod.read(fomod.find(root))
+        older = {p.relative_to(old).as_posix().lower(): p for p in old.rglob("*") if p.is_file()}
+        names = {"%d.%d.%d" % (0, gi, oi): "%s/%s" % (g.name, o.name) for gi, g in enumerate(inst.steps[0].groups) for oi, o in enumerate(g.options)}
+        got = fomod.in_older(inst, root, older)
+        self.assertEqual({names.get(k, k) for k in got}, {"Potions/Bright", "Candles/Tall", "Places/College", "Braziers/Leave as they are"})
+        # The gems cannot be told apart (both would fill the one place, and neither file is the same): nothing is said of them.
+        # An older version with no gems and no potions at all: "none" for both groups that may go without a choice.
+        for name in ("lights/gems.json", "lights/potions.json"):
+            (old / name).unlink()
+        older = {p.relative_to(old).as_posix().lower(): p for p in old.rglob("*") if p.is_file()}
+        self.assertEqual({names.get(k, k) for k in fomod.in_older(inst, root, older)}, {"0.0.none", "0.1.none", "Candles/Tall", "Places/College", "Braziers/Leave as they are"})
+
+    def test_an_options_picture_is_read_from_the_archive_and_nothing_else(self) -> None:
+        png = b"\x89PNG\r\n\x1a\n" + b"\0" * 20
+        xml = """<config><moduleName>Lamps</moduleName><installSteps order="Explicit"><installStep name="Lights"><optionalFileGroups><group name="Kind" type="SelectAny"><plugins order="Explicit">
+<plugin name="Pictured"><description/><image path="fomod\\Images\\pictured.PNG"/><files><folder source="A" destination=""/></files><typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+<plugin name="Bare"><description/><files><folder source="A" destination=""/></files><typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+<plugin name="Texture"><description/><image path="fomod\\images\\surface.dds"/><files><folder source="A" destination=""/></files><typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+<plugin name="Outside"><description/><image path="..\\..\\secret.png"/><files><folder source="A" destination=""/></files><typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+<plugin name="Gone"><description/><image path="fomod\\images\\gone.png"/><files><folder source="A" destination=""/></files><typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+</plugins></group></optionalFileGroups></installStep></installSteps></config>"""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name) / "in" / "archive"
+        write(root / "fomod" / "ModuleConfig.xml", xml.encode())
+        write(root / "fomod" / "images" / "pictured.png", png)
+        write(root / "fomod" / "images" / "surface.dds", b"DDS " + b"\0" * 20)
+        write(root / "A" / "a.txt", b"a")
+        write(root.parent.parent / "secret.png", png)
+        inst = fomod.read(fomod.find(root))
+        self.assertEqual([o["image"] for o in fomod.view(inst, {}, lambda n: "Missing")["steps"][0]["groups"][0]["options"]], [True, False, True, True, True])
+        self.assertEqual(fomod.image(inst, root, "0.0.0"), (png, "image/png"))
+        for key, why in (("0.0.1", "names no picture"), ("0.0.2", "a kind a browser does not show"), ("0.0.3", "names no picture"), ("0.0.4", "names no picture"), ("0.0.9", "not an option"), ("x", "not an option")):
+            with self.assertRaisesRegex(fomod.Unreadable, why):
+                fomod.image(inst, root, key)
+
     def test_folders_to_choose_from_become_one_question(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             root = Path(d) / "a"

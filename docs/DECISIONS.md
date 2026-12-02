@@ -110,7 +110,10 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   MT84 (a newer version's installer shows, and begins with, what the older version was installed with: by the
   answers noted at its install, or, without a note, by its files, shown only).
   MT85 ("Scan for updates" in the Updater list's own header; a pressed scan asks GitHub afresh; "Health scan").
-- **Open.** Nothing. Followed meanwhile, for the owner to confirm: MT12 (no session link in commits), MT13 (the
+  MT86 (an installer's answers can be given again, and are asked again before an update that would lose a needed
+  plugin; its pictures; what a one-choice group had in the older version).
+- **Open.** MT87 (a demaster library: as now, redone whole, or one that grows; recommended: one that grows).
+  Followed meanwhile, for the owner to confirm: MT12 (no session link in commits), MT13 (the
   reference system).
 
 ## MT1
@@ -2381,3 +2384,64 @@ what mods have been updated. Can you add scan for mod updates button?"
   pressed scan asks a repository again once five minutes have passed. A scan at a start keeps the half day.
 - **The top bar.** "Rescan" reads the modlist again from MO2's files, and its hint says that it neither looks for
   updates nor scans for health. "Scan" is named "Health scan", which is what it is.
+
+## MT86
+
+**An installer's answers can be given again; its pictures are shown; one-choice groups say what the older version had** · *2026-12-02 · The owner's report and request*
+
+**Owner's words.** "When updating a mod, it shows old version choices for tick type (which can be multiple choices)
+options, but not for single selections. Also, there are no FOMOD images shown in the updater/installer tool page."
+And: "When an update fails due to choices made in FOMOD, the user can't change those FOMOD choices and the update
+will just fail again. Can you add option to redo FOMOD choices for update/install? (I checked other mods and
+sometimes it seems to work and sometimes not)"
+
+**Settled** (DESIGN§45, WHY§156; the owner may overrule any of it):
+
+- **Answers that would break the load order are asked again, before anything is copied.** Where the newer
+  version, as the answers build it, lacks a plugin that the older version gives and that active plugins of other
+  mods name as a master, the update does not go on to fail and be put back. With an installer, its questions
+  come back on the Updater tool with the reason above them and the answers just given chosen; without one, the
+  update stops there with the reason, and nothing was changed.
+- **An update that did not go through, or was stopped or taken out, can be begun again with other answers.** Its
+  run on the Updater tool has "Change the installer's answers": the file that is here is used, nothing is
+  downloaded or unpacked again, and the questions begin with the last answers. On Install mods a mod that waits
+  to be installed has the same button.
+- **Pictures.** An option's picture, where the installer names one, is shown small beside the option and large
+  at a press. It is read from the unpacked archive when the option comes into sight, and only an image file
+  inside the archive is given (PNG, JPEG, GIF, BMP, WebP; of 12 MB at most).
+- **One-choice groups.** Without a note of the answers (MT84), the older version's files tell which option of a
+  group was installed. In a group where one is chosen, the options mostly put different files at the same
+  places: the one whose files are the older version's, byte for byte, is now told; in a group that may be left
+  empty, "None" is told where nothing of the group is there. As MT84 has it, what the files tell is shown, not
+  chosen: what is chosen to begin with is the installer's own suggestion.
+
+## MT87
+
+**A demaster library: one list of the mods that are demastered, and one button** · *Open*
+
+**Owner's words.** "When I have done a demaster and I want to demaster more mods, will that create a separate
+demaster or on top of existing one merged? So the current demaster is active and those demastered mods are
+disabled, what will happen if I select more mods to demaster and do another demaster? Overall the user wants all
+selected mods demastered at the same time not swapping between various demasters. I think a better system would be
+to have a global demaster library which the user can adds mods to, then click demaster to redo the demaster with
+the mods added to demaster library."
+
+**As it is now** (the code, WHY§61): each demaster is a job of its own. Its changed plugins go into a mod of its
+own, "ModTrap - <the mods taken out>", on top of the modlist; a later demaster works from the plugins as MO2 then
+loads them, so from the earlier one's copies where it changed the same plugin, and puts its own mod above. All of
+them stand together: nothing is swapped, and the mods taken out earlier stay taken out. Each has its own Revert.
+What is missing is one place that says which mods are demastered in all, and a way to add to it without thinking
+in jobs.
+
+- **A. As now.** A demaster per press; the History tab is where they are seen.
+- **B. A library that is redone whole.** The library holds the mods; "Demaster" puts back what stands and makes
+  one demaster of every mod in it. One mod of ModTrap's in the list, always. Each addition runs xEdit again over
+  every plugin that depends on any mod of the library, which on a large list is the whole of the work so far,
+  again; and one plugin that cannot be done holds back all of them.
+- **C. A library that grows.** The library is the one view: every mod demastered, and those added and waiting.
+  "Demaster" works on what was added, on top of what stands, as now. Taking a mod out of the library puts its
+  part back, and redoes a later part that was built on it. "Redo everything" is there for when the owner wants
+  B's clean slate. The time an addition takes is that of the added mods alone.
+
+**Recommendation: C.** It gives what was asked for (one list, everything demastered together, one button) without
+paying for the whole library at each addition, and keeps a Revert that reaches one mod.

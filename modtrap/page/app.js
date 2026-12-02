@@ -883,6 +883,7 @@ function renderUpdater() {
     dot.hidden = !(going || yours);
     dot.className = "live-dot" + (yours && !going ? " yours" : "");
   }
+  if (state.tab !== "updater") return;                    // its stages are drawn while they are looked at (WHY§155); the dot above says that one is going
   // An installer's questions are answered here (MT83): the card of each run that waits for them is part of what is drawn.
   const asking = d.runs.filter((r) => r.asks && r.state === "yours" && r.staged);
   const text = JSON.stringify(d.runs) + JSON.stringify(asking.map((r) => (state.installers || {})[r.staged] || 0));
@@ -907,6 +908,11 @@ function renderUpdater() {
       }), "primary");
     if (["going", "yours"].includes(r.state) && !r.handed) act("Stop", "Stop this update; nothing of the modlist is changed before the add itself", async () => { try { await api("/api/updater/stop", { run: r.id }); } catch (e) { toast(e.message); } pollUpdater(true); });
     if (r.state === "yours" && r.handed && r.staged) act("Go to Install mods", "The archive waits there, with the steps of an update", () => { if (!(state.staged || []).includes(r.staged)) state.staged = (state.staged || []).concat(r.staged); saveUi(); showTab("add"); pollAdd(true); }, "primary");
+    if (["failed", "stopped"].includes(r.state) && r.installer && r.staged && !d.runs.some((x) => x.mod === r.mod && ["going", "yours"].includes(x.state)) && d.runs.find((x) => x.mod === r.mod) === r)
+      act("Change the installer's answers", "Begins this update again with the file that is here: the installer's questions are asked anew, with your last answers chosen, and the update goes on with what you answer", async () => {
+        try { await api("/api/updater/start", { mod: r.mod, staged: r.staged }); } catch (e) { toast(e.message); }
+        pollUpdater(true);
+      }, "primary");
     if (r.state === "done" && r.job) act("Uninstall", "Puts the modlist back as it was before this update: the older version enabled again, the newer one taken out", async () => {
       if (!await confirmBox("Take “" + r.new + "” out again and enable “" + r.mod + "”, the older version, as before? The downloaded file stays where it is.")) return;
       try { await api("/api/updater/revert", { run: r.id }); toast("Put back as it was."); } catch (e) { toast(e.message); }
@@ -929,7 +935,7 @@ function renderUpdater() {
             el("span", { text: t.text + (t.state === "going" ? " …" : "") }),
             t.note ? el("span", { class: "note", text: t.note }) : null))));
       })),
-      asking.includes(r) ? el("div", { class: "uprun-ask" }, installerCard((state.stagedInfo || {})[r.staged] || { id: r.staged, name: r.new || r.mod, state: "installer" })) : null);
+      asking.includes(r) ? el("div", { class: "uprun-ask" }, r.asks_why ? el("p", { class: "askwhy", text: "Asked again: " + r.asks_why }) : null, installerCard((state.stagedInfo || {})[r.staged] || { id: r.staged, name: r.new || r.mod, state: "installer" })) : null);
   }));
   if (pane && paneAt) pane.scrollTop = paneAt;
 }
@@ -1179,8 +1185,27 @@ async function loadUpdates() {
         + (l.nexus.left ? ", " + l.nexus.left.toLocaleString("en-GB") + " mods left for the next scan" : "") + "." + (why ? " " + why.charAt(0).toUpperCase() + why.slice(1) + "." : ""));
     }
   }
-  if (d && (d.scan.state === "going" || d.list.reading || Object.values(d.fetching || {}).some((f) => f.state === "going")
-    || Object.keys((d.watch || {}).waiting || {}).length)) state.updatesTimer = setTimeout(loadUpdates, 2000);
+  state.upLoaded = Date.now();
+  if (d && updatesMoving(d)) state.updatesTimer = setTimeout(pollUpdatesLive, 2000);
+}
+// While a scan, a fetch or a wait for a download is going, only what moves is asked for (WHY§155): how each stands.
+// The rows, some megabytes for a large modlist, are asked for when one of them has ended, and every ten seconds of a
+// scan, whose answers come in as it goes.
+const updatesMoving = (d) => d.scan.state === "going" || d.list.reading || Object.values(d.fetching || {}).some((f) => f.state === "going") || Object.keys((d.watch || {}).waiting || {}).length > 0;
+async function pollUpdatesLive() {
+  clearTimeout(state.updatesTimer);
+  const d = state.updates;
+  if (!d || state.status !== "ready") return;
+  let l;
+  try { l = await api("/api/updates/live"); } catch (e) { state.updatesTimer = setTimeout(pollUpdatesLive, 4000); return; }
+  const keys = (x) => new Set([...Object.keys((x.watch || {}).waiting || {}), ...Object.entries(x.fetching || {}).filter(([, f]) => f.state === "going").map(([k]) => k)]);
+  const before = keys(d), scanned = d.scan.state === "going", read = d.list.reading;
+  d.scan = l.scan; d.last = l.last; d.fetching = l.fetching; d.watch = l.watch; d.list.reading = l.reading;
+  const now = keys(d);
+  const ended = (scanned && d.scan.state !== "going") || (read && !d.list.reading) || [...before].some((k) => !now.has(k));
+  if (ended || (d.scan.state === "going" && Date.now() - (state.upLoaded || 0) > 10000)) { loadUpdates(); return; }
+  renderUpdates(true);
+  if (updatesMoving(d)) state.updatesTimer = setTimeout(pollUpdatesLive, 2000);
 }
 function upFilter(key, value) { state.upFilter = Object.assign({ state: "", origin: "", on: false, fav: false, text: "" }, state.upFilter, { [key]: value }); renderUpdates(true); }
 // "Scan for updates" (MT85): in the list's own header, which stays in sight wherever the list is scrolled to, and in
@@ -1220,6 +1245,12 @@ function renderUpdates(listOnly) {
   if (!head || !box) return;
   const d = state.updates;
   updatesBar();
+  // Drawn only while it is shown (WHY§155): the list has thousands of rows, and it was drawn anew on every tab.
+  if (state.tab !== "updates") {
+    const count = $("updates-count");
+    if (count) { count.hidden = !(d && d.counts.update); count.textContent = d ? d.counts.update : ""; }
+    return;
+  }
   const num = (n) => (n || 0).toLocaleString("en-GB");
   const badge = $("updates-count");
   if (badge) { badge.hidden = !(d && d.counts.update); badge.textContent = d ? d.counts.update : ""; }
@@ -1347,10 +1378,24 @@ function renderUpdates(listOnly) {
     head.replaceChildren(el("div", { class: "card" }, ...parts));
   }
   // The list, as the modlist itself is laid out (WHY§104): lowest priority first, each separator heading its mods.
-  const sig = JSON.stringify([d.rows.map((r) => r.state.charAt(0) + (r.newest || "") + (r.given ? "g" : "") + (r.fav ? "f" : "") + r.host.charAt(0)).join(""), d.origins, d.given, d.list.named, f, state.upSort || "", state.loaded, [...(state.upCollapsed || [])],
-    Object.entries((d.watch || {}).waiting || {}).map(([k, v]) => k + (v.saw || "")), Object.entries(d.fetching || {}).map(([k, v]) => k + v.state + (v.pct || ""))]);
+  const sig = JSON.stringify([d.rows.map((r) => r.state.charAt(0) + (r.newest || "") + (r.given ? "g" : "") + (r.fav ? "f" : "") + r.host.charAt(0)).join(""), d.origins, d.given, d.list.named, f, state.upSort || "", state.loaded, [...(state.upCollapsed || [])]]);
+  // A download that is waited for or fetched changes every two seconds. That is told in its own row's cell; the
+  // list of thousands of rows is not drawn anew for it (WHY§155).
+  const live = {};
+  for (const [k, v] of Object.entries((d.watch || {}).waiting || {})) live[k] = "w" + (v.saw || "") + v.minutes;
+  for (const [k, v] of Object.entries(d.fetching || {})) live[k] = (live[k] || "") + "f" + v.state + (v.pct || "");
+  const was = state.upLive || {};
+  state.upLive = live;
   const going = d.scan.state === "going";
-  if (state.upSig === sig && box.firstChild) return;
+  if (state.upSig === sig && box.firstChild) {
+    const byMod = new Map(d.rows.map((r) => [r.mod, r]));
+    for (const mod of new Set([...Object.keys(live), ...Object.keys(was)])) {
+      if (live[mod] === was[mod]) continue;
+      const row = byMod.get(mod);
+      for (const tr of box.querySelectorAll("tr[data-mod]")) if (tr.dataset.mod === mod && row) { const cell = tr.querySelector("td.c-get"); if (cell) cell.replaceChildren(...[upGetButton(row)].filter(Boolean)); }
+    }
+    return;
+  }
   if (going && box.firstChild && state.upDrawn && Date.now() - state.upDrawn < 10000 && state.upF === JSON.stringify([f, state.upSort || ""]) + [...(state.upCollapsed || [])].join("|")) return;
   state.upSig = sig; state.upDrawn = Date.now(); state.upF = JSON.stringify([f, state.upSort || ""]) + [...(state.upCollapsed || [])].join("|");
   state.upCollapsed = state.upCollapsed || new Set();
@@ -1627,6 +1672,15 @@ function scanCard() {
 // gave such a number by mistake to a mod installed a second time after the first had left the modlist. Each with
 // the name it should have; of several with one plain name, the lowest number gets it.
 function wrongNumbers() {
+  // Once for each reading of the modlist (WHY§155): this sorts every mod's name, and the page's loop asked for it
+  // three times in every round, on every tab.
+  const memo = state.wrongNumbersMemo;
+  if (memo && memo.mods === state.mods) return memo.out;
+  const out = wrongNumbersNow();
+  state.wrongNumbersMemo = { mods: state.mods, out };
+  return out;
+}
+function wrongNumbersNow() {
   const have = new Set(state.mods.map((m) => fold(m.name)));
   const out = [], given = new Set();
   for (const m of state.mods.filter((x) => x.kind === "mod" && x.listed).sort((a, b) => naturally(a.name, b.name))) {
@@ -1666,10 +1720,10 @@ function numbersCard() {
 function renderHealth(s) {
   const box = $("health");
   if (s.issue_count !== undefined) state.last = s;
-  const numbers = numbersCard();
   const key = JSON.stringify([state.status, s.issue_count, s.issues, state.listScan, state.listScanFor === state.loaded, state.status === "ready" ? wrongNumbers() : [], canChange()]);
   if (key === state.healthKey && box.firstChild) return;
   state.healthKey = key;
+  const numbers = numbersCard();
   if (state.status === "ready" && state.listScanFor !== state.loaded && !state.listScanAsking) {
     state.listScanAsking = true;
     listScan(false).finally(() => { state.listScanAsking = false; });
@@ -6042,6 +6096,56 @@ function addModCard(x, place, built) {
     !x.wins.length && !x.loses.length ? el("p", { class: "dim", text: "It shares no loose file with any enabled mod." }) : null);
 }
 
+// The picture an installer shows for an option (MT86): asked of ModTrap, which reads it from its unpacked copy of the
+// archive, when the option comes into sight; kept, so that a card drawn anew has it at once. A click shows it large.
+const fomodPics = new Map();
+const fomodSeen = typeof IntersectionObserver === "function" ? new IntersectionObserver((entries) => {
+  for (const e of entries) if (e.isIntersecting) { fomodSeen.unobserve(e.target); fomodPicLoad(e.target); }
+}, { rootMargin: "300px" }) : null;
+function fomodPicShow(box, got, name) {
+  if (!got || !got.data) { box.hidden = true; return; }
+  const img = el("img", { alt: "The installer's picture for “" + name + "”", loading: "lazy" });
+  img.setAttribute("src", "data:" + got.type + ";base64," + got.data);
+  box.replaceChildren(img);
+  box.title = "Show this picture large";
+  box.classList.add("has");
+}
+async function fomodPicLoad(box) {
+  const key = box.dataset.pic;
+  if (!fomodPics.has(key)) {
+    const [id, option] = key.split("|");
+    fomodPics.set(key, api("/api/add/installer/image", { id, option }).catch(() => null));
+  }
+  const got = await fomodPics.get(key);
+  if (box.isConnected) fomodPicShow(box, got, box.dataset.name);
+}
+function fomodPic(id, key, name) {
+  const box = el("button", { type: "button", class: "ipic", "aria-label": "The installer's picture for " + name });
+  box.dataset.pic = id + "|" + key;
+  box.dataset.name = name;
+  box.addEventListener("click", async (ev) => {
+    ev.preventDefault(); ev.stopPropagation();
+    const got = await fomodPics.get(box.dataset.pic);
+    if (!got || !got.data) return;
+    const img = el("img", { alt: "The installer's picture for “" + name + "”" });
+    img.setAttribute("src", "data:" + got.type + ";base64," + got.data);
+    const close = el("button", { type: "button", class: "primary", text: "Close" });
+    const back = el("div", { class: "modal-back picback" }, el("div", { class: "modal picbox", role: "dialog", "aria-modal": "true" }, el("p", {}, el("b", { text: name })), img, el("div", { class: "actions" }, close)));
+    const done = () => { document.removeEventListener("keydown", onKey, true); back.remove(); };
+    const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(); } };
+    close.addEventListener("click", done);
+    back.addEventListener("click", (e) => { if (e.target === back) done(); });
+    document.addEventListener("keydown", onKey, true);
+    document.body.append(back);
+    close.focus();
+  });
+  const kept = fomodPics.get(box.dataset.pic);
+  if (kept) kept.then((got) => fomodPicShow(box, got, name));
+  else if (fomodSeen) fomodSeen.observe(box);
+  else fomodPicLoad(box);
+  return box;
+}
+
 // An installer's questions (DESIGN§16.1): every step that shows for the answers so far, on one card.
 const OPTION_WORDS = { Required: ["required", "good"], Recommended: ["recommended", "good"], NotUsable: ["not usable here", "bad"], CouldBeUsable: ["may not suit your modlist", "warn"] };
 
@@ -6084,13 +6188,17 @@ function installerCard(info) {
       // What the older version was installed with (MT84): by the answers noted at its install, or by its files.
       const was = !o.before || !v.before ? null : el("span", { class: "tag was", text: o.before === "record" ? "chosen before" : "in the older version",
         title: o.before === "record" ? "“" + v.before.mod + "” was installed with this option" : "Every file this option installs is in “" + v.before.mod + "”: it was, as far as its files tell, installed with it" });
-      return el("label", { class: "iopt" + (o.locked && !o.chosen ? " off" : "") + (o.before ? " before" : "") }, box, el("span", {}, el("strong", { text: o.name }),
-        word ? el("span", { class: "tag " + cls, text: word }) : null, mark, was, o.description ? el("span", { class: "dim idesc", text: o.description }) : null));
+      return el("label", { class: "iopt" + (o.locked && !o.chosen ? " off" : "") + (o.before ? " before" : "") }, box, el("span", { class: "iwords" }, el("strong", { text: o.name }),
+        word ? el("span", { class: "tag " + cls, text: word }) : null, mark, was, o.description ? el("span", { class: "dim idesc", text: o.description }) : null),
+        o.image ? fomodPic(info.id, g.key + "." + o.n, o.name) : null);
     });
     if (g.none_allowed) {
       const none = el("input", { type: "radio", name: name, checked: !g.options.some((o) => o.chosen) });
       none.addEventListener("change", () => set([]));
-      rows.push(el("label", { class: "iopt" }, none, el("span", {}, el("strong", { text: "None" }))));
+      // The older version was installed with none of this group (MT86): said on "None", as on an option.
+      const wasNone = !g.none_before || !v.before ? null : el("span", { class: "tag was", text: g.none_before === "record" ? "chosen before" : "in the older version",
+        title: g.none_before === "record" ? "“" + v.before.mod + "” was installed with none of these" : "“" + v.before.mod + "” has no file of any of these options: it was, as far as its files tell, installed with none of them" });
+      rows.push(el("label", { class: "iopt" + (g.none_before ? " before" : "") }, none, el("span", {}, el("strong", { text: "None" }), wasNone)));
     }
     const rule = { SelectExactlyOne: "choose one", SelectAtMostOne: "choose one or none", SelectAtLeastOne: "choose at least one", SelectAny: "choose any", SelectAll: "all of these are installed" }[g.type] || "";
     return el("fieldset", { class: "igroup" }, el("legend", {}, g.name || "Options", el("span", { class: "dim", text: "  " + rule })), ...rows);
@@ -6758,7 +6866,7 @@ function showTab(name) {
   saveUi();
   if (name === "history") { state.historyText = ""; pollHistory(); }
   if (name === "updates") loadUpdates();
-  if (name === "updater") pollUpdater(true);
+  if (name === "updater") { renderUpdater(); pollUpdater(true); }
   if (name === "installed") loadInstalled();
   if (name !== "mods" && state.placing) endPlacement();
   if (pane !== "mods" && !split) dragEnd();

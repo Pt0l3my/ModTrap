@@ -456,7 +456,7 @@ class PageTests(unittest.TestCase):
     def test_an_installers_questions_are_drawn_inside_the_update_that_waits_for_them(self):
         """MT83."""
         self.assertIn('const asking = d.runs.filter((r) => r.asks && r.state === "yours" && r.staged);', self.js)
-        self.assertIn('asking.includes(r) ? el("div", { class: "uprun-ask" }, installerCard(', self.js)
+        self.assertIn('asking.includes(r) ? el("div", { class: "uprun-ask" }, r.asks_why ? el("p", { class: "askwhy", text: "Asked again: " + r.asks_why }) : null, installerCard(', self.js)
         self.assertIn('if (r.state === "yours" && r.handed && r.staged) act("Go to Install mods"', self.js)
         self.assertIn("Where the newer version has an installer, its questions are asked here", self.html)
 
@@ -477,6 +477,31 @@ class PageTests(unittest.TestCase):
         self.assertIn("  updatesBar();", self.js)
         self.assertIn(">Health scan</button>", self.html)                    # the top bar's two buttons say what each is
         self.assertIn("It does not look for updates", self.html)
+
+    def test_a_list_that_is_not_looked_at_is_not_drawn_and_a_download_does_not_redraw_the_rows(self):
+        """WHY§155, the owner's report: "Every few seconds the UI stutters (any page)"."""
+        self.assertIn('if (state.tab !== "updater") return;', self.js)
+        self.assertRegex(self.js, r'if \(state\.tab !== "updates"\) \{')
+        self.assertIn('l = await api("/api/updates/live");', self.js)                # the two-second question has no rows in it
+        self.assertIn("state.updatesTimer = setTimeout(pollUpdatesLive, 2000);", self.js)
+        self.assertNotIn("setTimeout(loadUpdates, 2000)", self.js)
+        self.assertIn("state.wrongNumbersMemo = { mods: state.mods, out };", self.js)
+
+    def test_an_installers_pictures_are_shown_and_a_run_that_did_not_go_through_can_be_answered_again(self):
+        """MT86."""
+        self.assertIn('o.image ? fomodPic(info.id, g.key + "." + o.n, o.name) : null', self.js)
+        self.assertIn('api("/api/add/installer/image", { id, option })', self.js)
+        self.assertIn('img.setAttribute("src", "data:" + got.type + ";base64," + got.data);', self.js)
+        self.assertIn('api("/api/updater/start", { mod: r.mod, staged: r.staged })', self.js)
+        self.assertIn("Change the installer's answers", self.js)
+        self.assertIn("g.none_before", self.js)
+        self.assertRegex(self.css, r"\.ipic \{")
+
+    def test_long_words_stay_inside_a_stages_box(self):
+        """The owner: "Sometimes text ends up outside the step brackets." A file's name has no place to break."""
+        self.assertRegex(self.css, r"\.tasks li \{[^}]*minmax\(0, 1fr\)[^}]*overflow-wrap: anywhere")
+        self.assertRegex(self.css, r"\.stage \{[^}]*min-width: 0")
+        self.assertRegex(self.css, r"\.stage-note \{[^}]*overflow-wrap: anywhere")
 
     def test_what_says_modtrap_is_at_work_keeps_moving_where_the_pc_asks_for_less_motion(self):
         """MT72: a spinner that stands still reads as stuck. Only what is for show stands still."""

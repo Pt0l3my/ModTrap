@@ -1990,9 +1990,26 @@ class Api:
         # A newer version begins with the answers the older one was installed with, where ModTrap has them (MT84);
         # every group the owner answers now is the owner's.
         before = self._installer_before(rec)
-        if before.get("picks"):
-            picks = {**before["picks"], **picks}
+        # Under them, the answers this very archive was built from before (MT86): a build that is asked again, on
+        # the Updater tool or after an update that did not go through, begins as it was answered.
+        own = rec.get("picks") if isinstance(rec.get("picks"), dict) else {}
+        if before.get("picks") or own:
+            picks = {**(before.get("picks") or {}), **own, **picks}
         return rec, picks
+
+    def add_installer_image(self, body: dict) -> dict:
+        """The picture an installer shows for one of its options, from ModTrap's unpacked copy of the archive (MT86)."""
+        sid, key = body.get("id"), body.get("option")
+        rec = self._staged.get(sid) if isinstance(sid, str) else None
+        if rec is None or rec.get("installer") != "fomod" or not isinstance(key, str) or len(key) > 40:
+            raise Bad("that is not an option of an installer ModTrap has unpacked")
+        try:
+            data, kind = fomod.image(self._installer_of(rec), Path(rec["raw"]), key)
+        except fomod.Unreadable as e:
+            return {"none": str(e)}
+        except OSError as e:
+            return {"none": logbook.why(e)}
+        return {"type": kind, "data": base64.b64encode(data).decode("ascii")}
 
     def _choices_keep(self, rec: dict) -> None:
         """Notes the answers a mod's installer was given, by name, in ModTrap's own folder (MT84): the next version's
@@ -2036,7 +2053,10 @@ class Api:
                     groups = fomod.chosen(fomod.view(self._installer_of(was), was.get("picks") or {}, self._plugin_state)["steps"])
             if groups is not None:
                 picks = fomod.prior_picks(inst, groups)
-                out = {"mod": old, "by": "record", "picks": picks, "options": sorted("%s.%d" % (k, i) for k, v in picks.items() for i in v)}
+                kinds = {"%d.%d" % (si, gi): g.type for si, st in enumerate(inst.steps) for gi, g in enumerate(st.groups)}
+                out = {"mod": old, "by": "record", "picks": picks,
+                       "options": sorted(["%s.%d" % (k, i) for k, v in picks.items() for i in v] +
+                                         ["%s.none" % k for k, v in picks.items() if not v and kinds.get(k) == "SelectAtMostOne"])}
             else:
                 m = self.model
                 mod = m.instance.mod(old) if m is not None else None
@@ -2069,6 +2089,8 @@ class Api:
         marked = set(before.get("options") or [])
         for st in v["steps"]:
             for g in st["groups"]:
+                if "%s.none" % g["key"] in marked:
+                    g["none_before"] = before["by"]         # the older version was installed with none of this group
                 for o in g["options"]:
                     if "%s.%d" % (g["key"], o["n"]) in marked:
                         o["before"] = before["by"]
@@ -2344,7 +2366,8 @@ class Api:
                     for new_name, old_name in (j.get("updates") or {}).items():
                         if new_name in mods:
                             newer.setdefault(new_name, old_name)
-        key = (id(m), tuple(mods), tuple(r["id"] for r in ready), tuple(sorted(newer.items())), before)
+        # A record answered again is built anew, in another folder: what was read of the first build is not it (MT86).
+        key = (id(m), tuple(mods), tuple((r["id"], r.get("root") or "") for r in ready), tuple(sorted(newer.items())), before)
         with self._lock:
             started = key in self._adding
             if not started:
@@ -2791,6 +2814,8 @@ class Api:
             return 200, self.scanner()
         if path == "/api/updates":
             return 200, self.updates_state()
+        if path == "/api/updates/live":
+            return 200, self.updating.live(self._need(), stage=self.updater.arrived if self.changes is not None and self.session is not None else None)
         if path == "/api/updater":
             return 200, self.updater.state()
         if path == "/api/installed":
@@ -2887,6 +2912,8 @@ class Api:
             return 200, self.add_propose(body), None
         if path == "/api/add/status":
             return 200, self.add_status(body), None
+        if path == "/api/add/installer/image":
+            return 200, self.add_installer_image(body), None
         if path == "/api/add/installer":
             return 200, self.add_installer(body), None
         if path == "/api/add/choose":

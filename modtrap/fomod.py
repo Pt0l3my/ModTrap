@@ -59,6 +59,7 @@ class Option:
     flags: dict[str, str]
     default_type: str
     patterns: list[tuple[Condition, str]]
+    image: str = ""                 # the picture the installer shows for it: a path inside the archive, or ""
 
 
 @dataclass
@@ -192,8 +193,9 @@ class _Reader:
                         patterns.append((self.condition(dep), typ.get("name")))
         if default not in OPTION_TYPES:
             default = "Optional"
+        image = node.find("image")
         return Option(node.get("name", "").strip() or "(no name)", desc[:4000], self.files(node.find("files")),
-                      flags, default, patterns)
+                      flags, default, patterns, (image.get("path", "") if image is not None else "").strip()[:1000])
 
     def step(self, s: ET.Element) -> Step:
         groups = []
@@ -306,7 +308,7 @@ def view(inst: Installer, picks: dict[str, list[int]], plugin_state: Callable[[s
             forced = set(required) if not single else (set(required[:1]) if required else set())
             groups_out.append({"key": key, "name": group.name, "type": group.type, "single": single,
                                "none_allowed": group.type == "SelectAtMostOne" and not required,
-                               "options": [{"n": i, "name": o.name, "description": o.description, "type": types[i],
+                               "options": [{"n": i, "name": o.name, "description": o.description, "type": types[i], "image": bool(o.image),
                                             "chosen": i in sel,
                                             "locked": group.type == "SelectAll" or i in forced or types[i] == "NotUsable"
                                             or (single and bool(required))}
@@ -467,36 +469,94 @@ def _same_bytes(a: Path, b: Path) -> bool:
         return False
 
 
+SAME_BYTES = 256 * 1024 * 1024       # bytes compared to tell options apart that put files in the same places, at most
+
+
 def in_older(inst: Installer, root: Path, older: dict[str, Path]) -> set[str]:
-    """The options of this installer whose files are in an older version's folder, by "step.group.option": what that
-    version was, as far as its files tell, installed with. `older`: the older mod's files, {place in lower case:
-    file}. An option counts where every file it alone would install is there. Where several options of one group
-    count and they would put files in the same places, the one whose files are the same, byte for byte, is taken;
-    where that does not tell them apart, none is. Options that install nothing of their own say nothing."""
-    budget = [LANDS_FILES]
+    """The options of this installer that an older version was, as far as its files tell, installed with, by
+    "step.group.option"; and "step.group.none" for a group of which the older version has nothing (MT84, MT86).
+    `older`: the older mod's files, {place in lower case: file}.
+
+    An option's own files are those the installer would not put there anyway. An option counts where half or more
+    of the places it would fill are filled in the older version (a newer version may add files). Options of one
+    group that would fill the same places are told apart by what only one of them would fill, and by which one's
+    files are the same, byte for byte, as the older version's; the one with more of both is taken, and none where
+    they come out even. Where no option of a group has anything there: "none" for a group that may be left
+    without a choice, and for a group that must have one, the one option that installs nothing of its own."""
+    budget, bytes_left = [LANDS_FILES], [SAME_BYTES]
     always = lands(list(inst.required), root, budget)
     if always is None:
         return set()
     out: set[str] = set()
+    same_memo: dict[tuple[Path, Path], bool] = {}
+
+    def same(a: Path, b: Path) -> bool:
+        if (a, b) not in same_memo:
+            try:
+                size = a.stat().st_size
+            except OSError:
+                size = 0
+            if bytes_left[0] < size:
+                return False
+            bytes_left[0] -= size
+            same_memo[(a, b)] = _same_bytes(a, b)
+        return same_memo[(a, b)]
+
     for si, step in enumerate(inst.steps):
         for gi, group in enumerate(step.groups):
-            mine: dict[int, dict[str, Path]] = {}
+            own: dict[int, dict[str, Path]] = {}
+            empty: list[int] = []
             for oi, o in enumerate(group.options):
                 got = lands(o.files, root, budget)
                 if got is None:
                     return out
-                own = {d: p for d, p in got.items() if d not in always}
-                if own and all(d in older for d in own):
-                    mine[oi] = own
-            for oi, own in mine.items():
-                rivals = [k for k, other in mine.items() if k != oi and set(other) & set(own)]
-                if not rivals:
-                    out.add("%d.%d.%d" % (si, gi, oi))
-                    continue
-                exact = lambda k: all(_same_bytes(p, older[d]) for d, p in mine[k].items())
-                if exact(oi) and not any(exact(k) for k in rivals):
-                    out.add("%d.%d.%d" % (si, gi, oi))
+                mine = {d: p for d, p in got.items() if d not in always}
+                if mine:
+                    own[oi] = mine
+                else:
+                    empty.append(oi)
+            there = {oi: [d for d in files if d in older] for oi, files in own.items()}
+            cands = [oi for oi in own if there[oi] and 2 * len(there[oi]) >= len(own[oi])]
+            rivals = {oi: [k for k in cands if k != oi and set(own[k]) & set(own[oi])] for oi in cands}
+
+            def weight(k: int) -> int:
+                alone = sum(1 for d in there[k] if not any(d in own[j] for j in rivals[k]))
+                return alone + sum(1 for d in there[k] if same(own[k][d], older[d]))
+            chosen = [oi for oi in cands if not rivals[oi] or (weight(oi) > 0 and all(weight(oi) > weight(k) for k in rivals[oi]))]
+            for oi in chosen:
+                out.add("%d.%d.%d" % (si, gi, oi))
+            if not chosen and own and not any(there.values()):
+                if group.type == "SelectAtMostOne":
+                    out.add("%d.%d.none" % (si, gi))
+                elif group.type == "SelectExactlyOne" and len(empty) == 1:
+                    out.add("%d.%d.%d" % (si, gi, empty[0]))
     return out
+
+
+IMAGE_MAX = 12 * 1024 * 1024
+IMAGE_KINDS = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF87a", "image/gif"), (b"GIF89a", "image/gif"), (b"BM", "image/bmp"))
+
+
+def image(inst: Installer, root: Path, key: str) -> tuple[bytes, str]:
+    """The picture an installer shows for one option ("step.group.option"), from the unpacked archive: its bytes
+    and its kind. Only a file inside the archive, of a kind a browser shows (by its own first bytes, whatever its
+    name says), and not larger than a picture is. Raises Unreadable, in words, otherwise."""
+    try:
+        si, gi, oi = (int(x) for x in key.split("."))
+        o = inst.steps[si].groups[gi].options[oi]
+    except (ValueError, IndexError):
+        raise Unreadable("that is not an option of this installer") from None
+    parts = safe_parts(o.image) if o.image else None
+    at = _find_ci(root, parts) if parts else None
+    if at is None or at.is_symlink() or not at.is_file():
+        raise Unreadable("the installer names no picture for this option that the archive has")
+    if at.stat().st_size > IMAGE_MAX:
+        raise Unreadable("the picture is larger than ModTrap shows")
+    data = at.read_bytes()
+    kind = next((k for magic, k in IMAGE_KINDS if data.startswith(magic)), "image/webp" if data[:4] == b"RIFF" and data[8:12] == b"WEBP" else "")
+    if not kind:
+        raise Unreadable("the picture is of a kind a browser does not show (%s)" % (at.suffix.lower() or "no ending"))
+    return data, kind
 
 
 # --- building the mod's folder -----------------------------------------------------------------------------------------
@@ -559,4 +619,4 @@ def build(files: list[FileEntry], root: Path, dest: Path) -> dict:
     return {"copied": copied, "missing": missing}
 
 
-__all__ = ["Installer", "Unreadable", "build", "chosen", "find", "from_folders", "in_older", "lands", "needs", "prior_picks", "read", "view", "wants"]
+__all__ = ["Installer", "Unreadable", "build", "chosen", "find", "from_folders", "image", "in_older", "lands", "needs", "prior_picks", "read", "view", "wants"]

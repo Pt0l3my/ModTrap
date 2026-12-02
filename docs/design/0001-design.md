@@ -1473,3 +1473,32 @@ pressed for (`Updating.start` with nothing named) gives `GITHUB_PRESSED`, five m
 `GITHUB_AGAIN`, twelve hours. A mod asked about by name is asked whatever was kept, as before.
 
 The top bar: "Rescan" (reads the modlist again) and "Health scan" (§25).
+
+## 45. An installer asked again, its pictures, and what the Updates tab asks while something moves (MT86)
+
+**Asked again.** In the Updater's run (§42, §43) the stages unpack and check are one loop. A staged record that
+was built before (state `ready` with an installer) is set back to `installer` when a run begins with it, and
+`_answers` waits. After the answers, the plan is read (`Api.add`, whose kept analysis is keyed by the record and
+its built folder), and `Updater._lost` asks `adding.lost_plugins(model, mod)`: the older version's active plugins
+that the newer one does not bring, each with the active plugins of other mods that name it as a master. Where
+there are any: with an installer, the run's `asks_why` is set, the record goes back to `installer`, and the loop
+turns; without one, the run ends with the reason. The same finding is an item of the plan's "needs" step, so an
+install from Install mods is refused before the add as well. `/api/add/installer` gives the questions with the
+record's own last answers over those of the older version (MT84).
+
+`/api/updater/start` with `{mod, staged}` begins a run with a record that is here; the page offers it on the
+newest run of a mod that failed or was stopped and has an installer ("Change the installer's answers").
+
+**Pictures.** `fomod.Option.image` is the installer's `<image path>`. The view gives `image: true` per option;
+`/api/add/installer/image` with `{id, option: "step.group.option"}` answers `{type, data}` (base64) or `{none}`.
+`fomod.image` gives only a file inside the unpacked archive, of a known image kind, of `IMAGE_MAX` at most. The
+page (`fomodPic`) asks when the option comes into sight, keeps the answer for the session of the page, and opens
+the picture large in a box of its own.
+
+**What the older version had.** `fomod.in_older(installer, older)` gives option keys and, for a group that may
+be left empty and has nothing there, `"step.group.none"`; the view marks that group `none_before`.
+
+**While something moves.** `/api/updates/live` gives `scan`, `last`, `reading`, `fetching` and `watch` without
+the rows. `pollUpdatesLive` asks it every two seconds while a scan, a wait or a fetch is going, and `loadUpdates`
+(the rows) when one of them ends, and every ten seconds of a scan. `renderUpdates` and `renderUpdater` draw only
+while their tab is looked at; the count on the tab is kept up always.

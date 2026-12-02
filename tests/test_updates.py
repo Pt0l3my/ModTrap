@@ -445,6 +445,10 @@ class TheListAsTheModlist(Sources):
         self.assertEqual(a.get("/api/updates", {})[1]["last"]["when"], last)      # it is not "the last scan"
         row = next(r for r in a.get("/api/updates", {})[1]["rows"] if r["mod"] == "Quill")
         self.assertEqual((row["state"], row["get"], isinstance(row["priority"], int)), ("current", "", True))
+        # What moves from one moment to the next is asked for without the rows (WHY§155).
+        live = a.get("/api/updates/live", {})[1]
+        self.assertEqual(sorted(live), ["fetching", "last", "reading", "scan", "watch"])
+        self.assertEqual((live["scan"]["state"], live["last"]["when"], live["fetching"], live["watch"]["waiting"]), ("idle", last, {}, {}))
         with self.assertRaises(api.Bad):
             a.post("/api/updates/scan", {"mods": []})
 

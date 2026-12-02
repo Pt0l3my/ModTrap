@@ -153,14 +153,40 @@ class Changes:
             return set()
 
     def jobs(self) -> list[dict]:
-        """The adds this session carried out, newest first."""
+        """The adds this session carried out, newest first. Read from the jobs' own folders. What a folder said is
+        kept for as long as its files are as they were (WHY§155): several answers to the page ask for this list, and
+        reading every job's plan back for each made every answer slower with each install."""
         try:
-            folders = sorted((p for p in self._jobs_dir().iterdir() if p.is_dir() and p.name.startswith("add-")),
-                             reverse=True)
-        except (OSError, Bad):
+            base = self._jobs_dir()
+        except Bad:
+            return []
+        try:
+            folders = sorted((p for p in base.iterdir() if p.is_dir() and p.name.startswith("add-")), reverse=True)
+        except OSError:
             return []
         hidden = self._hidden()
-        return [x for x in (addjob.AddJob.summary(p) for p in folders if p.name not in hidden) if x is not None]
+        kept = self.__dict__.setdefault("_jobs_memo", {})
+        out, seen = [], set()
+        for p in folders:
+            if p.name in hidden:
+                continue
+            try:
+                st = (p / "plan.json").stat()
+                mark = (st.st_mtime_ns, st.st_size, (p / "added.json").is_file(), (p / "reverted.json").is_file())
+            except OSError:
+                continue
+            seen.add(str(p))
+            had = kept.get(str(p))
+            if had is None or had[0] != mark:
+                had = kept[str(p)] = (mark, addjob.AddJob.summary(p))
+            if had[1] is not None:
+                out.append(dict(had[1]))
+        for gone in [k for k in kept if k not in seen]:
+            del kept[gone]
+        return out
+
+    def _jobs_changed(self) -> None:
+        self.__dict__.pop("_jobs_memo", None)
 
     def jobs_clear(self, body: dict) -> dict:
         """Takes the jobs that no longer stand (reverted, or failed) off the lists. A job that is still in place
@@ -172,6 +198,7 @@ class Changes:
             paths.write_atomic(self._jobs_dir() / "hidden.json", (json.dumps(hidden, indent=1) + "\n").encode("utf-8"))
         except OSError as e:
             raise Bad("the list could not be cleared: %s" % logbook.why(e)) from None
+        self._jobs_changed()
         return {"cleared": len(gone)}
 
     def _planned(self, body: dict) -> tuple[object, addjob.Plan]:
@@ -221,6 +248,8 @@ class Changes:
             except addjob.Refused as e:
                 log.error("%s", e)
                 raise Bad(str(e)) from None
+            finally:
+                self._jobs_changed()
             names = {x["name"] for x in p.mods if x["staged"]}
             for rec in api._staged.values():
                 if rec["name"] in names and rec["state"] == "ready":
@@ -376,6 +405,8 @@ class Changes:
             except addjob.Refused as e:
                 log.error("%s", e)
                 raise Bad(str(e)) from None
+            finally:
+                self._jobs_changed()
         api.open(api.folder, api.profile or None, session=api.session)
         return {"job": work.name, "name": full, "priority": done["mods"][0]["priority"]}
 
@@ -729,6 +760,8 @@ class Changes:
                 got = job.revert()
             except addjob.Refused as e:
                 raise Bad(str(e)) from None
+            finally:
+                self._jobs_changed()
             names = {x["name"] for x in job.plan.mods if x["staged"]}
             restored = []
             for rec in api._staged.values():

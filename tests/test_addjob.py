@@ -219,14 +219,15 @@ class Adding(unittest.TestCase):
         # The add's own record says which mod it was a newer version of.
         self.assertEqual(addjob.AddJob.summary(self.work / "jobs" / "add-2")["updates"], {"Quill (1.4)": "Quill"})
 
-    def test_a_newer_version_that_lacks_a_plugin_others_need_is_put_back(self) -> None:
-        """The newer file no longer brings Quill.esp, which a plugin of the modlist needs: the check after the add
-        finds the missing master, and everything is as it was."""
-        j = self.newer({"QuillRenamed.esp": b((SKY,)), "textures/quill/only.dds": b"newer"})
-        with self.assertRaisesRegex(addjob.Refused, "put back"):
-            j.run()
+    def test_a_newer_version_that_lacks_a_plugin_others_need_is_refused_before_anything_is_copied(self) -> None:
+        """MT86: the newer file no longer brings Quill.esp, which a plugin of the modlist needs. That is told by the
+        analysis, as something the mod needs, and no plan is made: nothing is copied in to be put back."""
+        with self.assertRaisesRegex(addjob.Refused, r"does not bring Quill\.esp, which “Quill”, the older version, has and Generated\.esp needs"):
+            self.newer({"QuillRenamed.esp": b((SKY,)), "textures/quill/only.dds": b"newer"})
         self.assertEqual(snapshot(self.root), self.before)
         self.assertTrue(instance.load(self.root).mod("Quill").enabled)
+        # The job's own check after an add stands as it did (a plan made before the lists changed, a plugin lost in between).
+        self.assertIn('raise Refused("the modlist does not read back as planned: "', inspect.getsource(addjob.AddJob.run))
 
     def test_a_newer_version_is_undone_by_line_when_the_lists_changed_since(self) -> None:
         j = self.newer({"Quill.esp": b((SKY,))})

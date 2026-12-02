@@ -177,6 +177,8 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 152 | 2026-11-28 | A run that hands its work over must look again; better that it does not hand it over | FACT | #updates #add #page |
 | 153 | 2026-11-28 | What an older version was installed with: a note where there is one, the files where there is none | METHOD | #add #updates #page |
 | 154 | 2026-11-29 | A list that opens at its bottom hides what stands at its top | FACT | #page #updates |
+| 155 | 2026-12-02 | The page stuttered every few seconds, and ModTrap grew slower with each install: what was found | FACT | #page #speed #updates #history #add |
+| 156 | 2026-12-02 | An update that failed on an installer's answers failed again; what a one-choice group had; a check that read the first build | FACT | #add #updates #fomod #page |
 
 ## Entries
 
@@ -4238,3 +4240,64 @@ them; the addresses were read by a session that can), and the time the second pa
   hourly allowance, so asking again at a press is cheap. Five minutes keeps a second press from asking twice.
 - The names: "Rescan" and "Scan" in the top bar, and "Scan for updates" out of sight, read as one thing with
   three names. Each now says what it does where it stands.
+
+### 155. The page stuttered every few seconds, and ModTrap grew slower with each install: what was found
+
+`2026-12-02` · FACT · `#page #speed #updates #history #add` · refs: MT86, MT79, MT82, DESIGN§45, WHY§142, WHY§154
+
+- The owner: "Every few seconds the UI stutters (any page), can you investigate why? is it for refreshing? Need to
+  get rid of stutters." And: "I noticed after updating a dozen mods, that ModTrap gets gradually slower,
+  especially bigger mods with a lot of files and animations are incredibly slow to install/update."
+- METHOD: the page was run over an invented list of the owner's size (3,700 mods) with the browser's own
+  profiler, on every tab, with and without a download waited for.
+- FACT (the stutter, every tick, every tab): the Health tab's check of MO2's numbering (`wrongNumbers`) sorted
+  every mod's name three times at each tick of the page's loop, every 2.5 seconds, before it looked whether
+  anything had changed: 30 to 60 ms each time. It is now worked out once for each reading of the modlist.
+- FACT (the stutter, during an update): while a download was waited for or fetched, the Updater list asked for
+  all its rows every two seconds (1.8 MB) and drew them again (about half a second for 3,700 rows), on whatever
+  tab the owner was. Its signature held the minutes left to wait, so it never matched. Now the page asks a small
+  route for what moves (`/api/updates/live`), asks for the rows only when a scan, a wait or a fetch ends, draws
+  the list only while it is the tab looked at, and changes only the cells of the mods whose state moved. The
+  Updater tool draws its runs only while it is looked at.
+- FACT (slower with each install): (1) each event written to the history read every earlier event back to find
+  its number, and one install writes several; (2) the list of the session's adds read every job's plan file for
+  each of several answers to the page; (3) the Updater tool drew every run of the session at each poll. The
+  count is now kept while the file is the size ModTrap left it; a job's summary is kept while its files are as
+  they were; (3) is as above.
+- After: no function of the page over 3 ms at a tick and no long task on any tab, on the same list.
+- FACT (the owner's log): the installs themselves took what copying takes: a mod of some 3,000 files was copied
+  in about 14 seconds and its whole update took about 20. Nothing was found that makes one copy slower than the
+  one before. So the copying was not changed. What made it feel slow, by the above, was the page between the
+  stages. LIKELY, not shown on the owner's PC: that this is the whole of it. The next session file tells.
+- FACT: the owner's count of mods rose because an older version stays in the list where another profile has it
+  enabled (MT82), not because of a fault.
+- The owner: "Sometimes text ends up outside the step brackets." FACT: a stage's box is a cell of a grid, and a
+  file's name has no place to break; the cell would not shrink below the name. The cells may now shrink, and a
+  long word breaks anywhere.
+
+### 156. An update that failed on an installer's answers failed again; what a one-choice group had; a check that read the first build
+
+`2026-12-02` · FACT · `#add #updates #fomod #page` · refs: MT86, MT84, MT83, MT49, DESIGN§45, DESIGN§43, WHY§153, WHY§152
+
+- FACT (the owner's session file): an update's installer was answered so that the mod was built without a
+  plugin the older version has and another active plugin names as a master. The add was carried out, the
+  modlist read back, a master found missing, and everything put back: right, and late. Pressed again, the run
+  found the mod already built and used it as it lay, so it failed the same way, with no way to the questions.
+- METHOD: what an update would take away is now found from the plan, before the add (`adding.lost_plugins`):
+  the older version's active plugins that the newer one does not bring and that active plugins of other mods
+  need. In the Updater's run an installer is then asked again, with the reason; a record built before (a run
+  stopped, failed or taken out) is set back to its questions when a run begins with it.
+- FACT, found by the test of the above: the analysis of a staged record was kept by the record's id. A record
+  answered again is built in another folder, and the check read what was kept of the first build: the second
+  answers would have been refused for what the first lacked. The key now holds the built folder.
+- FACT (the code): `fomod.in_older` told an option by the places its files fill in the older version. In a
+  group where one is chosen the options mostly fill the same places with different files, so all of them, or
+  none, matched, and none was marked: the owner saw marks in tick groups only. Now rivals for the same places
+  are told apart by what only one of them fills and by files that are the same byte for byte; a group that may
+  be left empty tells "None" where nothing of it is there; in a group where exactly one is chosen, the single
+  option that installs nothing is told where no other fits.
+- Rejected: choosing what the files tell. MT84 keeps that for a note of the answers; files can mislead (a
+  later mod's file at the same place), and a wrong preselection in an update is worse than none.
+- FACT: an installer's `<image path>` was not read at all. It is now read, and the picture given by a route of
+  its own, as data, so that the page's rule of naming no outside address holds (the page sets it on the image
+  by `setAttribute`).

@@ -299,6 +299,82 @@ class TheUpdater(unittest.TestCase):
         self.assertEqual((v["before"], opts), (None, [("Purple", True, None), ("White", False, None)]))
         self.api.post("/api/updater/stop", {"run": run["id"]})
 
+    PLUGINS = """<config><moduleName>Quill</moduleName>
+<installSteps order="Explicit"><installStep name="Plugin"><optionalFileGroups><group name="Which plugin" type="SelectExactlyOne"><plugins order="Explicit">
+<plugin name="Renamed"><description/><files><folder source="Renamed" destination=""/></files><typeDescriptor><type name="Recommended"/></typeDescriptor></plugin>
+<plugin name="As before"><description/><files><folder source="Same" destination=""/></files><typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+</plugins></group></optionalFileGroups></installStep></installSteps></config>"""
+
+    def run_of(self, run_id):
+        return next(r for r in self.api.get("/api/updater", {})[1]["runs"] if r["id"] == run_id)
+
+    def asks(self, run_id):
+        for _ in range(800):
+            run = self.run_of(run_id)
+            if run["asks"] or run["state"] not in ("going", "yours"):
+                return run
+            time.sleep(0.02)
+        self.fail("the update neither asked nor ended")
+
+    def test_answers_that_leave_out_a_plugin_others_need_are_asked_again_before_anything_is_copied(self):
+        """MT86, the owner's report: an installer's choice built the mod without a plugin the older version gives and
+        another plugin needs. The add was made, read back, put back; pressed again, the same answers failed again."""
+        esp = (self.root / "mods" / "Quill" / "Quill.esp").read_bytes()
+        path = fx.write(Path(self.tmp.name) / "given" / "Quill-2.0.zip", a_zip({"fomod/ModuleConfig.xml": self.PLUGINS.encode(), "Renamed/QuillRenamed.esp": esp, "Same/Quill.esp": esp}))
+        pub = self.api.stage_where_it_lies(path, "Quill-2.0.zip", "Quill", "2.0", {"version": "2.0"})
+        lists = {n: (self.root / "profiles" / instance.load(self.root).profile / n).read_bytes() for n in ("modlist.txt", "plugins.txt", "loadorder.txt")}
+        got = self.api.post("/api/updater/start", {"mod": "Quill", "staged": pub["id"]})[1]
+        run = self.asks(got["run"])
+        self.assertEqual((run["asks"], run["installer"]), (True, True))
+        self.api.post("/api/add/choose", {"id": pub["id"], "picks": {}})                         # the installer's own suggestion: the renamed plugin
+        for _ in range(800):
+            run = self.run_of(got["run"])
+            if run["asks"] and run["asks_why"]:
+                break
+            time.sleep(0.02)
+        self.assertEqual((run["state"], run["asks"]), ("yours", True))
+        self.assertIn("does not bring Quill.esp, which 2 active plugins need (Collection - Quill.esp, Generated.esp); the older version has it", run["asks_why"])
+        self.assertIn("Choose the option that installs it", run["summary"])
+        self.assertFalse((self.root / "mods" / run["new"]).exists())                               # nothing was copied in
+        self.assertEqual({n: (self.root / "profiles" / instance.load(self.root).profile / n).read_bytes() for n in lists}, lists)
+        # Asked again, the questions begin with the answers just given; the other option lets the update through.
+        v = self.api.post("/api/add/installer", {"id": pub["id"], "picks": {}})[1]
+        self.assertEqual([(o["name"], o["chosen"]) for o in v["steps"][0]["groups"][0]["options"]], [("Renamed", True), ("As before", False)])
+        code, said = self.api.post("/api/add/choose", {"id": pub["id"], "picks": {"0.0": [1]}})[:2]
+        self.assertEqual((code, said.get("state")), (200, "ready"), said)
+        run = self.ended(got["run"])
+        self.assertEqual(run["state"], "done", run["summary"])
+        self.assertIn("what the older version gave that other plugins need is in the newer one too", [t["text"] for t in run["stages"][3]["tasks"]])
+        self.settle()
+        self.assertEqual(model.build(instance.load(self.root)).issues, [])
+        # Taken out again and begun once more with the file that is here: the questions are asked anew, as answered.
+        self.api.post("/api/updater/revert", {"run": got["run"]})
+        self.settle()
+        again = self.api.post("/api/updater/start", {"mod": "Quill", "staged": pub["id"]})[1]
+        run2 = self.asks(again["run"])
+        self.assertEqual((run2["state"], run2["asks"], run2["stages"][0]["note"]), ("yours", True, "The file is here already."))
+        v = self.api.post("/api/add/installer", {"id": pub["id"], "picks": {}})[1]
+        self.assertEqual([(o["name"], o["chosen"]) for o in v["steps"][0]["groups"][0]["options"]], [("Renamed", False), ("As before", True)])
+        self.api.post("/api/updater/stop", {"run": again["run"]})
+        self.ended(again["run"])
+
+    def test_an_options_picture_reaches_the_page(self):
+        png = b"\x89PNG\r\n\x1a\n" + b"\0" * 20
+        xml = self.INSTALLER.replace('<plugin name="Purple"><description/>', '<plugin name="Purple"><description/><image path="fomod\\purple.png"/>')
+        esp = (self.root / "mods" / "Quill" / "Quill.esp").read_bytes()
+        path = fx.write(Path(self.tmp.name) / "given" / "Quill-2.0.zip", a_zip({"fomod/ModuleConfig.xml": xml.encode(), "fomod/purple.png": png, "Core/Quill.esp": esp,
+                                                                                "Purple/textures/quill/c.dds": b"purple", "White/textures/quill/c.dds": b"white"}))
+        pub = self.api.stage_where_it_lies(path, "Quill-2.0.zip", "Quill", "2.0", {"version": "2.0"})
+        got = self.api.post("/api/updater/start", {"mod": "Quill", "staged": pub["id"]})[1]
+        self.asks(got["run"])
+        v = self.api.post("/api/add/installer", {"id": pub["id"], "picks": {}})[1]
+        self.assertEqual([o["image"] for o in v["steps"][0]["groups"][0]["options"]], [True, False])
+        import base64
+        self.assertEqual(self.api.post("/api/add/installer/image", {"id": pub["id"], "option": "0.0.0"})[1], {"type": "image/png", "data": base64.b64encode(png).decode()})
+        self.assertIn("none", self.api.post("/api/add/installer/image", {"id": pub["id"], "option": "0.0.1"})[1])
+        self.api.post("/api/updater/stop", {"run": got["run"]})
+        self.ended(got["run"])
+
     def test_stopped_while_it_waits_for_answers_nothing_is_changed(self):
         pub, run = self.asking()
         before = (self.root / "profiles" / instance.load(self.root).profile / "modlist.txt").read_bytes()
@@ -323,6 +399,25 @@ class TheUpdater(unittest.TestCase):
         self.assertEqual((again["state"], again["handed"], again["job"], [s for s in self.stages(again) if s[1] not in ("done", "skipped")]), ("done", False, run["job"], []))
         self.assertIn("was installed from Install mods", again["summary"])
         self.assertIn("installed from Install mods: “%s” is in the modlist" % rec["name"], [t["text"] for st in again["stages"] for t in st["tasks"]])
+
+    def test_the_sessions_adds_are_not_read_back_for_every_answer_and_a_revert_is_seen_at_once(self):
+        """WHY§155: every job's plan was read for each of several answers; slower with each install."""
+        from modtrap import addjob
+        pub, run = self.asking()
+        self.api.post("/api/add/choose", {"id": pub["id"], "picks": {"0.0": [0]}})
+        run = self.ended(run["id"])
+        self.settle()
+        read, whole = [], addjob.AddJob.summary
+        addjob.AddJob.summary = staticmethod(lambda p: read.append(p.name) or whole(p))
+        try:
+            first = self.api.changes.jobs()
+            self.assertEqual(([j["state"] for j in first], self.api.changes.jobs(), self.api.changes.jobs()), (["added"], first, first))
+            self.assertLessEqual(len(read), 1)
+            self.api.post("/api/updater/revert", {"run": run["id"]})
+            self.settle()
+            self.assertEqual([j["state"] for j in self.api.changes.jobs()], ["reverted"])
+        finally:
+            addjob.AddJob.summary = whole
 
     def test_a_file_downloaded_before_is_used_and_no_page_is_opened(self):
         # In the browser's folder from an earlier day, under whatever name: known by its size, to the byte.

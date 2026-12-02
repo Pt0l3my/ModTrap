@@ -724,6 +724,26 @@ def run_again(m: model.Model, kinds: dict[str, int], new_plugins: int, memo: dic
 
 # --- the steps (DESIGN§16.7) ----------------------------------------------------------------------------------------
 
+def lost_plugins(m: model.Model, x: dict) -> list[tuple[str, list[str]]]:
+    """For a mod of the analysis that is a newer version: the active plugins the older version gives that the newer
+    one does not bring, each with the active plugins of other mods that name it as a master. Empty for a mod that is
+    no update, whose older version is disabled, or that is in place already."""
+    old = m.instance.mod(x.get("updates") or "")
+    if old is None or not old.enabled or x.get("enabled"):
+        return []
+    brings = {fold(p["name"]) for p in x.get("plugins", [])}
+    mine = {fold(p) for p in old.plugins}
+    out = []
+    for name in old.plugins:
+        row = m.row(name)
+        if fold(name) in brings or row is None or not row.active or row.source != old.name:
+            continue
+        users = [d for d in row.dependants if fold(d) not in mine and m.row(d) is not None and m.row(d).active]
+        if users:
+            out.append((name, users))
+    return out
+
+
 def _update_steps(m: model.Model, rep: dict, step, doer: str, auto: bool, held: bool) -> None:
     """The steps of an update (MT49): the newer version takes the older one's place, the older one is disabled, the
     plugins keep their places. What a new mod is judged for (its place among all mods, the files it shares, the
@@ -848,6 +868,15 @@ def compile_steps(m: model.Model, rep: dict, auto: bool = False) -> list[dict]:
                 elif mm["state"] == "inactive":
                     needs.append({"text": "%s needs %s, which is in the modlist but not active. Activate it on MO2's "
                                           "Plugins tab." % (p["name"], mm["name"]), "tag": "not active", "cls": "warn"})
+    # A newer version that, as it is built, leaves out a plugin the older one gives and other plugins need (MT86):
+    # found here, before anything is copied. Left to the install, the add is made, read back, and put back.
+    for x in mods:
+        for name, users in lost_plugins(m, x):
+            needs.append({"text": "%s does not bring %s, which “%s”, the older version, has and %s. %s" % (
+                x["name"], name, x["updates"], ("%s needs" % users[0]) if len(users) == 1 else "%d active plugins need (%s%s)" % (
+                    len(users), ", ".join(users[:3]), " and others" if len(users) > 3 else ""),
+                "Where the mod has an installer, its answers decide what is built: change them." if x.get("staged") else ""),
+                "tag": "would be missing", "cls": "bad", "plugin": name})
     for which, word in (("full", "full"), ("light", "light")):
         s = rep["slots"][which]
         if s["after"] > s["limit"]:
