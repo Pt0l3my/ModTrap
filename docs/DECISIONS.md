@@ -114,6 +114,7 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   plugin; its pictures; what a one-choice group had in the older version).
   MT87 (the demaster library: what is demastered stays, what is added is demastered on top, the steps are the
   whole library's, and the tools can be run again alone).
+- **Queued for the next patch.** MT88 ("Open mod folder" in the right-click menus).
 - **Open.** Nothing. Followed meanwhile, for the owner to confirm: MT12 (no session link in commits), MT13 (the
   reference system).
 
@@ -2467,3 +2468,19 @@ library, then redo the remaster (that keeps the existing demastered mod informat
   the rest one after another through MO2, as after a demaster. No dry run and no demaster is made.
 - **Not built:** making every demaster of the library again from nothing in one go. Revert of each, then
   "Demaster Selected" with all of them ticked, does that today.
+
+## MT88
+
+**"Open mod folder" in the right-click menus** · *2026-12-04 · The owner's request, queued for the next patch*
+
+**Owner's words.** "in right click menus, can you add open mod folder (in index)? (just add as item to next patch
+for now)"
+
+**Queued, not built yet.** To go into the next version that is handed over:
+
+- An item "Open mod folder" in the right-click menu of a mod's row (the Mods list and Pick mods, the Updater
+  list, Installed mods), and of a plugin's row for the mod that provides it. It opens the mod's own folder under
+  MO2's mods folder in Windows' file manager.
+- Read as: "(in index)" means in Windows Explorer. If the owner meant something else, this note is corrected.
+- ModTrap opens only a folder of the open modlist that it has itself read (a mod's folder, Overwrite), named by
+  the mod, never by a path the page sends; it changes nothing there.
