@@ -253,6 +253,25 @@ class DryRunTests(unittest.TestCase):
         state = a.job_state()["job"]
         self.assertEqual(state["state"], "done", state["message"])
         json.dumps(state)                                             # the page gets it as JSON
+        # WHY§159: what the page asks for at every round holds no result; the result comes once, without the records,
+        # and a dependant's records when its line is opened.
+        self.assertEqual((state["has_result"], "result" in state), (True, False))
+        self.assertLess(len(json.dumps(state)), 4000)
+        res = a.job_result()
+        files = res["result"]["files"]
+        self.assertEqual((res["id"], len(files), [f for f in files if "items" in f]), (state["id"], len(a.job.result["files"]), []))
+        self.assertEqual([f["item_count"] for f in files], [len(f["items"]) for f in a.job.result["files"]])
+        some = next(f for f in files if f["item_count"])
+        one = a.job_file(some["name"])
+        self.assertEqual((one["name"], one["count"], len(one["items"])), (some["name"], some["item_count"], some["item_count"]))
+        self.assertIn("signature", one["items"][0])
+        limit, api.Api.JOB_ITEMS = api.Api.JOB_ITEMS, 1
+        try:
+            self.assertEqual((len(a.job_file(some["name"])["items"]), a.job_file(some["name"])["count"]), (1, some["item_count"]))
+        finally:
+            api.Api.JOB_ITEMS = limit
+        with self.assertRaises(Bad):
+            a.job_file("Nobody.esp")
         text = " ".join(ln["text"] for ln in logbook.lines_after(0)[0])
         self.assertIn("-script:'<job>", text)
         self.assertNotIn(self.tmp.name, text)                         # every path in the log is masked

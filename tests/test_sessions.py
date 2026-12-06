@@ -133,7 +133,8 @@ class ApiTests(Base):
         self.assertEqual(s["session"]["ui"], ui)
         job = b.job_state()["job"]
         self.assertEqual((job["id"], job["state"], job["past"]), (job_id, "done", True))
-        self.assertEqual(len(job["result"]["files"]), 4)
+        self.assertEqual((job["has_result"], "result" in job), (True, False))          # the result is not sent with every round (WHY§159)
+        self.assertEqual(len(b.job_result()["result"]["files"]), 4)
         text = " ".join(ln["text"] for ln in logbook.lines_after(0)[0])
         self.assertIn("xEdit: finished", text)                # the log is back
         self.assertIn("ModTrap is closing", text)

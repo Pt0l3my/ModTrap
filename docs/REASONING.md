@@ -181,6 +181,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 156 | 2026-12-02 | An update that failed on an installer's answers failed again; what a one-choice group had; a check that read the first build | FACT | #add #updates #fomod #page |
 | 157 | 2026-12-02 | The demaster library: read from the demasters in place, not kept as a list of its own | METHOD | #demaster #steps #page #tools |
 | 158 | 2026-12-06 | A transfer between modlists is an install whose archive is a folder of another modlist | METHOD | #transfer #add #page #safety |
+| 159 | 2026-12-06 | The stutter that stayed: the last dry run's whole result came with every round, and was drawn whole | FACT | #page #speed #dryrun |
 
 ## Entries
 
@@ -4364,3 +4365,35 @@ them; the addresses were read by a session that can), and the time the second pa
   bulk installer's `bulkLot`, which says nothing between its parts), and keeps one line for each picked mod
   (`xfer.prog`), drawn in a box of its own. A page may set no style of its own (the page's rule against inline
   styles), so the bar's width is one of a hundred and one classes.
+
+### 159. The stutter that stayed: the last dry run's whole result came with every round, and was drawn whole
+
+`2026-12-06` · FACT · `#page #speed #dryrun` · refs: WHY§155, MT20, DESIGN§48, DESIGN§15, DESIGN§6.2
+
+- The owner, after 0.3.77: "the modtrap UI is still lagging, every few seconds there is a stutter. […] I right
+  click on a mod row to get right click menu show, then I move the mouse cursor up and down and I can see when
+  each option the cursor hoovers over they get lit with a purple background […], this will get stuck every few
+  secods despite moving the mouse cursor."
+- FACT: WHY§155 measured script time by long tasks only. On a list of the owner's size, measured now by the
+  browser's own counters of script, style and layout time and by its long frames, the page stands still for
+  nothing: about 100 ms of script in ten seconds on any tab. The cause was not in what that list holds.
+- FACT (the owner's session file): the session keeps its last dry run and brings it back at every start
+  (MT20). The owner's is of 22 November, of a mod some 650 plugins depend on; the log's lines of it name
+  several hundred thousand records.
+- FACT (the code): `/api/job`, asked at every round of the page's loop, answered the dry run with its whole
+  result, every record and element of every dependant; and the Dry run tab drew up to 400 records of every
+  dependant at once.
+- FACT (reproduced with an invented dry run of that size, 650 dependants of 500 records): the answer was 96 MB,
+  made anew by ModTrap in 0.4 s and read by the page at every round; the page held 1.7 million elements; the
+  browser counted frames of 300 to 375 ms at every round, here, with nothing else to do. On the owner's PC that
+  is the second or two that a hover stands still. ModTrap making 96 MB every few seconds is also time taken
+  from every other answer, an install's among them.
+- METHOD: `/api/job` answers without the result (9 KB for that dry run). `/api/job/result` gives the dependants
+  with their counts, once for each dry run; `/api/job/file` one dependant's records, when its line is opened.
+  After: no long frame, and the page at its usual size.
+- LIKELY, not shown on the owner's PC: that this is the whole of what was left. The dry run's own folder is
+  not in a session file, so its true size was reckoned from the log.
+- METHOD, so that the next report needs no reckoning: the page watches its own long frames and the answers of
+  more than half a megabyte, and tells ModTrap once a minute what there was, in numbers and ModTrap's own
+  names; ModTrap writes it to the log (`/api/page/slow`). A session file then says what stood still, for how
+  long, in which function, and after which answer.

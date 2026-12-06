@@ -556,6 +556,16 @@ class PageTests(unittest.TestCase):
         self.assertIn('if (l.state === "wait" || l.state === "going") { l.state = "out"; l.note = "the transfer ended before its turn"; }', self.js)
         self.assertRegex(self.css, r"\.xbar-in\.w100 \{ width: 100%; \}")           # no inline style: the bar's width is a class
 
+    def test_a_dry_runs_result_is_asked_for_once_and_its_records_when_they_are_looked_at(self):
+        """WHY§159, the owner: "every few seconds there is a stutter". The last dry run's whole result came with
+        every round and was drawn whole."""
+        self.assertIn('if (job.has_result) jobResult(key, result);', self.js)
+        self.assertIn('try { d = await api("/api/job/result"); }', self.js)
+        self.assertIn('det.addEventListener("toggle", () => { if (det.open && !det.dataset.read) { det.dataset.read = "1"; jobFile(f.name, det, list); } });', self.js)
+        self.assertIn('d = await api("/api/job/file?name=" + encodeURIComponent(name));', self.js)
+        self.assertNotIn("job.result", self.js)
+        self.assertIn("r.files.length <= JOB_OPEN_ALL ? all :", self.js)
+
     def test_a_mods_folder_is_opened_from_the_right_click_menus(self):
         """MT88."""
         self.assertEqual(self.js.count('{ text: "Open mod folder",'), 2)                # a mod's menu, and a plugin's for its mod

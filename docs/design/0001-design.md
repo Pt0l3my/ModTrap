@@ -1580,3 +1580,18 @@ being done (`phase`); and whether it is over. `xferBox` draws it as a box over t
 lines, "Stop the transfer", and "Hide" (while it goes) or "Close" (when over). `xferLot` is the lot of §36 with
 a word for each of its parts. "Show the progress" and "Show the last transfer" (`transfer-show`) bring a hidden
 box back.
+
+## 48. The dry run's result, given in parts; the page's own stalls (WHY§159)
+
+**The dry run in hand.** `/api/job` (asked at every round) gives the job without `result`, and `has_result`.
+`/api/job/result` gives `{id, result: {files, not_loaded, held_changed, missing}}`, each file with every field
+but `items`, and `item_count`. `/api/job/file?name=` gives one dependant's first `JOB_ITEMS` records, each with
+its first `JOB_ELEMENTS` elements, and `count`. `Api._job_whole` is the job with its result, for ModTrap's own
+use (the Process tab's stages). The page draws a card for each dependant (`jobResult`) and a dependant's records
+when its line is first opened (`jobFile`); "Show every record" is offered up to `JOB_OPEN_ALL` dependants.
+
+**The page's stalls.** `slowWatch` observes the browser's long frames (of 250 ms and more; long tasks where the
+browser tells no frames) with the function each spent longest in, and the answers of `/api/…` larger than half a
+megabyte. Once a minute, if there was a stall and the page is in sight, it posts `{frames, total, worst, by,
+big, tab, nodes}` to `/api/page/slow`; `Api.page_slow` takes numbers, a tab's name, function names of plain
+characters and paths under `/api/` only, and writes one line to the log, at most twice a minute.

@@ -5178,7 +5178,21 @@ function renderJob(job) {
   if (job.stale) parts.push(el("p", { class: "message", text: "The modlist has been read again since this dry run (after a demaster, a Rescan or a change in MO2), so this is how things stood before. “Demaster Selected” runs a fresh dry run by itself; “Dry run through xEdit” on the Selection tab does one without changing anything." }));
   if (!active) parts.push(el("p", { class: "dim" }, "This run's files (the report, xEdit's own log, the copies of the dependants): ", el("span", { class: "mono", text: job.folder })));
   if (active) parts.push(el("p", { class: "dim", text: "Watch xEdit's own window and the lines on the right. Nothing is being changed." }));
-  const r = job.result;
+  const result = el("div", { class: "job-files" });
+  box.replaceChildren(...parts, result);
+  if (job.has_result) jobResult(key, result);
+}
+// The dry run's result (WHY§159): asked for once for each dry run, every dependant with its counts and without its
+// records. A dependant's records are asked for when its line is opened: the result of a large dry run is tens of
+// megabytes and more than a million elements of the page, and was sent, read and drawn whole.
+const JOB_OPEN_ALL = 25;               // "Show every record" is offered up to this many dependants
+async function jobResult(key, box) {
+  let d;
+  box.replaceChildren(el("p", { class: "dim", text: "Reading the result…" }));
+  try { d = await api("/api/job/result"); } catch (e) { if (state.jobSeen === key) { box.replaceChildren(el("p", { class: "message bad", text: e.message })); state.jobSeen = ""; } return; }
+  if (state.jobSeen !== key || !box.isConnected) return;
+  const r = d.result;
+  const parts = [];
   if (r && r.files.length) {
     const n = (k) => r.files.filter((f) => f.reading === k).length;
     const bits = [[n("can be demastered"), "can be demastered automatically", "good"], [n("patch only"), "patch only: would be switched off", "good"],
@@ -5186,13 +5200,14 @@ function renderJob(job) {
     const all = el("button", { type: "button", text: "Show every record" });
     all.addEventListener("click", () => {
       const ds = [...box.querySelectorAll("details")];
-      const open = ds.some((d) => !d.open);
-      ds.forEach((d) => { d.open = open; });
+      const open = ds.some((x) => !x.open);
+      ds.forEach((x) => { x.open = open; });
       all.textContent = open ? "Hide the records" : "Show every record";
     });
     parts.push(el("div", { class: "card summary-card" }, el("h2", { text: "Of " + plural(r.files.length, "dependant") + ":" }),
       el("div", { class: "summary" }, ...bits.map((b) => el("span", { class: "chip " + b[2], text: b[0] + " " + b[1] }))),
-      el("p", { class: "dim", text: "Nothing was changed: this is what a demaster would do. “Needs you” means ModTrap would leave that plugin alone and tell you what to look at." }), all));
+      el("p", { class: "dim", text: "Nothing was changed: this is what a demaster would do. “Needs you” means ModTrap would leave that plugin alone and tell you what to look at." }),
+      r.files.length <= JOB_OPEN_ALL ? all : el("p", { class: "dim", text: "Each plugin's records open at a click on its line below." })));
   }
   if (r) {
     if (r.not_loaded.length) parts.push(el("p", { class: "message bad", text: "xEdit did not load: " + r.not_loaded.join(", ") }));
@@ -5207,25 +5222,34 @@ function renderJob(job) {
         el("p", { text: f.records + " records; " + f.needing + " need the trapped mod: " + f.own + " of its own records, " +
           plural(f.entries, "list entry", "list entries") + ", " + plural(f.parts || 0, "part") + " carried on from the mod, " +
           f.needs_you + " that need you." }));
-      const shown = f.items.slice(0, 400);
-      const list = el("ul");
-      for (const it of shown) {
-        const [w, wc, wh] = WOULD[it.would];
-        const li = el("li", {}, el("span", { class: "mono", text: it.signature + " " + it.form + (it.editor_id ? " " + it.editor_id : "") }),
-          el("span", { class: "tag " + wc, title: wh, text: w }));
-        if (!it.own && it.elements.length) {
-          li.append(el("ul", {}, ...it.elements.slice(0, 40).map((e) => el("li", { class: "mono dim",
-            text: (e.kind === "entry" ? "entry of " + e.array + " (" + e.array_length + " long)" : "field " + e.path) + " → " + e.target_file + " " + e.target_form + cameFrom(e) }))));
-        }
-        list.append(li);
+      if (f.item_count) {
+        const list = el("ul");
+        const det = el("details", {}, el("summary", { text: "Show the " + plural(f.item_count, "record") }), list);
+        det.addEventListener("toggle", () => { if (det.open && !det.dataset.read) { det.dataset.read = "1"; jobFile(f.name, det, list); } });
+        card.append(det);
       }
-      const det = el("details", {}, el("summary", { text: "Show the " + plural(f.items.length, "record") }), list);
-      if (f.items.length > shown.length) det.append(el("p", { class: "dim", text: "Showing the first " + shown.length + "; the full report is in the job's folder." }));
-      if (f.items.length) card.append(det);
       parts.push(card);
     }
   }
   box.replaceChildren(...parts);
+}
+async function jobFile(name, det, list) {
+  let d;
+  list.replaceChildren(el("li", { class: "dim", text: "Reading…" }));
+  try { d = await api("/api/job/file?name=" + encodeURIComponent(name)); } catch (e) { list.replaceChildren(el("li", { class: "would-needs", text: e.message })); delete det.dataset.read; return; }
+  const rows = [];
+  for (const it of d.items) {
+    const [w, wc, wh] = WOULD[it.would];
+    const li = el("li", {}, el("span", { class: "mono", text: it.signature + " " + it.form + (it.editor_id ? " " + it.editor_id : "") }),
+      el("span", { class: "tag " + wc, title: wh, text: w }));
+    if (!it.own && it.elements.length) {
+      li.append(el("ul", {}, ...it.elements.map((e) => el("li", { class: "mono dim",
+        text: (e.kind === "entry" ? "entry of " + e.array + " (" + e.array_length + " long)" : "field " + e.path) + " → " + e.target_file + " " + e.target_form + cameFrom(e) }))));
+    }
+    rows.push(li);
+  }
+  list.replaceChildren(...rows);
+  if (d.count > d.items.length) det.append(el("p", { class: "dim", text: "Showing the first " + d.items.length + "; the full report is in the job's folder." }));
 }
 
 async function pollJob() {
@@ -7777,4 +7801,43 @@ $("plugins-search").addEventListener("keydown", (ev) => { if (ev.key === "Enter"
 for (const id of ["f-enabled", "f-plugins", "f-deps"]) $(id).addEventListener("change", filterMods);
 for (const id of ["p-problems", "p-deps"]) $(id).addEventListener("change", filterPlugins);
 paneWatch("log"); paneWatch("job-log");
+// The page's own stalls, said to ModTrap's log (WHY§159). A page that stands still for a moment cannot be seen from
+// ModTrap's side; the browser can tell it: each frame that took long, with the function it spent longest in, and
+// each answer of more than half a megabyte. Once a minute, what there was is sent, in numbers and ModTrap's own
+// names only, and the session's log then holds it for whoever is asked why the page stutters.
+const slow = { frames: 0, total: 0, worst: 0, by: {}, big: {} };
+function slowWatch() {
+  if (typeof PerformanceObserver !== "function") return;
+  const frame = (e) => {
+    if (e.duration < 250) return;
+    slow.frames++; slow.total += e.duration; slow.worst = Math.max(slow.worst, e.duration);
+    const sc = (e.scripts || []).slice().sort((a, b) => b.duration - a.duration)[0];
+    const who = sc ? String(sc.sourceFunctionName || sc.invoker || "a script").slice(0, 48) : "no script";
+    slow.by[who] = (slow.by[who] || 0) + Math.round(e.duration);
+  };
+  try { new PerformanceObserver((l) => l.getEntries().forEach(frame)).observe({ type: "long-animation-frame" }); }
+  catch (e) { try { new PerformanceObserver((l) => l.getEntries().forEach(frame)).observe({ type: "longtask" }); } catch (e2) { /* this browser tells neither */ } }
+  try {
+    new PerformanceObserver((l) => {
+      for (const e of l.getEntries()) {
+        const kb = Math.round((e.decodedBodySize || e.encodedBodySize || 0) / 1024);
+        if (kb < 512) continue;
+        let path = "";
+        try { path = new URL(e.name).pathname; } catch (e2) { continue; }
+        if (path.startsWith("/api/")) slow.big[path] = Math.max(slow.big[path] || 0, kb);
+      }
+      performance.clearResourceTimings();
+    }).observe({ type: "resource" });
+  } catch (e) { /* not told by this browser */ }
+  setInterval(() => {
+    if (!slow.frames || state.quit || document.hidden) return;
+    const top = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => [k, v]);
+    const body = { frames: slow.frames, total: Math.round(slow.total), worst: Math.round(slow.worst), by: top(slow.by), big: top(slow.big), tab: state.tab || "",
+      nodes: document.getElementsByTagName("*").length };
+    slow.frames = 0; slow.total = 0; slow.worst = 0; slow.by = {}; slow.big = {};
+    call("/api/page/slow", body).catch(() => {});
+  }, 60000);
+}
+slowWatch();
+
 loop();

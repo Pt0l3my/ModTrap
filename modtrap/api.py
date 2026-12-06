@@ -521,6 +521,34 @@ class Api:
                 pass
         return sessions.modlist_key(self.folder or "."), added
 
+    def page_slow(self, body: dict) -> dict:
+        """What the page tells of its own stalls (WHY§159): written to the log, in numbers and ModTrap's own names
+        only, at most twice a minute. It changes nothing."""
+        def num(k: str, most: int) -> int:
+            v = body.get(k)
+            return max(0, min(most, int(v))) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
+
+        def pairs(k: str, name: str) -> list[tuple[str, int]]:
+            out = []
+            for x in (body.get(k) if isinstance(body.get(k), list) else [])[:4]:
+                if isinstance(x, list) and len(x) == 2 and isinstance(x[0], str) and re.fullmatch(name, x[0]) and isinstance(x[1], (int, float)):
+                    out.append((x[0], max(0, min(10 ** 9, int(x[1])))))
+            return out
+        now = time.monotonic()
+        if now - getattr(self, "_slow_said", -60.0) < 30.0:
+            return {"noted": False}
+        self._slow_said = now
+        frames, tab = num("frames", 100000), body.get("tab") if isinstance(body.get("tab"), str) and re.fullmatch(r"[a-z]{0,20}", body.get("tab")) else ""
+        if not frames:
+            return {"noted": False}
+        by = pairs("by", r"[A-Za-z0-9_ .:$<>-]{1,48}")
+        big = pairs("big", r"/api/[a-z/]{1,40}")
+        log.warn("page: its drawing stood still %d time(s) in the last minute, %.1f s in all, the longest %.1f s; tab “%s”, %s element(s) on the page%s%s",
+                 frames, num("total", 10 ** 8) / 1000, num("worst", 10 ** 8) / 1000, tab, format(num("nodes", 10 ** 9), ","),
+                 "; most of it in: " + ", ".join("%s (%d ms)" % x for x in by) if by else "",
+                 "; answers of more than half a megabyte: " + ", ".join("%s (%s KB)" % (k, format(v, ",")) for k, v in big) if big else "")
+        return {"noted": True}
+
     def mod_folder(self, body: dict) -> dict:
         """Shows a mod's own folder in Windows' file manager (MT88). The page names the mod, never a path: the
         folder is the one ModTrap itself read for that mod of the open modlist. Nothing in it is changed."""
@@ -2595,14 +2623,52 @@ class Api:
         return dict(got, looking=False, unpacking=busy, staged=status, gone=gone, added=added, records=rec)
 
     def job_state(self) -> dict:
-        if not self.job:
+        """The dry run in hand, without its result (WHY§159). The page asks for this at every round; the result of
+        a dry run of a mod half the list depends on is tens of megabytes, and sending and reading it every few
+        seconds froze the page for as long each time. `has_result` says that there is one: `job_result` gives it
+        once, without the records, and `job_file` one dependant's records when they are looked at."""
+        pub = self._job_whole()
+        if pub is None:
             return {"job": None}
-        out = self.job.public()
+        out = {k: v for k, v in pub.items() if k != "result"}
+        out["has_result"] = bool(pub.get("result"))
+        return {"job": out}
+
+    def _job_whole(self) -> dict | None:
+        """The dry run in hand with its result, for ModTrap's own use: never sent to the page as it is."""
+        if not self.job:
+            return None
+        out = dict(self.job.public())
         # The modlist has been read again since (a demaster, a Rescan, a change in MO2): the result describes the
         # modlist as it was, and a demaster needs a fresh one (WHY§61).
         out["stale"] = bool(out.get("state") == "done" and not out.get("past")
                             and getattr(self.job, "model", None) is not self.model)
-        return {"job": out}
+        return out
+
+    JOB_ITEMS = 400            # the records of one dependant that the page is given, and of each the elements
+    JOB_ELEMENTS = 40
+
+    def job_result(self) -> dict:
+        """The dry run's result for the page: every dependant with its counts and what would be done with it, and
+        without its records."""
+        pub = self.job.public() if self.job else None
+        res = pub.get("result") if pub else None
+        if not res:
+            return {"id": pub.get("id", "") if pub else "", "result": None}
+        files = [dict({k: v for k, v in f.items() if k != "items"}, item_count=len(f.get("items") or [])) for f in res.get("files", [])]
+        return {"id": pub.get("id", ""), "result": {"files": files, "not_loaded": res.get("not_loaded", []),
+                                                    "held_changed": res.get("held_changed", []), "missing": res.get("missing", [])}}
+
+    def job_file(self, name: str) -> dict:
+        """One dependant's records of the dry run in hand: the first `JOB_ITEMS`, each with its first elements."""
+        pub = self.job.public() if self.job else None
+        res = pub.get("result") if pub else None
+        f = next((x for x in (res or {}).get("files", []) if x.get("name") == name), None) if isinstance(name, str) else None
+        if f is None:
+            raise Bad("that plugin is not in the dry run at hand")
+        items = f.get("items") or []
+        return {"id": pub.get("id", ""), "name": f["name"], "count": len(items),
+                "items": [dict(it, elements=(it.get("elements") or [])[:self.JOB_ELEMENTS]) for it in items[:self.JOB_ITEMS]]}
 
     # --- answers ---------------------------------------------------------------------------------------------------
 
@@ -2756,7 +2822,7 @@ class Api:
             stage("probe", "Probe", "ModTrap", tasks, note or (pr.get("reason") or ""))
         # 2. The dry run.
         tasks = P.BOARD.tasks("dry")
-        job = self.job_state()["job"]
+        job = self._job_whole()
         dm = dm if dm is not None else ch.demaster_public() if ch is not None else {}
         in_hand = dm.get("state") in ("working", "verified", "installed") or bool(P.BOARD.tasks("change"))
         # A dry run of the modlist as it was (kept from an earlier start, or made before the modlist was read
@@ -3008,6 +3074,10 @@ class Api:
             return 200, self.mod(query.get("name", ""))
         if path == "/api/job":
             return 200, self.job_state()
+        if path == "/api/job/result":
+            return 200, self.job_result()
+        if path == "/api/job/file":
+            return 200, self.job_file(query.get("name", ""))
         if path == "/api/tools/made":
             return 200, self.tools_made()
         if path == "/api/tools/scan":
@@ -3104,6 +3174,8 @@ class Api:
             return 200, self.add_resolve(body), None
         if path == "/api/mod/folder":
             return 200, self.mod_folder(body), None
+        if path == "/api/page/slow":
+            return 200, self.page_slow(body), None
         if path == "/api/transfer/open":
             return 200, self.transfer_open(body), None
         if path == "/api/transfer":

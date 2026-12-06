@@ -210,6 +210,21 @@ class Transfer(unittest.TestCase):
             self.api.post("/api/mod/folder", {"mod": "Lantern"})
         self.assertIn("could not be opened", str(c.exception))
 
+    def test_what_the_page_tells_of_its_stalls_goes_to_the_log_in_numbers_and_modtraps_own_names(self) -> None:
+        """WHY§159: a page that stands still cannot be seen from ModTrap's side; the browser can tell it."""
+        logbook.clear()
+        got = self.api.post("/api/page/slow", {"frames": 7, "total": 9400, "worst": 1900, "tab": "mods", "nodes": 1714782,
+                                               "by": [["no script", 8200], ["renderJob", 900], ["C:\\Users\\someone\\x", 5], ["x" * 60, 1]],
+                                               "big": [["/api/job", 93400], ["https://elsewhere.example/a", 9]]})[1]
+        self.assertEqual(got, {"noted": True})
+        text = " ".join(ln["text"] for ln in logbook.lines_after(0)[0])
+        self.assertIn("its drawing stood still 7 time(s) in the last minute, 9.4 s in all, the longest 1.9 s; tab “mods”, 1,714,782 element(s)", text)
+        self.assertIn("most of it in: no script (8200 ms), renderJob (900 ms)", text)
+        self.assertIn("answers of more than half a megabyte: /api/job (93,400 KB)", text)
+        self.assertNotIn("someone", text)
+        self.assertNotIn("elsewhere", text)
+        self.assertEqual(self.api.post("/api/page/slow", {"frames": 3})[1], {"noted": False})         # not again within half a minute
+
     def test_a_drive_without_room_refuses_before_the_first_file(self) -> None:
         from modtrap import addjob
         self.opened()
