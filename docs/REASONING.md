@@ -180,6 +180,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 155 | 2026-12-02 | The page stuttered every few seconds, and ModTrap grew slower with each install: what was found | FACT | #page #speed #updates #history #add |
 | 156 | 2026-12-02 | An update that failed on an installer's answers failed again; what a one-choice group had; a check that read the first build | FACT | #add #updates #fomod #page |
 | 157 | 2026-12-02 | The demaster library: read from the demasters in place, not kept as a list of its own | METHOD | #demaster #steps #page #tools |
+| 158 | 2026-12-06 | A transfer between modlists is an install whose archive is a folder of another modlist | METHOD | #transfer #add #page #safety |
 
 ## Entries
 
@@ -4329,3 +4330,33 @@ them; the addresses were read by a session that can), and the time the second pa
   adds what the steps name. A new demaster still asks for every tool afresh, as MT29 has it.
 - Shown in a browser on the invented list: one mod demastered, a second added and demastered on top, both
   listed, the load order clean, the first one's tick refused, the tools offered and started alone.
+
+### 158. A transfer between modlists is an install whose archive is a folder of another modlist
+
+`2026-12-06` · METHOD · `#transfer #add #page #safety` · refs: MT89, MT88, MT42, MT71, MT78, MT9, DESIGN§47, DESIGN§16, DESIGN§36, WHY§109
+
+- METHOD: nothing new changes a modlist. An enabled mod of the other modlist is taken in where it lies, as a
+  download is (MT42), and goes through the add (DESIGN§16): what it needs, where its plugins go, the copy, the
+  check, the Revert. Lots of eight at one place, a refused lot mod by mod, the refused once more at the end,
+  as the bulk installer does (DESIGN§36). So a transfer can do nothing an install cannot.
+- FACT (the code, read before building): of everything that removes a taken-in mod's files (clearing, the count
+  of kept copies, an installer answered again), each removes only the record's own folder in the session's work
+  folder, by its ten-letter name, never the folder a record was read from. A transfer's record points at a mod
+  folder of another modlist; it is kept in memory only and dropped when the mod is in.
+- METHOD: a disabled mod and a separator do not go through the analysis, which is about enabling: what a
+  disabled mod needs is not asked. They are copied and listed by the same job with a plan of their own
+  (`Changes.transfer_place`), written "-" as MO2 writes them.
+- METHOD: the add wrote its own `meta.ini` and passed the unpacked one over (WHY§109: an archive's own is not
+  MO2's). A mod of another modlist has MO2's own record already; it is copied as it is, with the files' dates.
+- FACT, found in a browser: the page takes a text dropped anywhere as a modlist's folder to open, and shows its
+  file-drop zones for any drag. The first transfer drag carried its words as text: the drop opened "7 mods of
+  another modlist" as a folder and the modlist was gone from the page. The drag now carries a type of its own
+  and no text, and the page's zones stay out of a drag that is the page's own.
+- FACT: the order of a lot holds because each mod is put directly above the same row, one after another; a mod
+  tried again at the end is put above the next picked mod that went in, not at the block's end.
+- Rejected: moving mods (the other modlist would change; MT9's spirit is that nothing is taken away), and
+  transferring a mod over one of the same name (which is the same mod is the owner's judgement, not a name's).
+- Not shown on the owner's PC: all of it. Shown in a browser on two invented lists: a separator with its five
+  mods and one more dragged above a row, in order, one of them disabled; a mod whose master was not there
+  refused with the reason; the other list unchanged to the byte (the tests).
+- MT88: a folder is shown by `os.startfile`, on Windows only, named by the mod: the page never sends a path.

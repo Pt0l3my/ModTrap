@@ -21,6 +21,7 @@ import shutil
 
 from . import addjob, demaster, dryrun, history, instance, listjob, loadcheck, logbook, paths, plugin, plugingroups, probejob, profile, safe, sources
 from . import process
+from .adding import LAST
 from .instance import fold
 from .instance import fold as instance_fold
 from .server import Bad
@@ -29,7 +30,7 @@ log = logbook.get("add")
 TOOL_KEEP_FILES = 5000                 # a tool's output is kept for Revert up to this many files
 TOOL_KEEP_BYTES = 1024 * 1024 * 1024   # and this much in all; a larger one is to be made again after a Revert
 
-PATHS = ("/api/add/plan", "/api/add/run", "/api/add/revert", "/api/separator/add",
+PATHS = ("/api/add/plan", "/api/add/run", "/api/add/revert", "/api/separator/add", "/api/transfer/place",
          "/api/list/set", "/api/list/move", "/api/list/rename", "/api/list/uninstall", "/api/list/undo", "/api/list/plugins/set", "/api/list/plugins/move",
          "/api/list/plugins/group", "/api/demaster/plan", "/api/demaster/start", "/api/demaster/install", "/api/demaster/revert",
          "/api/demaster/drop", "/api/demaster/retire", "/api/jobs/clear",
@@ -213,7 +214,8 @@ class Changes:
             raise Bad("ModTrap is still reading the mods; try again in a moment")
         if got.get("failed"):
             raise Bad(got["failed"])
-        staged = {r["name"]: {"root": r["root"], "archive": r["archive"], "id": r["id"], "meta": r.get("meta") or {}}
+        staged = {r["name"]: {"root": r["root"], "archive": r["archive"], "id": r["id"], "meta": r.get("meta") or {},
+                              "keep_meta": r.get("source") == "transfer"}
                   for r in api._staged.values() if r["state"] == "ready" and r["id"] in body.get("staged", [])}
         try:
             return m, addjob.plan(m, got, staged)
@@ -251,7 +253,10 @@ class Changes:
             finally:
                 self._jobs_changed()
             names = {x["name"] for x in p.mods if x["staged"]}
-            for rec in api._staged.values():
+            for rec in list(api._staged.values()):
+                if rec["name"] in names and rec["state"] == "ready" and rec.get("source") == "transfer":
+                    api.transfer_done(rec)             # a mod of another modlist (MT89): ModTrap's notes of it go with it
+                    continue
                 if rec["name"] in names and rec["state"] == "ready":
                     rec["state"] = "installed"
                     api._save_staged(rec)
@@ -409,6 +414,81 @@ class Changes:
                 self._jobs_changed()
         api.open(api.folder, api.profile or None, session=api.session)
         return {"job": work.name, "name": full, "priority": done["mods"][0]["priority"]}
+
+    def transfer_place(self, body: dict) -> dict:
+        """Separators and disabled mods of the other modlist (MT89): each copied in as it is, its own `meta.ini`
+        with it, and listed at the place, a mod disabled as it was there. No plugin is touched and nothing is
+        asked of what the mod needs: it is not enabled. One job, with its Revert. {"items": [names], "before"}."""
+        api = self.api
+        names, before = body.get("items"), body.get("before") or ""
+        if not isinstance(names, list) or not names or len(names) > 200 or not all(isinstance(x, str) and 0 < len(x) <= 300 for x in names):
+            raise Bad("what to transfer did not arrive")
+        if not isinstance(before, str) or len(before) > 300:
+            raise Bad("the place did not arrive")
+        api.wait_mo2_gone()
+        with self._lock:
+            if self.gate():
+                raise Bad(self.gate())
+            m = api._need()
+            if api._busy():
+                raise Bad("something else is going; wait for it to end")
+            if api.unsettled():
+                raise Bad(api.unsettled() + "; try again in a moment")
+            if api._locked():
+                raise Bad(api._locked())
+            src, src_key = api._other_inst()
+            inst = m.instance
+            place = ""
+            if before and before != LAST:
+                target = inst.mod(before)
+                if target is None or target.kind not in ("mod", "separator", "foreign"):
+                    raise Bad("that is not an entry of MO2's mod list a mod can be put before")
+                place = target.name
+            taken = api._names_taken()
+            mods, skipped = [], []
+            base = self._jobs_dir()
+            work = base / ("add-" + time.strftime("%Y%m%d-%H%M%S"))
+            n = 2
+            while work.exists():
+                work, n = base / ("add-%s-%d" % (time.strftime("%Y%m%d-%H%M%S"), n)), n + 1
+            for name in names:
+                mod = src.mod(name)
+                if mod is None or mod.kind not in ("mod", "separator"):
+                    skipped.append({"mod": name, "why": "it is not a mod or a separator of that modlist"})
+                    continue
+                if mod.kind == "mod" and mod.enabled:
+                    skipped.append({"mod": mod.name, "why": "it is enabled there: it is installed like any mod, not only placed"})
+                    continue
+                if fold(mod.name) in taken or (inst.mods_dir / mod.name).exists():
+                    skipped.append({"mod": mod.name, "why": "the open modlist already has %s of that name" % ("a separator" if mod.kind == "separator" else "a mod")})
+                    continue
+                root = mod.folder
+                if root is None or not root.is_dir():
+                    if mod.kind != "separator":
+                        skipped.append({"mod": mod.name, "why": "its folder is not there"})
+                        continue
+                    root = api._incoming() / ("separator-%s-%d" % (work.name, len(mods)))      # a separator is a heading: an empty folder will do
+                    root.mkdir(parents=True, exist_ok=True)
+                taken.add(fold(mod.name))
+                mods.append({"name": mod.name, "before": place, "staged": True, "root": str(root), "archive": "", "enabled": False, "meta": {},
+                             "updates": "", "replaces": "", "keep_meta": True, "off": True, **({"separator": True} if mod.kind == "separator" else {})})      # a separator's line is written as MO2 writes it
+            if not mods:
+                return {"job": "", "placed": [], "skipped": skipped}
+            pdir = inst.profiles_dir / inst.profile
+            p = addjob.Plan(mods=mods, lists={x: profile.checksum(pdir / x) for x in addjob.LISTS})
+            job = addjob.AddJob(inst, m, p, work, api.store.dir(api.session.id), self.closed)
+            log.info("transfer: placing %d separator(s) and disabled mod(s) of another modlist", len(mods))
+            try:
+                done = job.run()
+            except addjob.Refused as e:
+                log.error("%s", e)
+                raise Bad(str(e)) from None
+            finally:
+                self._jobs_changed()
+            for x in mods:
+                api.transfer_notes(src_key, x["name"])
+        api.open(api.folder, api.profile or None, session=api.session)
+        return {"job": work.name, "placed": [x["name"] for x in done["mods"]], "skipped": skipped}
 
     # --- the Modlist page's own changes (MT56): enable, disable, move, rename a separator, undo ----------------------
 
@@ -1523,6 +1603,8 @@ class Changes:
             return self.jobs_clear(body)
         if path == "/api/add/plan":
             return self.plan(body)
+        if path == "/api/transfer/place":
+            return self.transfer_place(body)
         if path == "/api/separator/add":
             return self.separator(body)
         if path == "/api/list/set":

@@ -31,6 +31,9 @@ log = logbook.get("add")
 LISTS = ("modlist.txt", "plugins.txt", "loadorder.txt")
 
 
+ROOM_SPARE = 64 * 1024 * 1024       # what is left free on the drive after a mod is copied in, at the least
+
+
 class Refused(Exception):
     """The job does not go on; the text says why, in words for the page."""
 
@@ -84,7 +87,7 @@ def plan(m: model.Model, report: dict, staged: dict[str, dict] | None = None) ->
                 raise Refused("'%s', which '%s' is a newer version of, is no longer in the modlist" % (old, x["name"]))
             p.mods.append({"name": x["name"], "before": x.get("own_before", "") if old else before, "staged": True, "root": str(src["root"]),
                            "archive": src.get("archive", ""), "enabled": False, "meta": _with_version(src, x["name"]), "updates": old,
-                           "replaces": old if old and x.get("updates_enabled") else ""})
+                           "replaces": old if old and x.get("updates_enabled") else "", **({"keep_meta": True} if src.get("keep_meta") else {})})
         else:
             p.mods.append({"name": x["name"], "before": before, "staged": False, "root": "", "archive": "",
                            "enabled": x["enabled"]})
@@ -137,20 +140,34 @@ class AddJob:
         if dst.exists():
             raise Refused("MO2 already has a mod called '%s'; ModTrap never overwrites one" % x["name"])
         want = _tree(src)
+        # Room for it, asked before the first file: a copy that stops half way is put back, but only after the wait.
+        try:
+            free = shutil.disk_usage(self.inst.mods_dir).free
+        except OSError:
+            free = None
+        if free is not None and free < sum(want.values()) + ROOM_SPARE:
+            raise Refused("there is not room for '%s' on the drive of MO2's mods folder: it needs %.1f GB, and %.1f GB are free" % (
+                x["name"], sum(want.values()) / 1e9, free / 1e9))
         dst.mkdir(parents=True)
         self.copied.append({"name": x["name"], "folder": str(dst), "files": {}})
         self._save_copied()                     # noted before the first file: a failure must be able to undo it
         for rel in sorted(want):
-            if rel.lower() == "meta.ini":
+            if rel.lower() == "meta.ini" and not x.get("keep_meta"):
                 continue                        # MO2's own file: ModTrap writes it
             target = dst.joinpath(*rel.split("/"))
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(src.joinpath(*rel.split("/")), target)
+            if x.get("keep_meta"):
+                shutil.copy2(src.joinpath(*rel.split("/")), target)      # a mod of another modlist keeps its files' own dates (MT89)
+            else:
+                shutil.copyfile(src.joinpath(*rel.split("/")), target)
             if target.stat().st_size != want[rel]:
                 raise Refused("%s did not copy whole into MO2's mods folder" % rel)
         # The mod's own record: the archive, and where the mod came from when that is known (WHY§109), so that a
         # mod ModTrap added can be asked about for updates like any other.
-        paths.write_atomic(dst / "meta.ini", sources.own_record(x["archive"], x.get("meta")).encode("utf-8"))
+        # A mod of another modlist (MT89) keeps MO2's own record of it as it is there: its source, version, category
+        # and notes. One without such a file gets ModTrap's, like any other.
+        if not (x.get("keep_meta") and (dst / "meta.ini").is_file()):
+            paths.write_atomic(dst / "meta.ini", sources.own_record(x["archive"], x.get("meta")).encode("utf-8"))
         self.copied[-1]["files"] = _tree(dst)
         self._save_copied()
 
@@ -184,11 +201,11 @@ class AddJob:
                 if x["enabled"]:
                     continue                    # already in, where the owner has it
                 self.safe.may_change(self.pdir / "modlist.txt")
-                ch = profile.place_mod(self.pdir, x["name"], x["before"], enabled=True)
+                ch = profile.place_mod(self.pdir, x["name"], x["before"], enabled=not x.get("off"))
                 self.safe.wrote(self.pdir / "modlist.txt")
                 line = ch.lines[0]
                 done["mods"].append({"name": x["name"], "priority": line["priority"]})
-                self.history.add("mod added" if x["staged"] else "mod enabled", mod=x["name"],
+                self.history.add("mod added" if x["staged"] else "mod enabled", mod=x["name"], **({"enabled": False} if x.get("off") else {}),
                                  priority=line["priority"], priority_before=line["was"], before=x["before"],
                                  archive=x["archive"], plugins=[{"name": p["name"], "kind": p["kind"]}
                                                                 for p in self.plan.plugins if p["mod"] == x["name"]])
@@ -278,6 +295,11 @@ class AddJob:
                 # A separator (MT55) is a heading of MO2's list, not a mod to enable: it is to be there, as one.
                 if mod is None or mod.kind != "separator":
                     out.append("the separator '%s' is not in the list" % x["name"])
+                    continue
+            elif x.get("off"):
+                # A mod of another modlist that was disabled there (MT89): it is to be in the list, disabled.
+                if mod is None or mod.kind != "mod" or mod.enabled:
+                    out.append("'%s' is not in the list, disabled" % x["name"])
                     continue
             elif mod is None or not mod.enabled:
                 out.append("'%s' is not enabled" % x["name"])

@@ -82,6 +82,7 @@
   <button data-group="add" data-tab="add" title="Install a new mod: what it needs, where it goes, what it overwrites, and the tools that have to do with it">Installer tool <span id="add-count" class="count" hidden></span></button>
   <button data-group="add" data-tab="bulk" title="Take in many mods at once, name them, answer their installers, then install them all from one place of the list onwards">Bulk install <span id="bulk-count" class="count" hidden></span></button>
   <button data-group="add" data-tab="installed" title="The mods installed through ModTrap, as the modlist lists them, each with its update and its uninstall">Installed mods <span id="installed-count" class="count" hidden></span></button>
+  <button data-group="add" data-tab="transfer" title="Copy mods from another modlist into this one: pick them on the left, drag them to their place on the right">Transfer mods</button>
   <button data-group="update" data-tab="updates" title="Where each mod came from, and whether a newer file of it is out">Updater list <span id="updates-count" class="count" hidden></span></button>
   <button data-group="update" data-tab="updater" title="The update of a mod as it goes: each stage a box, its tasks inside, coloured as they are carried out">Updater tool <span id="updater-dot" class="live-dot" hidden></span></button>
   <button data-group="downloads" data-tab="downloads" title="The mod files ModTrap has downloaded or taken over, each with where it came from">Downloads</button>
@@ -296,6 +297,39 @@
     <div class="scroll">
       <div id="updates-head" class="pad"></div>
       <div id="updates-list" class="pad"></div>
+    </div>
+  </section>
+
+  <section id="tab-transfer" class="tab" hidden>
+    <div class="tools">
+      <strong>Transfer mods</strong>
+      <span id="transfer-said" class="dim">Mods of another modlist, copied into this one at a place you choose. The other modlist is only read.</span>
+      <span class="spacer"></span>
+      <button id="transfer-stop" type="button" hidden>Stop the transfer</button>
+      <button id="transfer-go" type="button" class="primary" disabled>Transfer the picked mods…</button>
+    </div>
+    <div id="transfer-notes" class="pad" hidden></div>
+    <div class="xfer">
+      <div class="xfer-side">
+        <div class="xfer-head">
+          <b>From</b>
+          <select id="transfer-known" aria-label="The modlist to transfer from"></select>
+          <button id="transfer-browse" type="button" title="Look for another modlist's folder on this PC">Browse…</button>
+          <select id="transfer-profile" aria-label="Its profile" hidden></select>
+          <input id="transfer-find-from" type="search" placeholder="Find a mod" spellcheck="false" aria-label="Find a mod in the modlist to transfer from">
+          <span id="transfer-from-said" class="dim"></span>
+        </div>
+        <div id="transfer-left" class="xfer-list" tabindex="0" aria-label="The mods of the modlist to transfer from"></div>
+      </div>
+      <div class="xfer-side">
+        <div class="xfer-head">
+          <b>Into</b>
+          <span id="transfer-into-name"></span>
+          <input id="transfer-find-into" type="search" placeholder="Find a mod" spellcheck="false" aria-label="Find a mod in the open modlist">
+          <span id="transfer-into-said" class="dim"></span>
+        </div>
+        <div id="transfer-right" class="xfer-list" tabindex="0" aria-label="The open modlist: where the mods go"></div>
+      </div>
     </div>
   </section>
 

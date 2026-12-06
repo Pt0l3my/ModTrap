@@ -13,7 +13,7 @@ const NEEDS_MO2_CLOSED = new Set(["/api/updater/revert", "/api/demaster/install"
 // undo) is not begun while this modlist's MO2 is open (MT71): MO2 holds its lists in memory and writes its own back.
 // ModTrap does not close MO2 for these; the chip at the top does. (The server refuses them too, whatever the page does.)
 const NEEDS_MO2_FREE = new Set(["/api/separator/add", "/api/list/set", "/api/list/move", "/api/list/rename", "/api/list/uninstall", "/api/list/undo",
-  "/api/list/plugins/set", "/api/list/plugins/move", "/api/list/plugins/group", "/api/add/run", "/api/add/revert"]);
+  "/api/list/plugins/set", "/api/list/plugins/move", "/api/list/plugins/group", "/api/add/run", "/api/add/revert", "/api/transfer/place"]);
 const MO2_OPEN = "MO2 is open on this modlist. It keeps its lists in memory and writes its own back over a change, so ModTrap changes nothing in them now. Close MO2 first: the chip “MO2 is open” at the top does it.";
 const mo2Open = () => !!(state.mo2 && state.mo2.state === "open" && !state.mo2.ours);
 const canChange = () => !!state.changes && !mo2Open();
@@ -576,6 +576,10 @@ async function modsMenu(ev, mods) {
   ].filter((v) => v !== undefined);
   menuAt(x, y, plural(names.length, "mod") + " picked", rows);
 }
+// A mod's own folder, shown in Windows' file manager (MT88). The page names the mod; ModTrap opens the folder it read for it.
+async function openModFolder(mod) {
+  try { await api("/api/mod/folder", { mod }); } catch (e) { toast(e.message); }
+}
 async function modMenu(ev, mod) {
   ev.preventDefault();
   const x = ev.clientX, y = ev.clientY;
@@ -611,6 +615,7 @@ async function modMenu(ev, mod) {
       { text: "Uninstall…", off: !canChange() || !m.listed, note: canChange() ? "Out of MO2's list and its mods folder; the mod's folder is kept whole by ModTrap, and the History's Revert puts everything back" + (inst ? ". (ModTrap installed this mod: its own “Uninstall” on the Installer tool puts the lists back as they were before that install instead.)" : "") : whyNot(),
         run: () => uninstallMod(mod) }] : []),
     null,
+    m && (m.kind === "mod" || m.kind === "separator") ? { text: "Open mod folder", note: "Its own folder in MO2's mods folder, shown in Windows' file manager", run: () => openModFolder(mod) } : undefined,
     { text: "Copy the mod's name", run: () => navigator.clipboard.writeText(mod).then(() => toast("The name is copied."), () => toast("The name could not be copied.")) },
     state.tab === "updates" ? { text: "Show it on the Mods tab", run: () => { showInList(mod); } } : { text: "Show it on the Updater list", run: () => { state.upFilter = { state: "", origin: "", on: false, text: mod }; showTab("updates"); } },
     !onMods() && m && m.row && m.row.classList.contains("tickable") ? { text: state.picked.has(mod) ? "Untick it" : "Tick it, to take it out", run: () => { togglePick(mod, !state.picked.has(mod)); updateTray(); } } : undefined,
@@ -3259,6 +3264,7 @@ function sepMenu(ev, g) {
     { text: "Enable all under it" + (offs.length ? " (" + offs.length + ")" : ""), off: off || !offs.length, note, run: () => listSet(offs, true) },
     { text: "Disable all under it" + (ons.length ? " (" + ons.length + ")" : ""), off: off || !ons.length, note, run: () => listSet(ons, false) },
     null,
+    { text: "Open separator's folder", note: "Its own folder in MO2's mods folder, shown in Windows' file manager", run: () => openModFolder(g.sep.name) },
     { text: "Copy the separator's name", run: () => navigator.clipboard.writeText(bare(g.sep.name)).then(() => toast("The name is copied."), () => toast("The name could not be copied.")) },
   ]);
 }
@@ -4693,7 +4699,8 @@ function pluginMenu(ev, p) {
     { text: grouped && !many ? "Change its group…" : many ? "Create group of these " + names.length + "…" : "Create group…", off,
       note: "As “Create Group…” in MO2: a new group by a name you give, or one there is already. MO2 shows as one group the plugins that stand together in the load order under one name.",
       run: () => groupPlugins(names, groups.length === 1 ? groups[0] : "") },
-    ...(grouped ? [{ text: many ? "Take them out of their groups" : "Take it out of its group", off, note: "", run: () => setPluginGroup(names, "") }] : [])]);
+    ...(grouped ? [{ text: many ? "Take them out of their groups" : "Take it out of its group", off, note: "", run: () => setPluginGroup(names, "") }] : []),
+    ...(!many && p.mod && findMod(p.mod) && findMod(p.mod).kind === "mod" ? [null, { text: "Open mod folder", note: "The folder of “" + p.mod + "”, the mod this plugin is loaded from, shown in Windows' file manager", run: () => openModFolder(p.mod) }] : [])]);
 }
 // A plugin's group in MO2's plugin list (MT73)}
 // A plugin's group in MO2's plugin list (MT73): asked for by name, with the groups there are to choose from, and
@@ -6985,6 +6992,7 @@ function showTab(name) {
   if (name === "updates") loadUpdates();
   if (name === "updater") { renderUpdater(); pollUpdater(true); }
   if (name === "installed") loadInstalled();
+  if (name === "transfer") renderXfer();
   if (name !== "mods" && state.placing) endPlacement();
   if (pane !== "mods" && !split) dragEnd();
   if (name === "downloads") loadDownloads();
@@ -7095,6 +7103,7 @@ async function tick() {
   ticksOfThisDemaster();
   demasterChain();
   libraryKeep();
+  if (state.tab === "transfer") renderXfer();
   state.save = s.save || null;
   renderSave();
   const toolText = JSON.stringify(s.tool || null);
@@ -7192,7 +7201,8 @@ function pickerList() {
   $("picker-list").replaceChildren(...(rows.length ? rows : [el("p", { class: "empty", text: d.folders.length ? "No folder matches." : "No folders in here." })]));
 }
 
-function pickerOpen() {
+function pickerOpen(then) {
+  picker.then = typeof then === "function" ? then : null;       // what the chosen folder is for: the modlist to open, or another use's own
   $("picker").hidden = false;
   const start = state.session ? state.session.folder.replace(/[\\/][^\\/]*$/, "") : "";
   pickerGo(start || "").then(() => { if (!picker.data) pickerGo(""); $("picker-filter").focus(); });
@@ -7200,16 +7210,310 @@ function pickerOpen() {
 
 function pickerClose() { $("picker").hidden = true; $("browse").focus(); }
 
-$("browse").addEventListener("click", pickerOpen);
+$("browse").addEventListener("click", () => pickerOpen());
 $("picker-close").addEventListener("click", pickerClose);
 $("picker").addEventListener("click", (ev) => { if (ev.target === $("picker")) pickerClose(); });
 $("picker-filter").addEventListener("input", pickerList);
 $("picker-open").addEventListener("click", () => {
-  const path = picker.path;
+  const path = picker.path, then = picker.then;
   pickerClose();
+  if (then) { picker.then = null; then(path); return; }
   $("folder").value = path;
   openFolder(path, null);
 });
+
+// --- Transfer mods (MT89, DESIGN§47): mods of another modlist, copied into the open one --------------------------------
+// Left: the other modlist, only read. Right: the open modlist. Mods are picked on the left (click, Ctrl-click,
+// Shift-click; a separator picks itself and the mods under it) and dragged to a row on the right, or sent there with
+// the button once a row on the right is chosen. They go in above that row, in the other modlist's order.
+const xfer = { data: null, rows: [], sel: new Set(), last: -1, place: null, run: null, notes: [], dragging: false, rightKey: "", leftKey: "", timer: 0, aim: null };
+const XFER_LOT = 8;                    // enabled mods installed as one job, as the bulk installer does (DESIGN§36)
+const XFER_END = "*last*";             // the end of MO2's list: the highest priority
+
+function xferBlock(i) {
+  const out = [i];
+  if (xfer.rows[i].kind !== "separator") return out;
+  for (let k = i + 1; k < xfer.rows.length && xfer.rows[k].kind !== "separator"; k++) out.push(k);
+  return out;
+}
+function xferCan(r) { return r.kind === "separator" || !r.there; }       // a mod the open modlist has by that name stays where it is
+function xferPicked() { return xfer.rows.filter((r) => xfer.sel.has(r.name) && !r.there); }
+function xferPaintSel() {
+  for (const row of $("transfer-left").children) row.classList.toggle("sel", xfer.sel.has(row.dataset.name));
+  xferHead();
+}
+function xferHead() {
+  const d = xfer.data, run = xfer.run;
+  const picked = xferPicked();
+  const mods = picked.filter((r) => r.kind === "mod").length, seps = picked.length - mods;
+  $("transfer-stop").hidden = !run;
+  const go = $("transfer-go");
+  go.disabled = !!run || !picked.length || xfer.place === null;
+  go.title = run ? "A transfer is going" : !picked.length ? "Pick mods on the left first" : xfer.place === null ? "Click a row on the right to choose the place, or drag the picked mods there" : "";
+  $("transfer-said").textContent = run ? "Transferring " + Math.min(run.done + 1, run.total) + " of " + run.total + (run.now ? ": " + run.now : "") + "…"
+    : !d || d.state === "none" ? "Mods of another modlist, copied into this one at a place you choose. The other modlist is only read."
+    : d.state === "reading" ? "Reading the other modlist…" : d.state === "error" ? "That modlist could not be read: " + d.error
+    : picked.length ? plural(mods, "mod") + (seps ? " and " + plural(seps, "separator") : "") + " picked. Drag them to their place on the right, or click a row there and press the button."
+    : "Pick mods on the left: click, Ctrl-click, Shift-click. A separator picks itself and the mods under it.";
+  $("transfer-from-said").textContent = d && d.state === "ready" ? plural(xfer.rows.filter((r) => r.kind === "mod").length, "mod") + ", " + xfer.rows.filter((r) => r.kind === "mod" && r.there).length + " of them in the open modlist already" : "";
+  const notes = $("transfer-notes");
+  notes.hidden = !xfer.notes.length;
+  if (xfer.notes.length) {
+    const clear = el("button", { type: "button", text: "Clear" });
+    clear.addEventListener("click", () => { xfer.notes = []; xferHead(); });
+    notes.replaceChildren(el("div", { class: "card" }, el("div", { class: "card-head" }, el("h2", { text: "What was left out" }), clear),
+      el("ul", { class: "xnotes" }, ...xfer.notes.slice(0, 200).map(([name, why, bad]) => el("li", { class: bad ? "bad" : "" }, el("b", { text: name }), " " + why))),
+      xfer.notes.length > 200 ? el("p", { class: "dim", text: "… and " + (xfer.notes.length - 200) + " more." }) : null));
+  }
+}
+function xferRow(r, i, left) {
+  const sep = r.kind === "separator";
+  const row = el("div", { class: "xrow" + (sep ? " sep" : "") + (!sep && !r.enabled ? " off" : "") + (left && r.there ? " there" : ""), "data-name": r.name, "data-i": String(i) },
+    el("span", { class: "xnum", text: sep ? "" : String(r.priority) }), el("span", { class: "xname", text: sep ? bare(r.name) : r.name }),
+    !sep && !r.enabled ? el("span", { class: "tag", text: "disabled" }) : null,
+    left && r.there ? el("span", { class: "tag", text: sep ? "separator is there" : "already there" }) : null,
+    left && r.link ? el("span", { class: "tag good", text: "source link", title: "ModTrap holds a source link for this mod: it goes with the mod" }) : null);
+  if (left && xferCan(r)) row.draggable = true;
+  return row;
+}
+function xferFilter(box, text) {
+  const q = fold(text.trim());
+  for (const row of box.children) row.hidden = !!q && !fold(row.dataset.name || "").includes(q);
+}
+function xferLeft() {
+  const box = $("transfer-left"), d = xfer.data;
+  if (!d || d.state !== "ready") {
+    box.replaceChildren(el("p", { class: "empty", text: !d || d.state === "none" ? "Choose the modlist to transfer from above: one ModTrap has opened before, or Browse… for its folder." : d.state === "reading" ? "Reading…" : d.error }));
+    return;
+  }
+  box.replaceChildren(...xfer.rows.map((r, i) => xferRow(r, i, true)));
+  xferFilter(box, $("transfer-find-from").value);
+  xferPaintSel();
+  box.scrollTop = box.scrollHeight;                     // a list begins at its bottom, where the newest mods are (MT79)
+}
+function xferRight() {
+  const box = $("transfer-right");
+  const key = state.loaded + "|" + (state.mods || []).length;
+  if (key === xfer.rightKey && box.children.length) return;
+  const fresh = !box.children.length || xfer.rightFor !== (state.session && state.session.id);
+  const at = box.scrollTop;
+  xfer.rightKey = key; xfer.rightFor = state.session && state.session.id;
+  const rows = (state.mods || []).filter((m) => m.kind === "mod" || m.kind === "separator" || m.kind === "foreign").slice().sort((a, b) => a.priority - b.priority);
+  if (xfer.place !== null && xfer.place !== XFER_END && !rows.some((m) => m.name === xfer.place)) xfer.place = null;
+  box.replaceChildren(...rows.map((m, i) => xferRow(m, i, false)),
+    el("div", { class: "xrow xend", "data-name": XFER_END }, el("span", { class: "xnum", text: "" }), el("span", { class: "xname", text: "The end of the list: the highest priority" })));
+  for (const row of box.children) row.classList.toggle("place", xfer.place !== null && row.dataset.name === xfer.place);
+  xferFilter(box, $("transfer-find-into").value);
+  $("transfer-into-name").textContent = state.session ? state.session.name : "";
+  $("transfer-into-said").textContent = plural(rows.filter((m) => m.kind === "mod").length, "mod");
+  if (fresh) box.scrollTop = box.scrollHeight; else box.scrollTop = at;
+}
+function xferKnown() {
+  const d = xfer.data, sel = $("transfer-known");
+  const known = (d && d.known) || [];
+  const opts = [el("option", { value: "", text: known.length ? "Choose a modlist…" : "No other modlist opened yet: Browse…" })];
+  for (const k of known) opts.push(el("option", { value: k.folder, text: k.name }));
+  if (d && d.folder && !known.some((k) => k.folder === d.folder)) opts.push(el("option", { value: d.folder, text: d.name || d.folder }));
+  sel.replaceChildren(...opts);
+  sel.value = d && d.folder ? d.folder : "";
+  const prof = $("transfer-profile");
+  const profiles = (d && d.profiles) || [];
+  prof.hidden = profiles.length < 2;
+  prof.replaceChildren(...profiles.map((p) => el("option", { value: p, text: "profile " + p })));
+  if (d) prof.value = d.profile || "";
+}
+// What the server holds of the other modlist: asked without its rows while it is being read, with them once.
+async function xferLoad(rows) {
+  clearTimeout(xfer.timer);
+  let d;
+  try { d = await api("/api/transfer", { rows: !!rows }); } catch (e) { return; }
+  const had = xfer.data;
+  if (d.state === "ready" && !d.rows && (!had || had.gen !== d.gen || had.state !== "ready")) { xferLoad(true); return; }
+  if (d.rows) { xfer.rows = d.rows; xfer.sel = new Set([...xfer.sel].filter((n) => d.rows.some((r) => r.name === n))); }
+  else if (d.state !== "ready") { xfer.rows = []; xfer.sel = new Set(); }
+  xfer.data = d;
+  xferKnown();
+  if (d.rows || d.state !== "ready") xferLeft();
+  xferHead();
+  if (d.state === "reading") xfer.timer = setTimeout(() => xferLoad(false), 700);
+}
+async function xferOpen(folder, profile) {
+  if (!folder) return;
+  if (xfer.run) { toast("A transfer is going."); return; }
+  try { await api("/api/transfer/open", { folder, profile: profile || "" }); } catch (e) { toast(e.message); xferKnown(); return; }
+  xfer.sel = new Set(); xfer.last = -1;
+  xferLoad(false);
+}
+function renderXfer() {
+  if (state.status !== "ready") return;
+  xferRight();
+  if (!xfer.data) xferLoad(false); else xferHead();
+}
+// A click on the left picks; with Ctrl it adds or takes away, with Shift it picks from the last click to this one.
+function xferClick(ev) {
+  const row = ev.target.closest(".xrow");
+  if (!row || xfer.run) return;
+  const i = Number(row.dataset.i), r = xfer.rows[i];
+  if (!r) return;
+  if (!xferCan(r)) { toast("“" + r.name + "” is in the open modlist already, by that name: it stays as it is there."); return; }
+  const names = xferBlock(i).map((k) => xfer.rows[k]).filter(xferCan).map((x) => x.name);
+  if (ev.shiftKey && xfer.last >= 0) {
+    const [a, b] = [Math.min(xfer.last, i), Math.max(xfer.last, i)];
+    for (let k = a; k <= b; k++) if (xferCan(xfer.rows[k])) xfer.sel.add(xfer.rows[k].name);
+    for (const n of names) xfer.sel.add(n);
+  } else if (ev.ctrlKey || ev.metaKey) {
+    const on = !xfer.sel.has(r.name);
+    for (const n of names) { if (on) xfer.sel.add(n); else xfer.sel.delete(n); }
+  } else xfer.sel = new Set(names);
+  xfer.last = i;
+  xferPaintSel();
+}
+function xferPlaceClick(ev) {
+  const row = ev.target.closest(".xrow");
+  if (!row || xfer.run) return;
+  xfer.place = xfer.place === row.dataset.name ? null : row.dataset.name;
+  for (const x of $("transfer-right").children) x.classList.toggle("place", xfer.place !== null && x.dataset.name === xfer.place);
+  xferHead();
+}
+// The drag: what is picked goes; a row that is not picked is picked by being dragged (a separator with its mods).
+function xferDragStart(ev) {
+  const row = ev.target.closest ? ev.target.closest(".xrow") : null;
+  if (!row || xfer.run) { ev.preventDefault(); return; }
+  const i = Number(row.dataset.i), r = xfer.rows[i];
+  if (!r || !xferCan(r)) { ev.preventDefault(); return; }
+  if (!xfer.sel.has(r.name)) { xfer.sel = new Set(xferBlock(i).map((k) => xfer.rows[k]).filter(xferCan).map((x) => x.name)); xfer.last = i; xferPaintSel(); }
+  xfer.dragging = true;
+  ev.dataTransfer.effectAllowed = "copy";
+  ev.dataTransfer.setData("application/x-modtrap-transfer", String(xferPicked().length));     // never text: a text dropped on the page is taken for a modlist's folder
+}
+function xferAimClear() {
+  if (xfer.aim) xfer.aim.classList.remove("aim");
+  xfer.aim = null;
+}
+// The place a drop would go: above the row under the pointer's upper half, above the next one under its lower half.
+function xferAim(ev) {
+  const box = $("transfer-right");
+  const edge = box.getBoundingClientRect();
+  if (ev.clientY < edge.top + 36) box.scrollTop -= 18; else if (ev.clientY > edge.bottom - 36) box.scrollTop += 18;
+  let row = document.elementFromPoint(ev.clientX, ev.clientY);
+  row = row && row.closest ? row.closest("#transfer-right .xrow") : null;
+  if (!row) row = box.lastElementChild;
+  else {
+    const r = row.getBoundingClientRect();
+    if (ev.clientY > r.top + r.height / 2) { let nxt = row.nextElementSibling; while (nxt && nxt.hidden) nxt = nxt.nextElementSibling; if (nxt) row = nxt; }
+  }
+  if (row !== xfer.aim) { xferAimClear(); xfer.aim = row; if (row) row.classList.add("aim"); }
+  return row;
+}
+function xferDragOver(ev) {
+  if (!xfer.dragging) return;
+  ev.preventDefault();
+  ev.dataTransfer.dropEffect = "copy";
+  xferAim(ev);
+}
+function xferDrop(ev) {
+  if (!xfer.dragging) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  const row = xferAim(ev);
+  xfer.dragging = false;
+  xferAimClear();
+  if (row) xferAsk(row.dataset.name);
+}
+async function xferAsk(before) {
+  if (xfer.run) return;
+  if (!state.changes) { toast(NO_CHANGES); return; }
+  if (mo2Blocks()) return;
+  if (!settled()) { toast("ModTrap is still reading or scanning the modlist; try again in a moment."); return; }
+  const items = xferPicked();
+  if (!items.length) { toast("Pick mods on the left first."); return; }
+  const on = items.filter((r) => r.kind === "mod" && r.enabled).length, offs = items.filter((r) => r.kind === "mod" && !r.enabled).length, seps = items.length - on - offs;
+  const what = [on ? plural(on, "enabled mod") : "", offs ? plural(offs, "disabled mod") : "", seps ? plural(seps, "separator") : ""].filter(Boolean).join(", ");
+  const where = before === XFER_END ? "at the end of the list (the highest priority)" : "above “" + bare(before) + "”";
+  const ok = await modalBox("Transfer " + what + " from “" + xfer.data.name + "” into “" + (state.session ? state.session.name : "the open modlist") + "”, " + where + "?\n\n" +
+    "They are copied, in the order they have there: nothing of “" + xfer.data.name + "” is changed. A mod enabled there is installed here like any mod: it is enabled, its plugins are placed and made active, and it is refused if a master it needs is not here. " +
+    "A mod disabled there is copied and stays disabled; a separator comes with its colour. MO2's own record of each mod, and the source link and installer answers ModTrap holds for it, go with it.\n\n" +
+    "Each lot is one change in the History, with its Revert.", { yes: "Transfer", no: "Not now", wide: true });
+  if (ok) xferRun(items, before);
+}
+async function xferRun(items, before) {
+  const run = xfer.run = { total: items.length, done: 0, now: "", stop: false };
+  const notes = [], ok = new Set(), failed = [];
+  const fatal = (e) => /MO2 is open|MO2 must be closed|MO2 is still open|probe|no modlist is open|was started again|read the modlist to transfer from/.test(e.message);
+  const quiet = (r) => r.kind === "separator" || !r.enabled;
+  const said = (lot) => { run.now = lot.slice(0, 2).map((x) => bare(x.name)).join(", ") + (lot.length > 2 ? " and " + (lot.length - 2) + " more" : ""); xferHead(); };
+  // Separators and disabled mods: copied and listed as they are, in one job.
+  const place = async (lot) => {
+    said(lot);
+    const got = await api("/api/transfer/place", { items: lot.map((x) => x.name), before });
+    await bulkSettled();
+    for (const n of got.placed) ok.add(n);
+    for (const x of got.skipped) notes.push([x.mod, "Not transferred: " + x.why + "."]);
+    run.done += lot.length;
+  };
+  // Enabled mods: taken in where they lie and installed as one job, at the place.
+  const install = async (lot, at) => {
+    said(lot);
+    const got = await api("/api/transfer/take", { mods: lot.map((x) => x.name) });
+    const ids = got.items.filter((x) => x.id);
+    for (const x of got.items) if (!x.id) { notes.push([x.mod, "Not transferred: " + x.why + "."]); run.done++; }
+    if (!ids.length) return;
+    try { await bulkLot(ids.map((x) => x.id), at); }
+    catch (e) { for (const x of ids) await api("/api/add/forget", { id: x.id }).catch(() => {}); throw e; }
+    for (const x of ids) ok.add(x.mod);
+    run.done += ids.length;
+  };
+  try {
+    for (let i = 0; i < items.length && !run.stop;) {
+      const q = quiet(items[i]);
+      let j = i;
+      while (j < items.length && quiet(items[j]) === q && j - i < (q ? 100 : XFER_LOT)) j++;
+      const lot = items.slice(i, j);
+      i = j;
+      if (q) { await place(lot); continue; }
+      try { await install(lot, before); }
+      catch (e) {
+        if (fatal(e)) throw e;
+        if (lot.length === 1) { failed.push([lot[0], e.message]); continue; }
+        for (const x of lot) {                                  // which of the lot it was: each by itself
+          if (run.stop) break;
+          try { await install([x], before); } catch (e2) { if (fatal(e2)) throw e2; failed.push([x, e2.message]); }
+        }
+      }
+    }
+    // What was refused may have needed a mod that went in after it: once more, each right before the next of the
+    // picked mods that is in, so that the order stays the other modlist's.
+    for (const [x] of failed.splice(0)) {
+      if (run.stop) { failed.push([x, "the transfer was stopped"]); continue; }
+      const next = items.slice(items.indexOf(x) + 1).find((y) => ok.has(y.name));
+      try { await install([x], next ? next.name : before); } catch (e) { if (fatal(e)) throw e; failed.push([x, e.message]); }
+    }
+  } catch (e) { notes.push(["The transfer", "stopped: " + e.message + " What was transferred before that stays, and is in the History.", true]); }
+  for (const [x, why] of failed) notes.push([x.name, "Not transferred: " + why.replace(/[.\s]+$/, "") + ".", true]);
+  if (run.stop) notes.push(["The transfer", "was stopped by you. What was transferred before that stays, and is in the History."]);
+  xfer.run = null;
+  xfer.notes = notes.concat(xfer.notes);
+  xfer.sel = new Set();
+  toast(ok.size === items.length ? plural(ok.size, "mod or separator", "mods and separators") + " transferred." : ok.size + " of " + items.length + " transferred. What was left out is said at the top.");
+  state.addText = ""; state.historyText = "";
+  state.gen = (state.gen || 0) + 1;
+  await xferLoad(true);
+  tick();
+}
+$("transfer-left").addEventListener("click", xferClick);
+$("transfer-left").addEventListener("dragstart", xferDragStart);
+$("transfer-left").addEventListener("dragend", () => { xfer.dragging = false; xferAimClear(); });
+$("transfer-right").addEventListener("click", xferPlaceClick);
+$("transfer-right").addEventListener("dragover", xferDragOver);
+$("transfer-right").addEventListener("dragleave", (ev) => { if (!$("transfer-right").contains(ev.relatedTarget)) xferAimClear(); });
+$("transfer-right").addEventListener("drop", xferDrop);
+$("transfer-go").addEventListener("click", () => { if (xfer.place !== null) xferAsk(xfer.place); });
+$("transfer-stop").addEventListener("click", () => { if (xfer.run) { xfer.run.stop = true; toast("Stopping after the lot that is going."); } });
+$("transfer-known").addEventListener("change", () => xferOpen($("transfer-known").value, ""));
+$("transfer-profile").addEventListener("change", () => xferOpen(xfer.data && xfer.data.folder, $("transfer-profile").value));
+$("transfer-browse").addEventListener("click", () => pickerOpen((path) => xferOpen(path, "")));
+$("transfer-find-from").addEventListener("input", () => xferFilter($("transfer-left"), $("transfer-find-from").value));
+$("transfer-find-into").addEventListener("input", () => xferFilter($("transfer-right"), $("transfer-find-into").value));
 
 // --- dropping the modlist folder (WHY§30) ---------------------------------------------------------------------------
 
@@ -7277,16 +7581,19 @@ const dragOn = (yes) => {
   document.body.classList.toggle("dragging", yes);
   $("drop-words").textContent = state.status === "ready" ? (state.tab === "bulk" ? "Drop the mods here: archives, or folders of them" : "Drop a mod's archive here to add it, or another modlist's folder to open that") : "Drop your modlist folder here";
 };
-document.addEventListener("dragenter", (e) => { e.preventDefault(); dragDepth++; dragOn(true); });
+// A drag of the page's own (mods on the Transfer tab, MT89) is no file from outside: the page's drop zones stay out of it.
+document.addEventListener("dragenter", (e) => { if (xfer.dragging) return; e.preventDefault(); dragDepth++; dragOn(true); });
 document.addEventListener("dragover", (e) => {
+  if (xfer.dragging) return;
   e.preventDefault();
   if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
   zoneGlow(e.target);
   fileOver(e);                                             // over the Modlist page's rows: the line of the place
 });
-document.addEventListener("dragleave", () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) { dragOn(false); fileOver(null); } });
+document.addEventListener("dragleave", () => { if (xfer.dragging) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) { dragOn(false); fileOver(null); } });
 document.addEventListener("drop", (e) => {
   e.preventDefault();
+  if (xfer.dragging || xfer.dropped) { xfer.dropped = false; return; }      // dropped beside the list it was for: nothing is done
   if (state.selfBox) {                                     // the box for ModTrap's own update is open: the file is for it
     dragDepth = 0; dragOn(false);
     const f = Array.from((e.dataTransfer && e.dataTransfer.files) || [])[0];

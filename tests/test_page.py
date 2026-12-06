@@ -206,7 +206,7 @@ class PageTests(unittest.TestCase):
     def test_the_bulk_installer_has_its_tab_its_drop_zone_and_its_one_button(self):
         """MT78."""
         tabs = re.findall(r'<button data-group="add" data-tab="(\w+)"', self.html)
-        self.assertEqual(tabs, ["add", "bulk", "installed"])                        # the second of the section's three
+        self.assertEqual(tabs, ["add", "bulk", "installed", "transfer"])            # the second of the section's four
         for needle in ('id="bulk-drop" class="bulkdrop"', 'id="bulk-files"', 'id="bulk-folder"', 'id="bulk-pick-files" type="file" multiple', 'id="bulk-pick-folder" type="file" webkitdirectory',
                        'id="bulk-go" type="button" class="primary" disabled', 'id="bulk-warn"', 'id="bulk-clear"'):
             self.assertIn(needle, self.html)
@@ -521,6 +521,35 @@ class PageTests(unittest.TestCase):
         self.assertIn("startToolsRow(list);", self.js)
         self.assertIn('const queued = queue ? queue.find((x) => !state.toolsTried["again:" + x]) : "";', self.js)
         self.assertRegex(self.js, r"const GATED = /\^\(Run the tools again\|")
+
+    def test_mods_are_transferred_from_another_modlist_by_a_pick_and_a_drag(self):
+        """MT89."""
+        self.assertIn('data-group="add" data-tab="transfer"', self.html)
+        side = re.search(r'<section id="tab-transfer".*?</section>', self.html, re.S).group(0)
+        for wanted in ('id="transfer-known"', 'id="transfer-browse"', 'id="transfer-left"', 'id="transfer-right"', 'id="transfer-go"', 'id="transfer-stop"'):
+            self.assertIn(wanted, side)
+        self.assertLess(side.index('id="transfer-left"'), side.index('id="transfer-right"'))          # from on the left, into on the right
+        # A separator picks itself and the mods under it; a mod the open modlist has by that name is not picked.
+        self.assertIn('for (let k = i + 1; k < xfer.rows.length && xfer.rows[k].kind !== "separator"; k++) out.push(k);', self.js)
+        self.assertIn('function xferCan(r) { return r.kind === "separator" || !r.there; }', self.js)
+        # The drag is the page's own: never a text (a text dropped on the page is taken for a modlist's folder),
+        # and the page's file-drop zones stay out of it.
+        self.assertIn('ev.dataTransfer.setData("application/x-modtrap-transfer"', self.js)
+        self.assertNotIn('setData("text/plain"', self.js.split("function xferDragStart")[1].split("\n}\n")[0])
+        self.assertEqual(self.js.count("if (xfer.dragging) return;"), 3)
+        self.assertIn("if (xfer.dragging || xfer.dropped) { xfer.dropped = false; return; }", self.js)
+        # The run: separators and disabled mods are placed, enabled ones installed in lots, the refused once more.
+        self.assertIn('await api("/api/transfer/place", { items: lot.map((x) => x.name), before });', self.js)
+        self.assertIn('const got = await api("/api/transfer/take", { mods: lot.map((x) => x.name) });', self.js)
+        self.assertIn("await bulkLot(ids.map((x) => x.id), at);", self.js)
+        self.assertIn('"/api/transfer/place"]);', self.js)                           # not begun while MO2 is open (MT71)
+        self.assertIn("nothing of “\" + xfer.data.name + \"” is changed", self.js)
+
+    def test_a_mods_folder_is_opened_from_the_right_click_menus(self):
+        """MT88."""
+        self.assertEqual(self.js.count('{ text: "Open mod folder",'), 2)                # a mod's menu, and a plugin's for its mod
+        self.assertIn('{ text: "Open separator\'s folder",', self.js)
+        self.assertIn('await api("/api/mod/folder", { mod });', self.js)
 
     def test_what_says_modtrap_is_at_work_keeps_moving_where_the_pc_asks_for_less_motion(self):
         """MT72: a spinner that stands still reads as stuck. Only what is for show stands still."""

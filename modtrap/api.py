@@ -7,6 +7,7 @@ import base64
 import binascii
 import hashlib
 import json
+import os
 import re
 import secrets
 import shutil
@@ -135,6 +136,14 @@ def _tally(findings: list[dict]) -> dict[str, int]:
     return out
 
 
+def _open_folder(path: Path) -> None:
+    """Shows a folder in Windows' file manager, as a double click on it does."""
+    start = getattr(os, "startfile", None)
+    if start is None:
+        raise OSError("a folder can be shown this way on Windows only")
+    start(str(path))
+
+
 class Api:
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -155,6 +164,8 @@ class Api:
         self.updater = updater.Updater(self)          # the Updater (MT50): one press takes a mod to its newer version
         self._installed: tuple[object, dict] | None = None    # adding.installed_from of the current reading
         self._staged: dict[str, dict] = {}            # archives taken in, unpacked in the session's folder, by id
+        self._other: dict | None = None               # another modlist, read to transfer mods from it (MT89)
+        self._other_run = 0
         self.seven_zip: Path | None = None            # replaced in tests; else the owner's own 7-Zip is looked for
         self.argv: list[str] = []                     # what this ModTrap was started with, for starting itself again (MT58)
         self.port = 0                                 # the port its page is on
@@ -182,6 +193,7 @@ class Api:
         self.checkjob: toolcheck.Job | None = None      # the tool check through xEdit (MT23)
         self.saver = savelog.SaveJob()         # "Save this session" (WHY§48)
         self.closer = dryrun.close_program     # asks xEdit to close after a script (XE01§11); replaced in tests
+        self.opener = _open_folder              # shows a folder in Windows' file manager (MT88); replaced in tests
         self.dismiss = dryrun.winauto.close_message   # closes a message MO2 stops at after a run (MO01§9); replaced in tests
         self.direct_launcher = dryrun.launch   # starts a program by itself, outside MO2 (WHY§90); replaced in tests
         self.button_presser = toolrun.press_button      # presses a tool's own run button (WHY§93); replaced in tests
@@ -508,6 +520,161 @@ class Api:
             except Exception:
                 pass
         return sessions.modlist_key(self.folder or "."), added
+
+    def mod_folder(self, body: dict) -> dict:
+        """Shows a mod's own folder in Windows' file manager (MT88). The page names the mod, never a path: the
+        folder is the one ModTrap itself read for that mod of the open modlist. Nothing in it is changed."""
+        m = self._need()
+        name = body.get("mod")
+        if not isinstance(name, str) or not name or len(name) > 300:
+            raise Bad("which mod was not said")
+        mod = m.instance.mod(name)
+        if mod is None or mod.kind not in ("mod", "separator", "overwrite"):
+            raise Bad("that is not a mod of this modlist with a folder of its own")
+        folder = mod.folder if mod.folder is not None else (m.instance.overwrite_dir if mod.kind == "overwrite" else None)
+        if folder is None or not Path(folder).is_dir():
+            raise Bad("the folder of “%s” is not there" % mod.name)
+        try:
+            self.opener(Path(folder))
+        except OSError as e:
+            raise Bad("the folder could not be opened: %s" % logbook.why(e)) from None
+        return {"opened": mod.name}
+
+    # --- mods transferred from another modlist (MT89, DESIGN§47) ------------------------------------------------------
+    # The other modlist is only ever read. A mod of it is taken in where it lies, as a download is (MT42): the add
+    # copies it into the open modlist's mods folder, and the record here is dropped. Nothing of ModTrap removes a
+    # folder a record was read from: only a record's own folder in the session's work folder is ever removed.
+
+    def transfer_open(self, body: dict) -> dict:
+        """Reads another modlist's list of mods, off the request. Nothing of it is changed, now or later."""
+        self._need()
+        folder, prof = body.get("folder"), body.get("profile") or ""
+        if not isinstance(folder, str) or not folder.strip() or len(folder) > 1000 or not isinstance(prof, str) or len(prof) > 200:
+            raise Bad("which modlist to transfer from was not said")
+        folder = folder.strip().strip('"')
+        if sessions.modlist_key(folder) == sessions.modlist_key(self.folder or "."):
+            raise Bad("that is the modlist that is open. Mods are transferred into it, from another modlist")
+        with self._lock:
+            self._other_run += 1
+            run = self._other_run
+            self._other = {"state": "reading", "folder": folder, "profile": prof, "inst": None, "error": "", "gen": run}
+
+        def work() -> None:
+            try:
+                inst = instance.load(Path(folder), prof or None)
+                got = {"state": "ready", "inst": inst, "profile": inst.profile, "error": ""}
+                log.info("transfer: another modlist is read, to transfer mods from: %d mod(s) and separator(s)",
+                         sum(1 for x in inst.mods if x.kind in ("mod", "separator")))
+            except instance.Unusable as e:
+                got = {"state": "error", "error": logbook.mask(str(e))}
+            except Exception as e:                      # never leave the page waiting on "reading"
+                got = {"state": "error", "error": "reading failed: " + logbook.why(e)}
+            with self._lock:
+                if self._other is not None and self._other.get("gen") == run:
+                    self._other.update(got)
+        threading.Thread(target=work, name="read-other", daemon=True).start()
+        return self.transfer_state({"rows": False})
+
+    def transfer_state(self, body: dict) -> dict:
+        """The modlists ModTrap remembers besides the open one, and the one read to transfer from: with its rows
+        (mods and separators, lowest priority first, as MO2 lists them) unless `rows` is false."""
+        m = self._need()
+        fold = instance.fold
+        seen = {sessions.modlist_key(self.folder or ".")}
+        known = []
+        for s in sorted(self.store.all(), key=lambda x: x.updated or x.created, reverse=True):
+            if s.folder and s.key not in seen:
+                seen.add(s.key)
+                known.append({"name": s.name, "folder": s.folder, "profile": s.profile})
+        out: dict = {"state": "none", "folder": "", "name": "", "profile": "", "profiles": [], "error": "", "gen": 0, "known": known,
+                     "into": Path(self.folder).name if self.folder else "", "rows": None}
+        o = self._other
+        if o is None:
+            return out
+        if sessions.modlist_key(o["folder"]) in {sessions.modlist_key(self.folder or ".")}:
+            self._other = None                          # the open modlist was changed to that one: nothing to transfer from
+            return out
+        out.update(state=o["state"], folder=o["folder"], name=Path(o["folder"]).name, profile=o["profile"], error=o["error"], gen=o["gen"])
+        inst = o.get("inst")
+        if inst is not None:
+            out["profiles"] = list(inst.profiles)
+            if body.get("rows") is not False:
+                from . import sources
+                have = {fold(x.name) for x in m.instance.mods}
+                links = sources.given_load()["links"].get(sessions.modlist_key(o["folder"]), {})
+                out["rows"] = [{"name": x.name, "kind": x.kind, "priority": x.priority, "enabled": x.enabled, "there": fold(x.name) in have,
+                                "link": fold(x.name) in links} for x in inst.mods if x.kind in ("mod", "separator") and x.listed]
+        return out
+
+    def _other_inst(self):
+        o = self._other
+        if o is None or o.get("inst") is None:
+            raise Bad("read the modlist to transfer from first")
+        return o["inst"], sessions.modlist_key(o["folder"])
+
+    def transfer_take(self, body: dict) -> dict:
+        """Takes enabled mods of the other modlist in, where they lie: each then goes through the add like any mod
+        that is installed (what it needs, where its plugins go, the Revert). Nothing is copied here."""
+        self._need()
+        inst, key = self._other_inst()
+        names = body.get("mods")
+        if not isinstance(names, list) or not names or len(names) > 20 or not all(isinstance(x, str) and 0 < len(x) <= 300 for x in names):
+            raise Bad("the mods to transfer did not arrive")
+        base = self._incoming()
+        taken = self._names_taken()
+        out = []
+        for name in names:
+            mod = inst.mod(name)
+            if mod is None or mod.kind != "mod" or mod.folder is None or not mod.folder.is_dir():
+                out.append({"mod": name, "why": "it is not a mod of that modlist with a folder of its own"})
+                continue
+            if instance.fold(mod.name) in taken:
+                out.append({"mod": mod.name, "why": "the open modlist already has a mod of that name"})
+                continue
+            sid = secrets.token_hex(5)
+            (base / sid).mkdir(parents=True, exist_ok=False)
+            self._staged[sid] = {"id": sid, "dir": str(base / sid), "archive": "", "name": mod.name, "state": "ready", "note": "",
+                                 "root": str(mod.folder), "files": 0, "kind": "mod", "source": "transfer", "installer": "", "options": {},
+                                 "raw": "", "picks": {}, "updates": "", "meta": {}, "from": {"modlist": key, "mod": mod.name}}
+            taken.add(instance.fold(mod.name))
+            out.append({"mod": mod.name, "id": sid})
+        return {"items": out}
+
+    def transfer_notes(self, src_key: str, name: str) -> None:
+        """What ModTrap itself keeps of a mod by its name goes with the mod (MT89): the source link the owner gave,
+        what its meta file said, the answers its installer was given, and its mark as a favourite. Never raises:
+        the mod is transferred whatever comes of this. What the open modlist already notes of that name stays."""
+        try:
+            from . import sources
+            dst_key, f = sessions.modlist_key(self.folder or "."), instance.fold(name)
+            given = sources.given_load()
+            changed = False
+            for k in ("links", "mods", "choices"):
+                v = given[k].get(src_key, {}).get(f)
+                if v is not None and f not in given[k].get(dst_key, {}):
+                    given[k].setdefault(dst_key, {})[f] = v
+                    changed = True
+            if f in given["favourites"].get(src_key, []) and f not in given["favourites"].get(dst_key, []):
+                given["favourites"][dst_key] = sorted(set(given["favourites"].get(dst_key, [])) | {f})
+                changed = True
+            if changed:
+                sources.given_save(given)
+        except Exception as e:
+            log.warn("ModTrap's own notes of “%s” could not be taken along: %s", name, logbook.why(e))
+
+    def transfer_done(self, rec: dict) -> None:
+        """A transferred mod is in the open modlist: its notes go with it, and its record here is dropped."""
+        self.transfer_notes((rec.get("from") or {}).get("modlist", ""), rec["name"])
+        self._transfer_drop(rec)
+
+    def _transfer_drop(self, rec: dict) -> None:
+        d = Path(rec["dir"])
+        try:
+            if d.parent == self._incoming() and re.fullmatch(r"[0-9a-f]{10}", d.name):
+                shutil.rmtree(d, ignore_errors=True)       # the record's own, empty folder; never the folder it was read from
+        except (Bad, sessions.Refused):
+            pass
+        self._staged.pop(rec["id"], None)
 
     def stage_where_it_lies(self, path: Path, name: str, updates: str, version: str, meta: dict | None = None) -> dict:
         """An archive the owner downloaded, found in a watched folder (MT42): read where it lies, not copied, not
@@ -2935,6 +3102,14 @@ class Api:
             return 200, self.add(body), None
         if path == "/api/add/resolve":
             return 200, self.add_resolve(body), None
+        if path == "/api/mod/folder":
+            return 200, self.mod_folder(body), None
+        if path == "/api/transfer/open":
+            return 200, self.transfer_open(body), None
+        if path == "/api/transfer":
+            return 200, self.transfer_state(body), None
+        if path == "/api/transfer/take":
+            return 200, self.transfer_take(body), None
         if path == "/api/add/take":
             return 200, self.add_take(body), None
         if path == "/api/add/forget":

@@ -1533,3 +1533,43 @@ and the tools the steps name, each ticked; `startToolsRow(list)` then starts the
 (`toolsInARow` with `state.toolsQueue`), by the same rules as the row after a demaster (§16.8): one at a time,
 a tool that wrote its output is followed by the next, one that wrote nothing ends the row. Each run is noted
 with the newest demaster in place, as any run is.
+
+## 47. Mods transferred from another modlist (MT89); a mod's folder shown (MT88)
+
+**The other modlist.** `/api/transfer/open {folder, profile}` reads another instance with `instance.load`, off
+the request, into `Api._other`; the open modlist's own folder is refused. `/api/transfer` answers its state, the
+modlists the sessions remember besides the open one (`known`), and, unless `rows` is false, its mods and
+separators lowest priority first: `{name, kind, priority, enabled, there, link}`; `there` says that the open
+modlist has an entry of that name. It is only ever read.
+
+**Enabled mods.** `/api/transfer/take {mods}` (twenty at most) makes for each a record among the taken-in
+archives (§16.1) whose `root` is the mod's folder where it lies: `source: "transfer"`, kept in memory, not on
+disk. A name the open modlist has is turned away. The page then asks `/api/add` and `/api/add/run` with the
+records and the place (`before`), as the bulk installer does (§36). `addjob.plan` marks such a mod `keep_meta`:
+`AddJob._copy_in` copies its `meta.ini` as it is and its files with their dates. After the add, `Changes.run`
+calls `Api.transfer_done`: ModTrap's notes of the mod (`links`, `mods`, `choices`, `favourites` in the given
+sources' file, §38, §43) are copied from the other modlist's key to the open one's, where the open one has none
+of that name, and the record is dropped.
+
+**Separators and disabled mods.** `/api/transfer/place {items, before}` (two hundred at most; with the switch
+for changes, MO2 closed) builds one add job's plan directly: each `staged`, `keep_meta`, `off`, a separator
+also `separator`. `AddJob.run` places an `off` entry with `enabled=False`; `check` wants it in the list,
+disabled, or there as a separator. No plugin is touched. An enabled mod named here is turned away.
+
+**Room.** `AddJob._copy_in` asks `shutil.disk_usage` of the mods folder before the first file of any mod and
+refuses where the mod and `ROOM_SPARE` do not fit.
+
+**The page** (`xfer*`, tab "Transfer mods"). Left list: the other modlist's rows; a click picks (`xferClick`:
+plain, Ctrl, Shift; `xferBlock` gives a separator and the mods under it); rows the open modlist has by name
+cannot be picked. Right list: the open modlist by priority, with a last row for the end of the list. A drag
+(`dragstart` on the left; `dragover` and `drop` on the right, `xferAim`) aims above the row under the pointer's
+upper half, above the next under its lower half, and scrolls the list at its edges. The drag carries a type of
+its own and no text; the document's file-drop handlers return at once while it is going. `xferAsk` asks once;
+`xferRun` walks the picked rows in order: runs of separators and disabled mods go to `/api/transfer/place`,
+runs of enabled mods in lots of eight to take and `bulkLot`; a refused lot mod by mod; the refused once more,
+each above the next picked mod that went in. What was left out is listed above the lists.
+
+**A mod's folder (MT88).** `/api/mod/folder {mod}` shows the folder ModTrap read for that mod of the open
+modlist (a mod, a separator, Overwrite) through `Api.opener`, which is `os.startfile` on Windows. Menu items:
+"Open mod folder" in `modMenu` and, for the mod a plugin is loaded from, in `pluginMenu`; "Open separator's
+folder" in `sepMenu`.

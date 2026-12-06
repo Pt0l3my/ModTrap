@@ -114,7 +114,9 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   plugin; its pictures; what a one-choice group had in the older version).
   MT87 (the demaster library: what is demastered stays, what is added is demastered on top, the steps are the
   whole library's, and the tools can be run again alone).
-- **Queued for the next patch.** MT88 ("Open mod folder" in the right-click menus).
+  MT88 ("Open mod folder" in the right-click menus).
+  MT89 (mods transferred from another modlist: copied, picked on the left, dragged to their place on the right,
+  each as it was there, with MO2's record and ModTrap's notes of it).
 - **Open.** Nothing. Followed meanwhile, for the owner to confirm: MT12 (no session link in commits), MT13 (the
   reference system).
 
@@ -2484,3 +2486,51 @@ for now)"
 - Read as: "(in index)" means in Windows Explorer. If the owner meant something else, this note is corrected.
 - ModTrap opens only a folder of the open modlist that it has itself read (a mod's folder, Overwrite), named by
   the mod, never by a path the page sends; it changes nothing there.
+
+**Built in 0.3.79, 2026-12-06** (DESIGN§47, at its end). "Open mod folder" is in a mod's right-click menu (the
+Mods list, Pick mods, the Updater list, Installed mods) and in a plugin's, for the mod it is loaded from; a
+separator's menu has "Open separator's folder". `/api/mod/folder` takes the mod's name, never a path.
+
+## MT89
+
+**Mods transferred from another modlist: picked on the left, dragged to their place on the right** · *2026-12-06 · The owner's request*
+
+**Owner's words.** "Can you add transfer mods feature between two modlists? We could add feature to modtrap to
+memorize modlists and then be able to lead each from top selector (or is this already a feature? I only used 1
+modlist so far) and then the mod transfer feature would have a standard split screen page, left side for modlist
+the mods gets transferred from, and right aide for the modlist they get transferred to. Then the user would select
+left side for mods to be transferred, and on the right side select into which priority row they get transferred
+to. Also add drag feature (probably this is the easiest way) so the user can just drag the mods from left to right
+and that way what mods get transferred into which priority row is done fast. Also allow the user to just drag a
+separator with its mods in one go. When a mod (or mods) get transferred, also transfer source and other
+information modtrap has." And: "Does modtrap have separate log and database for each modlist or are they shared?"
+
+**As it was already** (MT20, DESIGN§15): every modlist opened in ModTrap has a session of its own, remembered, and
+"Session" at the top switches between them. Each session has its own log, history, jobs with their safe folders
+and Reverts, dry runs and page state; the cache of plugin headers is kept by modlist. Shared by all modlists:
+the settings, the Nexus key, the downloads folder, and what Nexus and GitHub answered about a mod's page (kept
+by the page, not by the modlist). ModTrap's own notes of a mod (the owner's source link, the installer's answers,
+favourites) are in one file, kept apart by modlist.
+
+**Settled** (DESIGN§47, WHY§158; the owner may overrule any of it):
+
+- **A tab "Transfer mods"** under Install mods. Left, the modlist to transfer from: one ModTrap remembers, or
+  another found with Browse; a profile of it where it has several. Right, the open modlist. Each side has a
+  search box, and begins at its bottom (MT79).
+- **Copied, never moved.** The other modlist is only read; nothing in it is changed, now or later.
+- **Picking:** click, Ctrl-click, Shift-click. A separator picks itself and the mods under it. A mod whose name
+  the open modlist already has is not picked: it stays as it is there.
+- **The place:** the picked mods are dragged onto the right list and go in above the row they are dropped on,
+  or at its end, in the other modlist's order. Without a drag: a click on a row of the right list, then
+  "Transfer the picked mods…". One question is asked before anything is done.
+- **Each as it was.** A mod enabled there is installed here like any mod (DESIGN§16): enabled, its plugins placed
+  and made active, refused where a master it needs is not here, and tried once more at the end in case that
+  master came in with a later mod. A mod disabled there is copied and stays disabled. A separator comes as a
+  separator, with its own record (its colour).
+- **What goes with a mod.** MO2's own record of it (`meta.ini`: where it came from, its version, category and
+  notes), its files with their dates, and ModTrap's notes of it: the source link, the installer's answers, its
+  mark as a favourite. What the open modlist already notes for that name stays.
+- **Reverts.** Each lot is one change in the History with its Revert, as an install is. MO2 must be closed for
+  the open modlist (MT71).
+- **Room.** Before a mod is copied in (any mod, an install as well), the drive is asked for room: without it
+  the copy is refused before its first file.
