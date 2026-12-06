@@ -1573,3 +1573,10 @@ each above the next picked mod that went in. What was left out is listed above t
 modlist (a mod, a separator, Overwrite) through `Api.opener`, which is `os.startfile` on Windows. Menu items:
 "Open mod folder" in `modMenu` and, for the mod a plugin is loaded from, in `pluginMenu`; "Open separator's
 folder" in `sepMenu`.
+
+**The transfer as it goes** (0.3.80). `xferRun` keeps `xfer.prog`: one entry for each picked row, `{name, kind,
+enabled, state, note}`, with `state` one of `wait`, `going`, `done`, `again`, `out`; the part of the lot that is
+being done (`phase`); and whether it is over. `xferBox` draws it as a box over the page: a bar, a count, the
+lines, "Stop the transfer", and "Hide" (while it goes) or "Close" (when over). `xferLot` is the lot of §36 with
+a word for each of its parts. "Show the progress" and "Show the last transfer" (`transfer-show`) bring a hidden
+box back.

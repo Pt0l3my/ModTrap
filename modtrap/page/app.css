@@ -723,3 +723,117 @@ table.lately td.acts { white-space: nowrap; text-align: right; }
 .xnotes { margin: 0; padding-left: 18px; }
 .xnotes li { overflow-wrap: anywhere; padding: 2px 0; }
 .xnotes li.bad { color: var(--warn); }
+.modal.xferbox { max-width: 860px; display: flex; flex-direction: column; max-height: calc(100vh - 64px); }
+.xferbox h2 { margin: 0 0 4px; }
+.xbar { height: 8px; border-radius: 4px; background: var(--panel2); border: 1px solid var(--line); overflow: hidden; margin: 6px 0; }
+.xbar-in { height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+.xbar-in.w0 { width: 0%; }
+.xbar-in.w1 { width: 1%; }
+.xbar-in.w2 { width: 2%; }
+.xbar-in.w3 { width: 3%; }
+.xbar-in.w4 { width: 4%; }
+.xbar-in.w5 { width: 5%; }
+.xbar-in.w6 { width: 6%; }
+.xbar-in.w7 { width: 7%; }
+.xbar-in.w8 { width: 8%; }
+.xbar-in.w9 { width: 9%; }
+.xbar-in.w10 { width: 10%; }
+.xbar-in.w11 { width: 11%; }
+.xbar-in.w12 { width: 12%; }
+.xbar-in.w13 { width: 13%; }
+.xbar-in.w14 { width: 14%; }
+.xbar-in.w15 { width: 15%; }
+.xbar-in.w16 { width: 16%; }
+.xbar-in.w17 { width: 17%; }
+.xbar-in.w18 { width: 18%; }
+.xbar-in.w19 { width: 19%; }
+.xbar-in.w20 { width: 20%; }
+.xbar-in.w21 { width: 21%; }
+.xbar-in.w22 { width: 22%; }
+.xbar-in.w23 { width: 23%; }
+.xbar-in.w24 { width: 24%; }
+.xbar-in.w25 { width: 25%; }
+.xbar-in.w26 { width: 26%; }
+.xbar-in.w27 { width: 27%; }
+.xbar-in.w28 { width: 28%; }
+.xbar-in.w29 { width: 29%; }
+.xbar-in.w30 { width: 30%; }
+.xbar-in.w31 { width: 31%; }
+.xbar-in.w32 { width: 32%; }
+.xbar-in.w33 { width: 33%; }
+.xbar-in.w34 { width: 34%; }
+.xbar-in.w35 { width: 35%; }
+.xbar-in.w36 { width: 36%; }
+.xbar-in.w37 { width: 37%; }
+.xbar-in.w38 { width: 38%; }
+.xbar-in.w39 { width: 39%; }
+.xbar-in.w40 { width: 40%; }
+.xbar-in.w41 { width: 41%; }
+.xbar-in.w42 { width: 42%; }
+.xbar-in.w43 { width: 43%; }
+.xbar-in.w44 { width: 44%; }
+.xbar-in.w45 { width: 45%; }
+.xbar-in.w46 { width: 46%; }
+.xbar-in.w47 { width: 47%; }
+.xbar-in.w48 { width: 48%; }
+.xbar-in.w49 { width: 49%; }
+.xbar-in.w50 { width: 50%; }
+.xbar-in.w51 { width: 51%; }
+.xbar-in.w52 { width: 52%; }
+.xbar-in.w53 { width: 53%; }
+.xbar-in.w54 { width: 54%; }
+.xbar-in.w55 { width: 55%; }
+.xbar-in.w56 { width: 56%; }
+.xbar-in.w57 { width: 57%; }
+.xbar-in.w58 { width: 58%; }
+.xbar-in.w59 { width: 59%; }
+.xbar-in.w60 { width: 60%; }
+.xbar-in.w61 { width: 61%; }
+.xbar-in.w62 { width: 62%; }
+.xbar-in.w63 { width: 63%; }
+.xbar-in.w64 { width: 64%; }
+.xbar-in.w65 { width: 65%; }
+.xbar-in.w66 { width: 66%; }
+.xbar-in.w67 { width: 67%; }
+.xbar-in.w68 { width: 68%; }
+.xbar-in.w69 { width: 69%; }
+.xbar-in.w70 { width: 70%; }
+.xbar-in.w71 { width: 71%; }
+.xbar-in.w72 { width: 72%; }
+.xbar-in.w73 { width: 73%; }
+.xbar-in.w74 { width: 74%; }
+.xbar-in.w75 { width: 75%; }
+.xbar-in.w76 { width: 76%; }
+.xbar-in.w77 { width: 77%; }
+.xbar-in.w78 { width: 78%; }
+.xbar-in.w79 { width: 79%; }
+.xbar-in.w80 { width: 80%; }
+.xbar-in.w81 { width: 81%; }
+.xbar-in.w82 { width: 82%; }
+.xbar-in.w83 { width: 83%; }
+.xbar-in.w84 { width: 84%; }
+.xbar-in.w85 { width: 85%; }
+.xbar-in.w86 { width: 86%; }
+.xbar-in.w87 { width: 87%; }
+.xbar-in.w88 { width: 88%; }
+.xbar-in.w89 { width: 89%; }
+.xbar-in.w90 { width: 90%; }
+.xbar-in.w91 { width: 91%; }
+.xbar-in.w92 { width: 92%; }
+.xbar-in.w93 { width: 93%; }
+.xbar-in.w94 { width: 94%; }
+.xbar-in.w95 { width: 95%; }
+.xbar-in.w96 { width: 96%; }
+.xbar-in.w97 { width: 97%; }
+.xbar-in.w98 { width: 98%; }
+.xbar-in.w99 { width: 99%; }
+.xbar-in.w100 { width: 100%; }
+.xp-said { margin: 4px 0 8px; overflow-wrap: anywhere; }
+.xprog { list-style: none; margin: 0 0 10px; padding: 0; overflow: auto; flex: 1 1 auto; min-height: 120px; border: 1px solid var(--line); border-radius: 6px; }
+.xprog li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 5px 10px; border-bottom: 1px solid rgba(255, 255, 255, .05); font-size: 13.5px; }
+.xprog li .tag { flex: none; min-width: 84px; text-align: center; }
+.xprog .xp-name { font-weight: 600; overflow-wrap: anywhere; }
+.xprog .xp-note { flex: 1 1 100%; padding-left: 94px; color: var(--dim); overflow-wrap: anywhere; }
+.xprog .xp-note.bad { color: var(--warn); }
+.xprog li.xp-going { background: rgba(240, 192, 96, .08); }
+.xprog li.xp-wait .xp-name { color: var(--dim); font-weight: 400; }

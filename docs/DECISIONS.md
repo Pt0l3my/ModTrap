@@ -2534,3 +2534,12 @@ favourites) are in one file, kept apart by modlist.
   the open modlist (MT71).
 - **Room.** Before a mod is copied in (any mod, an install as well), the drive is asked for room: without it
   the copy is refused before its first file.
+
+**Later, 2026-12-06: the transfer shown as it goes.** The owner: "Did you also add a pop up UI for the transfer
+process? So the users can see how each mod gets transferred on that page?" It had only a line at the top of the
+tab. Built in 0.3.80: a box over the page with one line for each picked mod, in the order they go: to come, now
+(and at what: taken in, checked for what it needs, copied and listed, the modlist read again), transferred (and
+how: installed and enabled, copied and left disabled, added as a separator), to be tried once more, or left out
+with the reason; a bar and a count above them. "Stop the transfer" is in it; "Hide" leaves the transfer going
+and "Show the progress" at the top brings the box back; at the end it stays up until closed, and "Show the last
+transfer" opens it again.

@@ -541,9 +541,20 @@ class PageTests(unittest.TestCase):
         # The run: separators and disabled mods are placed, enabled ones installed in lots, the refused once more.
         self.assertIn('await api("/api/transfer/place", { items: lot.map((x) => x.name), before });', self.js)
         self.assertIn('const got = await api("/api/transfer/take", { mods: lot.map((x) => x.name) });', self.js)
-        self.assertIn("await bulkLot(ids.map((x) => x.id), at);", self.js)
+        self.assertIn("await xferLot(ids.map((x) => x.id), at, (phase) => said(lot, phase));", self.js)
         self.assertIn('"/api/transfer/place"]);', self.js)                           # not begun while MO2 is open (MT71)
         self.assertIn("nothing of “\" + xfer.data.name + \"” is changed", self.js)
+
+    def test_a_transfer_is_shown_as_it_goes_one_line_for_each_mod(self):
+        """MT89, the owner: "So the users can see how each mod gets transferred on that page?" """
+        self.assertIn('id="transfer-show"', self.html)
+        self.assertIn('const XFER_WORDS = { wait: ["to come", ""], going: ["now", "warn"], done: ["transferred", "good"], again: ["once more, at the end", "warn"], out: ["left out", "bad"] };', self.js)
+        for phase in ("checking what they need, and where their plugins go", "copying into MO2's mods folder, and writing MO2's lists", "reading the modlist again"):
+            self.assertIn('say("%s");' % phase, self.js)
+        self.assertIn('text: pr.over ? "Close" : "Hide"', self.js)                     # it can be hidden while the transfer goes on
+        self.assertIn('show.textContent = run ? "Show the progress" : "Show the last transfer";', self.js)
+        self.assertIn('if (l.state === "wait" || l.state === "going") { l.state = "out"; l.note = "the transfer ended before its turn"; }', self.js)
+        self.assertRegex(self.css, r"\.xbar-in\.w100 \{ width: 100%; \}")           # no inline style: the bar's width is a class
 
     def test_a_mods_folder_is_opened_from_the_right_click_menus(self):
         """MT88."""

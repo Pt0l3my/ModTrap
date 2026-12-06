@@ -7247,6 +7247,9 @@ function xferHead() {
   const picked = xferPicked();
   const mods = picked.filter((r) => r.kind === "mod").length, seps = picked.length - mods;
   $("transfer-stop").hidden = !run;
+  const show = $("transfer-show");
+  show.hidden = !xfer.prog || xfer.prog.shown;
+  show.textContent = run ? "Show the progress" : "Show the last transfer";
   const go = $("transfer-go");
   go.disabled = !!run || !picked.length || xfer.place === null;
   go.title = run ? "A transfer is going" : !picked.length ? "Pick mods on the left first" : xfer.place === null ? "Click a row on the right to choose the place, or drag the picked mods there" : "";
@@ -7436,31 +7439,98 @@ async function xferAsk(before) {
     "Each lot is one change in the History, with its Revert.", { yes: "Transfer", no: "Not now", wide: true });
   if (ok) xferRun(items, before);
 }
+// The transfer as it goes (MT89): a box over the page with one line for each picked mod, in the order they go, each
+// saying where it stands: to come, going (and at what), transferred, to be tried once more, or left out and why.
+// It can be hidden while the transfer goes on, and stays up at the end until it is closed.
+const XFER_WORDS = { wait: ["to come", ""], going: ["now", "warn"], done: ["transferred", "good"], again: ["once more, at the end", "warn"], out: ["left out", "bad"] };
+function xferBox() {
+  const pr = xfer.prog;
+  if (!pr || !pr.shown) { if (xfer.boxEl) { xfer.boxEl.remove(); xfer.boxEl = null; } return; }
+  const done = pr.items.filter((x) => x.state === "done").length, out = pr.items.filter((x) => x.state === "out").length;
+  const list = el("ul", { class: "xprog" }, ...pr.items.map((x) => {
+    const [word, cls] = XFER_WORDS[x.state];
+    return el("li", { class: "xp-" + x.state }, el("span", { class: "tag " + cls, text: word }), el("span", { class: "xp-name", text: bare(x.name) }),
+      el("span", { class: "xp-what dim", text: x.kind === "separator" ? "separator" : x.enabled ? "" : "disabled there" }),
+      x.note ? el("span", { class: "xp-note" + (x.state === "out" ? " bad" : ""), text: x.note }) : null);
+  }));
+  const bar = el("div", { class: "xbar" }, el("div", { class: "xbar-in w" + Math.round(100 * (done + out) / Math.max(1, pr.items.length)) }));
+  const stop = el("button", { type: "button", text: "Stop the transfer", hidden: pr.over });
+  stop.addEventListener("click", () => { if (xfer.run) { xfer.run.stop = true; pr.phase = "stopping after the lot that is going"; xferBox(); } });
+  const hide = el("button", { type: "button", class: pr.over ? "primary" : "", text: pr.over ? "Close" : "Hide", title: pr.over ? "" : "The transfer goes on; “Show the progress” at the top brings this back" });
+  hide.addEventListener("click", () => { pr.shown = false; xferBox(); xferHead(); });
+  const box = el("div", { class: "modal xferbox", role: "dialog", "aria-modal": "true", "aria-label": "The transfer as it goes" },
+    el("h2", { text: pr.over ? "The transfer has ended" : "Transferring mods" }),
+    el("p", { class: "dim", text: "From “" + pr.from + "” into “" + pr.into + "”, " + pr.where + ". The other modlist is only read." }),
+    bar,
+    el("p", { class: "xp-said", role: "status", text: (done + out) + " of " + pr.items.length + ": " + done + " transferred" + (out ? ", " + out + " left out" : "") + (pr.over ? "." : pr.phase ? ". Now: " + pr.phase + "." : ".") }),
+    list, pr.over && pr.said ? el("p", { text: pr.said }) : null, el("div", { class: "actions" }, stop, hide));
+  const back = el("div", { class: "modal-back xferback" }, box);
+  const at = xfer.boxEl ? xfer.boxEl.querySelector(".xprog").scrollTop : -1;
+  if (xfer.boxEl) xfer.boxEl.replaceWith(back); else document.body.append(back);
+  xfer.boxEl = back;
+  const now = list.querySelector(".xp-going");
+  if (now && !pr.over) now.scrollIntoView({ block: "center" }); else if (at >= 0) list.scrollTop = at;
+}
+// One lot of enabled mods through the add (DESIGN§36), saying each part of it as it is begun.
+async function xferLot(ids, before, say) {
+  const body = { mods: [], staged: ids, before };
+  say("waiting until the modlist is read");
+  await bulkSettled();
+  say("checking what they need, and where their plugins go");
+  let d = null;
+  for (let i = 0; i < 1500; i++) {
+    d = await api("/api/add", body);
+    if (!d.looking && !d.unpacking) break;
+    await sleep(400);
+  }
+  if (!d || d.looking || d.unpacking) throw new Error("reading the mods against the modlist took too long");
+  if (d.failed) throw new Error(d.failed);
+  const needs = (d.steps || []).find((st) => st.key === "needs");
+  if (needs && needs.state !== "done") throw new Error("something it needs is not there: " + needs.items.map((i) => i.text).slice(0, 2).join(" "));
+  say("copying into MO2's mods folder, and writing MO2's lists");
+  await api("/api/add/run", body);
+  say("reading the modlist again");
+  await bulkSettled();
+}
 async function xferRun(items, before) {
   const run = xfer.run = { total: items.length, done: 0, now: "", stop: false };
+  const pr = xfer.prog = { items: items.map((x) => ({ name: x.name, kind: x.kind, enabled: x.enabled, state: "wait", note: "" })), phase: "", over: false, shown: true, said: "",
+    from: xfer.data.name, into: state.session ? state.session.name : "the open modlist", where: before === XFER_END ? "at the end of the list" : "above “" + bare(before) + "”" };
+  const line = new Map(pr.items.map((x) => [x.name, x]));
+  const mark = (lot, st, note) => { for (const x of lot) { const l = line.get(x.name || x.mod || x); if (l) { l.state = st; l.note = note || ""; } } };
   const notes = [], ok = new Set(), failed = [];
   const fatal = (e) => /MO2 is open|MO2 must be closed|MO2 is still open|probe|no modlist is open|was started again|read the modlist to transfer from/.test(e.message);
   const quiet = (r) => r.kind === "separator" || !r.enabled;
-  const said = (lot) => { run.now = lot.slice(0, 2).map((x) => bare(x.name)).join(", ") + (lot.length > 2 ? " and " + (lot.length - 2) + " more" : ""); xferHead(); };
+  const tidy = (why) => why.replace(/[.\s]+$/, "");
+  const said = (lot, phase) => {
+    run.now = lot.slice(0, 2).map((x) => bare(x.name)).join(", ") + (lot.length > 2 ? " and " + (lot.length - 2) + " more" : "");
+    pr.phase = phase + " (" + run.now + ")";
+    xferHead(); xferBox();
+  };
+  const leftOut = (name, why, bad) => { notes.push([name, "Not transferred: " + tidy(why) + ".", bad]); mark([name], "out", tidy(why)); };
   // Separators and disabled mods: copied and listed as they are, in one job.
   const place = async (lot) => {
-    said(lot);
+    mark(lot, "going");
+    said(lot, "copying into MO2's mods folder, and writing MO2's list");
     const got = await api("/api/transfer/place", { items: lot.map((x) => x.name), before });
+    said(lot, "reading the modlist again");
     await bulkSettled();
-    for (const n of got.placed) ok.add(n);
-    for (const x of got.skipped) notes.push([x.mod, "Not transferred: " + x.why + "."]);
+    for (const n of got.placed) { ok.add(n); const l = line.get(n); mark([n], "done", l && l.kind === "separator" ? "added as a separator" : "copied; disabled, as it was there"); }
+    for (const x of got.skipped) leftOut(x.mod, x.why);
+    for (const x of lot) if (line.get(x.name).state === "going") leftOut(x.name, "it was not placed");
     run.done += lot.length;
   };
   // Enabled mods: taken in where they lie and installed as one job, at the place.
   const install = async (lot, at) => {
-    said(lot);
+    mark(lot, "going");
+    said(lot, "taking them in where they lie");
     const got = await api("/api/transfer/take", { mods: lot.map((x) => x.name) });
     const ids = got.items.filter((x) => x.id);
-    for (const x of got.items) if (!x.id) { notes.push([x.mod, "Not transferred: " + x.why + "."]); run.done++; }
+    for (const x of got.items) if (!x.id) { leftOut(x.mod, x.why); run.done++; }
     if (!ids.length) return;
-    try { await bulkLot(ids.map((x) => x.id), at); }
-    catch (e) { for (const x of ids) await api("/api/add/forget", { id: x.id }).catch(() => {}); throw e; }
-    for (const x of ids) ok.add(x.mod);
+    try { await xferLot(ids.map((x) => x.id), at, (phase) => said(lot, phase)); }
+    catch (e) { for (const x of ids) await api("/api/add/forget", { id: x.id }).catch(() => {}); mark(ids, "wait"); throw e; }
+    for (const x of ids) { ok.add(x.mod); mark([x.mod], "done", "installed and enabled; its plugins are active"); }
     run.done += ids.length;
   };
   try {
@@ -7474,26 +7544,33 @@ async function xferRun(items, before) {
       try { await install(lot, before); }
       catch (e) {
         if (fatal(e)) throw e;
-        if (lot.length === 1) { failed.push([lot[0], e.message]); continue; }
+        if (lot.length === 1) { failed.push([lot[0], e.message]); mark(lot, "again", tidy(e.message)); continue; }
         for (const x of lot) {                                  // which of the lot it was: each by itself
           if (run.stop) break;
-          try { await install([x], before); } catch (e2) { if (fatal(e2)) throw e2; failed.push([x, e2.message]); }
+          try { await install([x], before); } catch (e2) { if (fatal(e2)) throw e2; failed.push([x, e2.message]); mark([x], "again", tidy(e2.message)); }
         }
       }
     }
     // What was refused may have needed a mod that went in after it: once more, each right before the next of the
     // picked mods that is in, so that the order stays the other modlist's.
-    for (const [x] of failed.splice(0)) {
-      if (run.stop) { failed.push([x, "the transfer was stopped"]); continue; }
+    for (const [x, why] of failed.splice(0)) {
+      if (run.stop) { failed.push([x, why]); continue; }
       const next = items.slice(items.indexOf(x) + 1).find((y) => ok.has(y.name));
-      try { await install([x], next ? next.name : before); } catch (e) { if (fatal(e)) throw e; failed.push([x, e.message]); }
+      try { await install([x], next ? next.name : before); } catch (e) { if (fatal(e)) throw e; failed.push([x, e.message]); mark([x], "again", tidy(e.message)); }
     }
-  } catch (e) { notes.push(["The transfer", "stopped: " + e.message + " What was transferred before that stays, and is in the History.", true]); }
-  for (const [x, why] of failed) notes.push([x.name, "Not transferred: " + why.replace(/[.\s]+$/, "") + ".", true]);
-  if (run.stop) notes.push(["The transfer", "was stopped by you. What was transferred before that stays, and is in the History."]);
+  } catch (e) {
+    notes.push(["The transfer", "stopped: " + e.message + " What was transferred before that stays, and is in the History.", true]);
+    pr.said = "Stopped: " + e.message + " What was transferred before that stays, and is in the History.";
+  }
+  for (const [x, why] of failed) leftOut(x.name, why, true);
+  if (run.stop) { notes.push(["The transfer", "was stopped by you. What was transferred before that stays, and is in the History."]); pr.said = pr.said || "Stopped by you. What was transferred before that stays, and is in the History."; }
+  for (const l of pr.items) if (l.state === "wait" || l.state === "going") { l.state = "out"; l.note = "the transfer ended before its turn"; }
+  pr.over = true; pr.phase = "";
+  pr.said = pr.said || (ok.size === items.length ? "Everything went over. Each lot is in the History, with its Revert." : "What was left out stays listed at the top of the tab. Each lot that went over is in the History, with its Revert.");
   xfer.run = null;
   xfer.notes = notes.concat(xfer.notes);
   xfer.sel = new Set();
+  xferBox();
   toast(ok.size === items.length ? plural(ok.size, "mod or separator", "mods and separators") + " transferred." : ok.size + " of " + items.length + " transferred. What was left out is said at the top.");
   state.addText = ""; state.historyText = "";
   state.gen = (state.gen || 0) + 1;
@@ -7509,6 +7586,7 @@ $("transfer-right").addEventListener("dragleave", (ev) => { if (!$("transfer-rig
 $("transfer-right").addEventListener("drop", xferDrop);
 $("transfer-go").addEventListener("click", () => { if (xfer.place !== null) xferAsk(xfer.place); });
 $("transfer-stop").addEventListener("click", () => { if (xfer.run) { xfer.run.stop = true; toast("Stopping after the lot that is going."); } });
+$("transfer-show").addEventListener("click", () => { if (xfer.prog) { xfer.prog.shown = true; xferBox(); xferHead(); } });
 $("transfer-known").addEventListener("change", () => xferOpen($("transfer-known").value, ""));
 $("transfer-profile").addEventListener("change", () => xferOpen(xfer.data && xfer.data.folder, $("transfer-profile").value));
 $("transfer-browse").addEventListener("click", () => pickerOpen((path) => xferOpen(path, "")));

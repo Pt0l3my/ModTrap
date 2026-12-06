@@ -4360,3 +4360,7 @@ them; the addresses were read by a session that can), and the time the second pa
   mods and one more dragged above a row, in order, one of them disabled; a mod whose master was not there
   refused with the reason; the other list unchanged to the byte (the tests).
 - MT88: a folder is shown by `os.startfile`, on Windows only, named by the mod: the page never sends a path.
+- Later, 2026-12-06: the run on the page now says each part of a lot as it begins it (`xferLot`, in place of the
+  bulk installer's `bulkLot`, which says nothing between its parts), and keeps one line for each picked mod
+  (`xfer.prog`), drawn in a box of its own. A page may set no style of its own (the page's rule against inline
+  styles), so the bar's width is one of a hundred and one classes.
