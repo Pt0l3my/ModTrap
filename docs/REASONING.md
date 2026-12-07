@@ -183,6 +183,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 158 | 2026-12-06 | A transfer between modlists is an install whose archive is a folder of another modlist | METHOD | #transfer #add #page #safety |
 | 159 | 2026-12-06 | The stutter that stayed: the last dry run's whole result came with every round, and was drawn whole | FACT | #page #speed #dryrun |
 | 160 | 2026-12-07 | The framework's "mods that were missing": MO2 had not got to take the disabled mods' plugins off its lists | FACT | #tools #mo2 #demaster #probe |
+| 161 | 2026-12-07 | Taking "the line" out of a settings file would have left its section's lines under the wrong heading | METHOD | #steps #scanner #tools #safety |
 
 ## Entries
 
@@ -4430,3 +4431,28 @@ them; the addresses were read by a session that can), and the time the second pa
 - Checked: tests (the two kinds of line taken off and nothing else; not with MO2 open nor against the setting;
   the undo; a demaster's Revert after it; the probe passing with a MO2 left at its message; the log's line read).
 - Not checked: on the owner's PC, and that the framework then runs: its check may name something else next.
+
+### 161. Taking "the line" out of a settings file would have left its section's lines under the wrong heading
+
+`2026-12-07` · METHOD · `#steps #scanner #tools #safety` · refs: MT91, MT33, MT14, MT15, DESIGN§50, DESIGN§14, TL01§23, WHY§95, WHY§97, WHY§81
+
+- The owner asked for the lines that name a demastered mod to be removed, by a setting and by a button. The
+  file in the owner's picture is laid out in sections, one for each plugin, with lines of numbers under each;
+  the scanner's "line" is the heading. Without the heading, the lines under it would count for the plugin
+  before. So the unit is the section, and for a distributor's line the part that leaves the mod out, which the
+  step's own advice already named (WHY§97).
+- METHOD: the edits are planned from the same reading that finds the mention (`steps.read_mention`,
+  `settingsfix.plan`), so the step and the edit cannot disagree about a line; before writing, the file is read
+  again and planned anew, and the page names only which file, never a line or a text.
+- FACT (the owner's session file): that file lies in the patcher framework's output mod; the framework had not
+  had its run since the demaster (WHY§160). Its patcher writes the file at every run. ModTrap told the owner to
+  look at a file that the next step would have written anew. Such a file now waits for its tool.
+- METHOD: Revert. The copy kept is the file before ModTrap's first edit of it; it goes back only where the
+  file is still what ModTrap wrote (by its checksum), before the tools' kept output is put back (WHY§81), so
+  that a file edited after a tool's run is first as the tool left it.
+- Rejected: writing an edited copy into ModTrap's own mod, as the demastered plugins are. A tool that writes
+  the file anew would write below it and be hidden by it (WHY§56's trouble, for files with no reader that could
+  tell). Rejected: the setting taking out lines of unknown meaning.
+- Checked: tests (the three kinds; bytes kept; refusals; the copy, the History, the Revert with one file
+  changed by hand since); in a browser on the invented list, the button and the setting.
+- Not checked: on the owner's PC.

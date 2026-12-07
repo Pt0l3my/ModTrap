@@ -16,7 +16,7 @@ import re
 import time
 from pathlib import Path
 
-from . import census, dryrun, logbook, model, plugin, toolmade, tools
+from . import census, dryrun, logbook, model, plugin, settingsfix, toolmade, tools
 from .instance import GAME, OVERWRITE, Instance, Mod, fold
 
 log = logbook.get("steps")
@@ -391,6 +391,7 @@ def read_mention(path: Path, mod_name: str, rel: str, plugin_names: list[str], i
         return None
     layout = str(kind.get("layout", "")) if kind else ""
     lines, count, leaves_out, unread = [], 0, 0, 0
+    by_line: dict[int, str] = {}
     by_structure = _conditions_named(text, lows, path.name.lower().endswith(".json"), kind) if layout == "conditions" else None
     for n, line in enumerate(text.splitlines(), 1):
         low = line.lower()
@@ -407,12 +408,15 @@ def read_mention(path: Path, mod_name: str, rel: str, plugin_names: list[str], i
         count += 1
         leaves_out += where == "leaves out"
         unread += where in ("", "may hold")
+        by_line[n] = where
         if len(lines) < MENTION_LINES:
             lines.append({"n": n, "text": line.strip()[:MENTION_LINE], "where": where})
     if not count:
         return None                                     # named only in lines that are switched off
+    # What ModTrap could take out of the file once the mod is gone (MT91): planned from the same reading.
+    fixes = settingsfix.plan(text, lows, layout, by_line, path.name.lower().endswith(".json")) if settingsfix.decode(raw) is not None else []
     return {"mod": mod_name, "file": rel, "names": found, "kind": label, "lines": lines,
-            "count": count, "leaves_out": leaves_out, "unread": unread, "path": str(path)}
+            "count": count, "leaves_out": leaves_out, "unread": unread, "path": str(path), "fixes": fixes}
 
 
 def mentions(inst: Instance, plugin_names: list[str], skip: set[str], scanned: dict | None = None) -> tuple[list[dict], bool]:
@@ -962,11 +966,22 @@ def compile_steps(m: model.Model, mod_names: list[str], job: dict | None = None,
         def said(x: dict) -> dict:
             lines = x.get("lines") or []
             open_lines = x.get("leaves_out", 0) + x.get("unread", 0)
+            # A file in a tool's own output mod is the tool's to write (MT91): until the tool has had its run since
+            # the demaster, what the file still says of the mod is what the tool wrote with the mod there.
+            maker = next((t for t, mod in inst.output_mods.items() if fold(mod) == fold(x["mod"])), "") if tools_run is not None else ""
+            waits = maker if maker and open_lines and maker not in tools_run else ""
+            fixes = [e for e in (x.get("fixes") or [])] if auto and all_off and open_lines and not waits else []
+            fix = {"sure": sum(1 for e in fixes if e["sure"]), "unsure": sum(1 for e in fixes if not e["sure"]),
+                   "what": [e["what"] for e in fixes[:12]] + (["… and %d more" % (len(fixes) - 12)] if len(fixes) > 12 else [])} if fixes else None
+            if waits:
+                open_lines = 0
             return {"mod": x["mod"], "file": x["file"], "names": x["names"], "kind": x.get("kind", ""),
-                    "count": x.get("count", len(lines)), "open": open_lines, "path": x.get("path", "") if open_lines else "",
-                    "verdict": ("%d line(s) to look at" % open_lines) if open_lines else "nothing to do",
+                    "count": x.get("count", len(lines)), "open": open_lines, "path": x.get("path", "") if open_lines or fix else "",
+                    "verdict": ("“%s” makes this file: it is written anew at its run" % waits) if waits else
+                               ("%d line(s) to look at" % open_lines) if open_lines else "nothing to do",
+                    "waits": waits, "fix": fix,
                     # What is left to the owner is said in full, not folded away: the line, what it means, what to do.
-                    "look": [{"n": ln["n"], "text": ln["text"], "means": WHERE.get(ln["where"], ln["where"]),
+                    "look": [] if waits else [{"n": ln["n"], "text": ln["text"], "means": WHERE.get(ln["where"], ln["where"]),
                               "todo": TODO.get(ln["where"], "")} for ln in lines if ln["where"] in ("leaves out", "", "may hold")],
                     "evidence": {"summary": "%s: %d line(s) name the plugin%s" % (
                         x["file"], x.get("count", len(lines)), (" (" + x["kind"] + ")") if x.get("kind") else ""),
@@ -987,6 +1002,17 @@ def compile_steps(m: model.Model, mod_names: list[str], job: dict | None = None,
                  "a line once the mod is gone depends on its version: it may go on without the exclusion, or drop the "
                  "whole line), and files of a kind ModTrap has not read the use of.",
                  "to do", items, note="A judgement, not a fault: tick it off when you have looked." + cut_note)
+        elif any(i["waits"] for i in items):
+            mentions_by_modtrap = True
+            made = [i for i in items if i["waits"]]
+            step("mentions", "ModTrap", "Settings files that name the mod's plugin: %d made by a tool, written anew at its run" % len(made),
+                 looked + "It read every one that names a ticked plugin, line by line. %d of them lie%s in a tool's own "
+                 "output mod: the tool wrote %s with the mod in the modlist, and writes %s again, without it, at its run "
+                 "(the steps above). In the others each line gives something of the mod's, reaches only the mod's "
+                 "things, or is written to depend on the mod being there or not, and the frameworks they are written for "
+                 "deal with it by themselves." % (len(made), "s" if len(made) == 1 else "", "it" if len(made) == 1 else "them", "it" if len(made) == 1 else "them"),
+                 "waiting", items, note="Done when %s had %s run since the demaster. A file that still names the plugin after that is read again and said here." % (
+                     " and ".join("“%s” has" % t for t in sorted({i["waits"] for i in made})), "its" if len({i["waits"] for i in made}) == 1 else "their"))
         else:
             mentions_by_modtrap = True
             step("mentions", "ModTrap", "Settings files that name the mod's plugin: read, nothing to do",
@@ -1036,8 +1062,10 @@ def compile_steps(m: model.Model, mod_names: list[str], job: dict | None = None,
                            + " has had its run since the demaster, and wrote its output", "ok": st["state"] == "done"})
     if "mentions" in by_key and not by_key["mentions"]["manual"]:
         checks.append({"text": ("Every settings file in force in the modlist was looked through (%s): " % format(scan["files"], ",") if scan else "")
-                       + ("the ones that name the mod's plugin were read line by line, and nothing in them is left to do" if named else
-                          "none names the mod's plugin"), "ok": True})
+                       + ("the ones that name the mod's plugin were read line by line, and one a tool made waits for the tool's run"
+                          if by_key["mentions"]["state"] == "waiting" else
+                          "the ones that name the mod's plugin were read line by line, and nothing in them is left to do" if named else
+                          "none names the mod's plugin"), "ok": by_key["mentions"]["state"] != "waiting"})
     left_to_owner = [s["title"] for s in steps if s["manual"] and s["state"] not in ("done", "not needed")]
     return {"mods": [x.name for x in mods], "trapped": trapped, "steps": steps, "complete": not open_steps,
             "checks": checks, "checked": bool(checks) and all(c["ok"] for c in checks) and not open_steps,

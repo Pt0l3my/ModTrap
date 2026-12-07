@@ -108,6 +108,7 @@ SETTINGS = {
     "tool_prebuild": True,     # and patchers its last log shows as not built are built outside MO2 first (MT28)
     "mo2_leave_alone": True,   # a compiler a tool's log shows crashing inside MO2 is added to MO2's list of programs it leaves alone (MT32)
     "tidy_lists": True,        # before a tool is started, plugins without a file are taken off MO2's plugin lists (MT90)
+    "settings_tidy": False,    # after a demaster, what other mods' settings files hold only for the mod is taken out where ModTrap knows what that means (MT91)
     "updates_at_launch": True, # when ModTrap starts, ask Nexus and GitHub whether mods have newer files (MT37); nothing without a key or a GitHub mod
     "updates_go": False,       # a newer file that is here is added without asking, when its plan leaves nothing to the owner (MT43)
     "update_removes_old": False,   # after an update, the older version is uninstalled too: moved aside whole, put back by a Revert (MT82)

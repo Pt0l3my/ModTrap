@@ -301,7 +301,7 @@ class DemasterThroughThePage(unittest.TestCase):
     def test_the_owners_settings_are_kept_and_only_known_ones(self) -> None:
         self.assertEqual(self.api.state()["settings"], {"auto_go": False, "close_mo2": False, "open_mo2_after": False,
                                                         "follow": True, "script_props": True, "retire_copies": True,
-                                                        "auto_tools": False, "tools_self": True, "tool_versions": True, "tool_prebuild": True, "mo2_leave_alone": True, "tidy_lists": True,
+                                                        "auto_tools": False, "tools_self": True, "tool_versions": True, "tool_prebuild": True, "mo2_leave_alone": True, "tidy_lists": True, "settings_tidy": False,
                                                     "updates_at_launch": True, "updates_go": False, "update_removes_old": False, "site_window": False, "site_window_closes": True, "downloads_move": True, "stay_on_tab": True, "manual_placement": False, "install_on_drop": True, "mod_pictures": True, "console_window": False, "quit_with_page": True, "start_from_page": True, "ask_name": True})
         self.assertTrue(self.api.post("/api/settings", {"name": "auto_go", "value": True})[1]["auto_go"])
         self.assertTrue(self.api.state()["settings"]["auto_go"])
@@ -802,6 +802,81 @@ class DemasterThroughThePage(unittest.TestCase):
         self.assertEqual((m.issues, [n for n, _a in m.instance.load_order if not m.row(n).primary]),
                          ([], ["Bramble.esp", "Lantern.esp", "Quill.esp", "BrambleLanternPatch.esp", "Collection - Bramble.esp", "Collection - Quill.esp", "Generated.esp"]))
         self.assertTrue(all(a for _n, a in m.instance.load_order))
+
+    def test_what_a_settings_file_holds_only_for_the_mod_is_taken_out_with_a_copy_kept_and_put_back_by_revert(self) -> None:
+        """MT91, the owner: "add a setting to also remove such lines automatically … and also add a button to the
+        detection step field … to remove the lines from .ini file"."""
+        ch = self.api.changes
+        sk = self.root / "mods" / "Quill" / "SKSE" / "Plugins"
+        files = {
+            sk / "Quill_KID.ini": b"; names Bramble.esp in a comment\r\nKeyword = InventedKeyword|Armor|-0x801~Bramble.esp,ArmorHeavy|NONE\r\nKeyword = Other|Armor|0x802~Bramble.esp\r\n",
+            sk / "Experience" / "Races" / "Invented.ini": b"[Lantern.esp]\r\n;LanternRace\r\n00000903 = 5\r\n\r\n[Bramble.esp]\r\n;BrambleRace\r\n0041F941 = 1\r\n\r\n[Quill.esp]\r\n0037D981 = 2\r\n",
+            sk / "QuillOther.ini": b"Watch = Bramble.esp\r\nOther = 1\r\n",
+            self.root / "mods" / "Tool Output" / "SKSE" / "Plugins" / "Generated.ini": b"[Bramble.esp]\r\n00000801 = 1\r\n",
+        }
+        for path, data in files.items():
+            fx.write(path, data)
+        self.api.open(str(self.root), wait=True)
+        mods = ["Bramble"]
+
+        def item(name: str) -> dict:
+            st = next(x for x in self.steps_of(mods)["steps"] if x["key"] == "mentions")
+            return next((i for i in st["items"] if i["file"].endswith(name)), {})
+        self.dry_run()
+        self.assertEqual([item(n).get("fix") for n in ("Quill_KID.ini", "Invented.ini")], [None, None])     # the mod is still there: nothing is offered
+        self.api.post("/api/demaster/start", {})
+        self.worked()
+        self.api.post("/api/demaster/install", {})
+        self.ready()
+        # What ModTrap can do is said on each file's own line of the step; a tool's own file waits for the tool.
+        self.assertEqual((item("Quill_KID.ini")["fix"]["sure"], item("Quill_KID.ini")["fix"]["unsure"]), (1, 0))
+        self.assertIn("lines 5 to 8: the section headed [Bramble.esp], with the 2 line(s) under it", item("Invented.ini")["fix"]["what"][0])
+        self.assertEqual((item("QuillOther.ini")["fix"]["sure"], item("QuillOther.ini")["fix"]["unsure"]), (0, 1))
+        gen = item("Generated.ini")
+        self.assertEqual((gen["waits"], gen["fix"], gen["open"], gen["verdict"]), ("Invented Patcher", None, 0, "“Invented Patcher” makes this file: it is written anew at its run"))
+
+        def fix(path: Path, **more) -> dict:
+            return self.api.post("/api/steps/settings/fix", {"mods": mods, "path": str(path), **more})[1]
+        with self.assertRaises(Bad):
+            fix(self.root / "mods" / "Quill" / "meta.ini")                              # not a file the scanner found for the mod
+        with self.assertRaises(Bad) as c:
+            fix(self.root / "mods" / "Tool Output" / "SKSE" / "Plugins" / "Generated.ini")
+        self.assertIn("“Invented Patcher” makes that file", str(c.exception))
+        with self.assertRaises(Bad) as c:
+            fix(sk / "QuillOther.ini")                                                   # a line ModTrap cannot judge: only on the owner's word
+        self.assertIn("without your word for each line", str(c.exception))
+        self.assertEqual({p: p.read_bytes() for p in files}, files)
+        # The exclusion goes, the rest of the line stays; the section goes with what is under it; nothing else changes.
+        got = fix(sk / "Quill_KID.ini")
+        self.assertEqual((got["file"].rsplit("/", 1)[-1], len(got["edits"])), ("Quill_KID.ini", 1))
+        self.assertEqual((sk / "Quill_KID.ini").read_bytes(), files[sk / "Quill_KID.ini"].replace(b"|-0x801~Bramble.esp,ArmorHeavy|", b"|ArmorHeavy|"))
+        fix(sk / "Experience" / "Races" / "Invented.ini")
+        self.assertEqual((sk / "Experience" / "Races" / "Invented.ini").read_bytes(), b"[Lantern.esp]\r\n;LanternRace\r\n00000903 = 5\r\n\r\n[Quill.esp]\r\n0037D981 = 2\r\n")
+        fix(sk / "QuillOther.ini", unsure=True)
+        self.assertEqual((sk / "QuillOther.ini").read_bytes(), b"Other = 1\r\n")
+        self.assertEqual(item("Invented.ini"), {})                                       # read again: the file no longer names the plugin
+        self.assertEqual(item("Quill_KID.ini")["fix"], None)                             # the line that gives the mod's thing is its framework's
+        # A copy of each as it was is with the demaster, and the History has each change.
+        work = ch._placed()
+        kept = ch._settings_kept(work)
+        self.assertEqual(sorted(Path(x["path"]).name for x in kept), ["Invented.ini", "QuillOther.ini", "Quill_KID.ini"])
+        self.assertEqual({Path(x["path"]): (work / "settings-before" / x["copy"]).read_bytes() for x in kept}, {p: d for p, d in files.items() if "Tool Output" not in str(p)})
+        events = [e for e in history_of(self.api) if e["kind"] == "settings file changed"]
+        self.assertEqual([e["file"].rsplit("/", 1)[-1] for e in events], ["Quill_KID.ini", "Invented.ini", "QuillOther.ini"])
+        # Once the tool has had its run, a file of its own that still names the plugin is offered like any other.
+        ch.tool_ran("Invented Patcher", 1)
+        self.assertEqual((item("Generated.ini")["waits"], item("Generated.ini")["fix"]["sure"]), ("", 1))
+        # One of the files is changed by hand afterwards: Revert leaves that one, and puts the others back as they were.
+        (sk / "QuillOther.ini").write_bytes(b"Other = 2\r\n")
+        out = self.api.post("/api/demaster/revert", {"job": work.name})[1]
+        self.ready()
+        self.assertEqual(out["how"], "whole")
+        self.assertEqual((sk / "Quill_KID.ini").read_bytes(), files[sk / "Quill_KID.ini"])
+        self.assertEqual((sk / "Experience" / "Races" / "Invented.ini").read_bytes(), files[sk / "Experience" / "Races" / "Invented.ini"])
+        self.assertEqual((sk / "QuillOther.ini").read_bytes(), b"Other = 2\r\n")
+        rev = [e for e in history_of(self.api) if e["kind"] == "reverted"][-1]
+        self.assertEqual((sorted(x.rsplit("/", 1)[-1] for x in rev["settings"]), [x.rsplit("/", 1)[-1] for x in rev["settings_left"]]),
+                         (["Invented.ini", "Quill_KID.ini"], ["QuillOther.ini"]))
 
     def test_nothing_is_started_while_modtrap_is_still_reading_or_scanning(self) -> None:
         """WHY§92: ModTrap's own scans are told in its state, and while one goes every start is refused in words the

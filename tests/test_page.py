@@ -572,6 +572,17 @@ class PageTests(unittest.TestCase):
         self.assertIn('"plugin off the lists": "Plugin taken off the lists"', self.js)
         self.assertIn('"plugins tidy": "plugin lists tidied"', self.js)
 
+    def test_what_modtrap_can_take_out_of_a_settings_file_is_offered_on_the_files_own_line(self):
+        """MT91."""
+        self.assertIn("it.fix ? settingsFixBox(it) : null,", self.js)
+        self.assertIn('await api("/api/steps/settings/fix", { mods: [...state.picked], path: it.path, unsure: !!unsure });', self.js)
+        self.assertIn("A copy of the file as it is now is kept with the demaster first; the demaster's Revert puts the file back", self.js)
+        self.assertIn('["settings_tidy", "After a demaster, take out of other mods\' settings files what was only there for the mod",', self.js)
+        # By itself only what ModTrap knows the meaning of, once for each file.
+        self.assertIn("filter((it) => it.fix && it.fix.sure && it.path && !state.settingsTried[it.path])", self.js)
+        self.assertIn('path: it.path, unsure: false })', self.js)
+        self.assertIn('"settings file changed": "Settings file changed"', self.js)
+
     def test_a_mods_folder_is_opened_from_the_right_click_menus(self):
         """MT88."""
         self.assertEqual(self.js.count('{ text: "Open mod folder",'), 2)                # a mod's menu, and a plugin's for its mod

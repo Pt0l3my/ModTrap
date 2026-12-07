@@ -119,6 +119,8 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   each as it was there, with MO2's record and ModTrap's notes of it).
   MT90 (before a tool's start ModTrap takes plugins without a file off MO2's plugin lists; the probe closes MO2's
   leftover message itself).
+  MT91 (what a settings file holds only for the mod is taken out by a button on the step, or by itself with a
+  setting; a tool's own file waits for the tool).
 - **Open.** Nothing. Followed meanwhile, for the owner to confirm: MT12 (no session link in commits), MT13 (the
   reference system).
 
@@ -2578,3 +2580,37 @@ disabled, which MO2 had not got to take off its lists.
 - **The message.** After a dry run, a demaster's run and a tool's run ModTrap already closed MO2's leftover
   message itself (WHY§54, WHY§84). The probe did not: it waited for the owner to press OK. It closes it now.
   The MO2 plugin that raises the message is the modlist's own and not ModTrap's to change.
+
+## MT91
+
+**What a settings file holds only for the mod: taken out by a button on the step, or by itself with a setting** · *2026-12-07 · The owner's request*
+
+**Owner's words.** "also, when modtrap detects a file with setting that names a demastered mod, would you be able
+to add a setting to also remove such lines automatically? and also add a button to the detection step field
+(step 8 on image) to remove the lines from .ini file?" (The image: a file in [a tool's output mod], with a
+section headed by [the plugin of the mod taken out] and two lines under it.)
+
+**Settled** (DESIGN§50, WHY§161; the owner may overrule any of it):
+
+- **Not "the lines", but what the lines belong to.** Taking out the one line that names the plugin would, in the
+  owner's own example, leave the lines under it standing under the section before. ModTrap takes out what it
+  can say the meaning of:
+  - a **section** headed exactly by the plugin's name, with every line under it up to the next section;
+  - the **part of a distributor's line that leaves the mod's things out** (the step's own "what to do"): the
+    part goes, the rest of the line stays, and a filter left empty becomes the layout's word for none.
+- **A line ModTrap cannot judge** (a file of a layout it has not read) can be taken out whole by its own button
+  on the step, on the owner's word each time; never by the setting. A condition of an animation replacer is
+  never taken out: it belongs to a structure, not to a line.
+- **The button** stands on the file's own line of the step, says what it would do, and asks once.
+- **The setting** ("After a demaster, take out of other mods' settings files what was only there for the mod"),
+  off unless the owner turns it on: once the demaster is in place, sections and exclusions are taken out by
+  themselves, once for each file.
+- **A file a tool makes** (it lies in the tool's own output mod) is the tool's: until the tool has had its run
+  since the demaster the step says that the tool writes it anew, and offers nothing. That is the owner's
+  example: the tool's next run writes the file without the mod. If the file still names the plugin after the
+  run, it is offered like any other.
+- **Guards.** Only with the switch for changes and a demaster in place, and only for plugins that are out of the
+  modlist. Only a file the scanner found for these mods, in a mod's folder or Overwrite of this modlist; never
+  in the game's own folder. A copy of the file as it was is kept with the demaster before the first edit
+  (MT14), the History has each change (MT15), and the demaster's Revert puts the file back where it is still as
+  ModTrap left it. A file whose bytes are not text ModTrap can write back unchanged is left alone.

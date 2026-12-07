@@ -323,6 +323,7 @@ const SETTING_TEXT = [
   ["manual_placement", "Always place a new mod by hand", "Off: “Install mod” puts a new mod last (before what the modlist's tools made) with one press, and tells what it overwrites there. On: “Install mod” takes you to the Mods tab instead, where you click between two mods to choose its place; ModTrap shows what the mod overwrites at that place and installs it there on your OK. An update always takes the older version's place."],
   ["stay_on_tab", "Stay on ModTrap's tab when a site's page is opened", "A browser always puts a new tab in front, and a page cannot change that. On: ModTrap's program takes the browser straight back to ModTrap's tab, with the browser's own key for the tab before (Ctrl+Page Up), pressed only when the window in front is your browser's; the site's page stays open in its tab behind. Off: you stay on the site's page. Windows only."],
   ["downloads_move", "Move a mod's download from the browser's folder into ModTrap's downloads folder", "A file you download for an update in your browser lands in the browser's Downloads folder. On: ModTrap moves it into its own downloads folder (see the Downloads tab), where it is kept with where it came from and found again instead of being downloaded twice. Off: ModTrap copies it there and leaves yours where it is. A file in MO2's own downloads folder is always used from there and never moved."],
+  ["settings_tidy", "After a demaster, take out of other mods' settings files what was only there for the mod", "Settings files of other mods can name a plugin of the mod you took out. Most such lines need nothing done. Two kinds ModTrap can deal with itself: a section headed by the plugin's name (it goes, with the lines under it), and the part of a distributor's line that leaves the mod's things out (that part goes, the rest of the line stays). On: ModTrap does both by itself once the demaster is in place. Off: the Steps tab offers a button for each file. Either way a copy of the file as it was is kept with the demaster, its Revert puts the file back, and the History has it. A file a tool makes (in its output mod) is left to the tool's next run; a file in the game's own folder is never changed; a line ModTrap does not know the meaning of is taken out only when you press its button."],
   ["tidy_lists", "Before a tool is started, take plugins without a file off MO2's plugin lists", "When a mod is disabled, its plugins stay named in MO2's two plugin lists until MO2 next writes them, and a MO2 started for one run does not always get to. A tool that reads the list (Synthesis does) then refuses to run: “Load order had mods that were missing”. With this on, ModTrap takes those lines off both lists before it starts a tool, as MO2 itself does: only with MO2 closed, as one change in the History with its Undo. Nothing else in the lists is touched."],
   ["mo2_leave_alone", "When a tool's compiler crashes inside MO2, have MO2 leave the compiler alone", "MO2 hooks every program a tool starts, so that it sees the modlist's files. Synthesis starts the C# compiler to build its patchers; the compiler reads nothing of the modlist, and on some PCs it crashes when hooked. MO2 has its own list of programs it leaves alone (Settings, Workarounds, Executables Blacklist). On: when Synthesis's own log shows the compiler crashing, ModTrap adds the compiler (csc.exe and VBCSCompiler.dll) to that list in MO2's settings file, with MO2 closed and a copy of the file kept with the session, and the row of tools starts Synthesis once more. Off: ModTrap only says so."],
   ["script_props", "Take script properties that point at the mod out", "A script on another plugin's record can point at a record of the mod. On: that property is taken out, as a list entry is; the script then finds nothing there. Off: such a plugin is left to you, and the mod stays enabled until you have dealt with it. Takes effect at the next dry run."],
@@ -2502,7 +2503,7 @@ function renderSave() {
 // --- the History tab (MT15, DESIGN§12) ------------------------------------------------------------------------------
 
 const HISTORY_WORDS = { "mod disabled": "Mod disabled", "mod enabled": "Mod enabled", "mod added": "Mod added", "plugin deactivated": "Plugin deactivated",
-  "plugin activated": "Plugin activated", "plugin moved": "Plugin moved", "plugin grouped": "Plugin's group", "mod moved": "Mod moved", "separator moved": "Separator moved", "separator renamed": "Separator renamed", "mod renamed": "Mod renamed", "mod uninstalled": "Mod uninstalled", "mod put back": "Mod put back", "plugin demastered": "Plugin demastered", "plugin off the lists": "Plugin taken off the lists", "plugin back on the lists": "Plugin back on the lists", "reverted": "Reverted", "revert finished": "Revert finished", "tool settings changed": "A tool's settings changed", "mo2 settings changed": "MO2's settings changed", "tool ran": "Tool run", "verified": "Checked" };
+  "plugin activated": "Plugin activated", "plugin moved": "Plugin moved", "plugin grouped": "Plugin's group", "mod moved": "Mod moved", "separator moved": "Separator moved", "separator renamed": "Separator renamed", "mod renamed": "Mod renamed", "mod uninstalled": "Mod uninstalled", "mod put back": "Mod put back", "plugin demastered": "Plugin demastered", "plugin off the lists": "Plugin taken off the lists", "settings file changed": "Settings file changed", "plugin back on the lists": "Plugin back on the lists", "reverted": "Reverted", "revert finished": "Revert finished", "tool settings changed": "A tool's settings changed", "mo2 settings changed": "MO2's settings changed", "tool ran": "Tool run", "verified": "Checked" };
 
 function historyLine(e) {
   const bits = [];
@@ -5331,6 +5332,48 @@ function evidenceFold(d) {
     el("ul", {}, ...d.lines.map((l) => el("li", { class: "mono dim", text: l }))));
 }
 
+// What ModTrap can take out of a settings file that names a plugin of the mod (MT91): offered on the file's own line of
+// the step, done on the owner's press, with a copy of the file kept with the demaster first.
+function settingsFixBox(it) {
+  const f = it.fix;
+  const press = async (unsure) => {
+    const what = unsure ? f.what : f.what.filter((w) => !/not something ModTrap knows/.test(w));
+    if (!await modalBox("Take this out of “" + it.file + "” (" + it.mod + ")?\n\n" + what.join("\n\n") +
+        "\n\nA copy of the file as it is now is kept with the demaster first; the demaster's Revert puts the file back, and the History has the change.", { yes: "Take it out", no: "Not now", wide: true })) return;
+    try {
+      const r = await api("/api/steps/settings/fix", { mods: [...state.picked], path: it.path, unsure: !!unsure });
+      toast("Taken out of “" + r.file + "”: " + plural(r.edits.length, "change") + ". The steps are read again.");
+    } catch (e) { toast(e.message); }
+    state.stepsText = ""; state.stepsKey = ""; state.historyText = "";
+    pollSteps(true);
+  };
+  const sure = f.sure ? el("button", { type: "button", class: "primary", text: f.unsure ? "Take out what ModTrap knows the meaning of (" + f.sure + ")" : "Take " + (f.sure === 1 ? "it" : "these") + " out of the file" }) : null;
+  if (sure) sure.addEventListener("click", () => press(false));
+  const all = f.unsure ? el("button", { type: "button", text: f.sure ? "Take out all of it, the lines ModTrap cannot judge too (" + (f.sure + f.unsure) + ")" : "Take " + (f.unsure === 1 ? "this line" : "these " + f.unsure + " lines") + " out of the file",
+    title: "ModTrap does not know what such a line is for: it is taken out whole, on your word" }) : null;
+  if (all) all.addEventListener("click", () => press(true));
+  return el("div", { class: "look fixbox" }, el("p", {}, el("b", { text: "ModTrap can do this for you: " })),
+    el("ul", {}, ...f.what.map((w) => el("li", { text: w }))), el("p", {}, sure, all ? " " : null, all));
+}
+// The owner's setting (MT91): once the demaster is in place, what ModTrap knows the meaning of is taken out by itself,
+// once for each file.
+async function settingsTidyAuto(d) {
+  if (!(state.settings || {}).settings_tidy || !state.changes || state.settingsTidying || d.looking) return;
+  const step = (d.steps || []).find((st) => st.key === "mentions");
+  state.settingsTried = state.settingsTried || {};
+  const todo = ((step && step.items) || []).filter((it) => it.fix && it.fix.sure && it.path && !state.settingsTried[it.path]);
+  if (!todo.length) return;
+  state.settingsTidying = true;
+  let n = 0;
+  try {
+    for (const it of todo) {
+      state.settingsTried[it.path] = true;
+      try { await api("/api/steps/settings/fix", { mods: [...state.picked], path: it.path, unsure: false }); n++; } catch (e) { toast("“" + it.file + "” was left as it is: " + e.message); }
+    }
+  } finally { state.settingsTidying = false; }
+  if (n) { toast("ModTrap took out of " + plural(n, "settings file") + " what was only there for the mod, as set in Settings. Revert puts it back."); state.stepsText = ""; state.stepsKey = ""; state.historyText = ""; pollSteps(true); }
+}
+
 function stepItem(it) {
   if (it.details) return el("li", { class: "plain" }, evidenceFold(it.details));
   if (it.text) return el("li", {}, it.text, ...(it.evidence || []).map(evidenceFold));
@@ -5346,6 +5389,7 @@ function stepItem(it) {
         el("p", {}, ln.n ? el("b", { text: "Line " + ln.n + ": " }) : null, el("span", { class: ln.n ? "mono" : "", text: ln.text })),
         el("p", { class: "dim", text: "What it means: " + ln.means + "." }),
         ln.todo ? el("p", { text: "What to do: " + ln.todo }) : null))) : null,
+    it.fix ? settingsFixBox(it) : null,
     it.evidence ? evidenceFold(it.evidence) : null);
   if (it.master) return el("li", {}, pluginLink(it.plugin), " needs ", el("span", { class: "mono", text: it.master }),
     el("span", { class: "tag " + (it.what === "missing" ? "bad" : "warn"), text: it.what === "missing" ? "missing" : "not active" }));
@@ -5670,6 +5714,7 @@ async function pollSteps(force) {
     state.stepsLooking = d.looking;
     const text = JSON.stringify(d);
     if (text !== state.stepsText) { state.stepsText = text; state.stepsData = d; renderSteps2(d); renderProcess(); }
+    settingsTidyAuto(d);
   } catch (e) { /* the next round tries again */ }
 }
 

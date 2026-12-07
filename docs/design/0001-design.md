@@ -1617,3 +1617,30 @@ with what it means.
 
 The probe (`probejob.Probe`) takes `settle`, `Api.wait_mo2_gone`: where MO2 is still open when the probe needs
 it closed, MO2's end-of-run message is closed and MO2 asked to close before the owner is asked to.
+
+## 50. What a settings file holds only for the mod, taken out (MT91)
+
+`settingsfix.plan(text, plugins, layout, where by line)` gives the edits for one file: `section` (lines `n` to
+`to`: a heading that is exactly a plugin's name, to the line before the next heading), `exclusion` (line `n`
+replaced by `new`: `without_exclusion`), `line` (line `n`, not `sure`). Nothing for a JSON file or a file of
+conditions. `settingsfix.decode` gives a file's text only where it can be written back byte for byte (UTF-8 with
+or without its mark, or Windows-1252). `steps.read_mention` attaches the plan to each mention as `fixes`.
+
+`compile_steps`, for each file of the settings step (§14): `waits`, the title of the tool whose output mod the
+file lies in while that tool has no run noted since the demaster (the file is then not counted as the owner's);
+and `fix`, `{sure, unsure, what}`, where ModTrap may change the modlist, every ticked mod is disabled, and the
+file does not wait. With only waiting files left the step is ModTrap's, "waiting".
+
+`/api/steps/settings/fix {mods, path, unsure}` (`Changes.settings_fix`): needs a demaster in place and every
+plugin of the mods out of the modlist; `path` must be one of the files the steps' own look found for these mods
+in this reading, inside a mod's folder or Overwrite; a tool's file is refused until the tool has run. The file is
+read and planned again; the sure edits, and with `unsure` the others, are applied. Kept with the demaster in
+`settings-before/`: the file as it was before the first edit, and `manifest.json` (`path`, `copy`,
+`sha_before`, `sha_after`, `edits`). A History event "settings file changed". The steps' look is made anew.
+
+`Changes._settings_back` (in the demaster's Revert, before `_tools_back`): a file whose checksum is `sha_after`
+gets its copy back; one changed since is left and named in the Revert's event.
+
+The page: `settingsFixBox` on the file's line of the step (what would be done, one button for what is sure, one
+that includes the lines ModTrap cannot judge); `settingsTidyAuto` with the setting `settings_tidy`: after each
+reading of the steps, the files with sure edits are sent once each, with `unsure` false.

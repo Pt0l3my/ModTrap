@@ -30,7 +30,7 @@ log = logbook.get("add")
 TOOL_KEEP_FILES = 5000                 # a tool's output is kept for Revert up to this many files
 TOOL_KEEP_BYTES = 1024 * 1024 * 1024   # and this much in all; a larger one is to be made again after a Revert
 
-PATHS = ("/api/add/plan", "/api/add/run", "/api/add/revert", "/api/separator/add", "/api/transfer/place",
+PATHS = ("/api/add/plan", "/api/add/run", "/api/add/revert", "/api/separator/add", "/api/transfer/place", "/api/steps/settings/fix",
          "/api/list/set", "/api/list/move", "/api/list/rename", "/api/list/uninstall", "/api/list/undo", "/api/list/plugins/set", "/api/list/plugins/move",
          "/api/list/plugins/group", "/api/demaster/plan", "/api/demaster/start", "/api/demaster/install", "/api/demaster/revert",
          "/api/demaster/drop", "/api/demaster/retire", "/api/jobs/clear",
@@ -489,6 +489,142 @@ class Changes:
                 api.transfer_notes(src_key, x["name"])
         api.open(api.folder, api.profile or None, session=api.session)
         return {"job": work.name, "placed": [x["name"] for x in done["mods"]], "skipped": skipped}
+
+    # --- settings files of other mods: what was only for the mod, taken out (MT91) ------------------------------------
+
+    SETTINGS_KEPT = "settings-before"
+
+    def settings_fix(self, body: dict) -> dict:
+        """Takes out of one settings file what it holds only for a mod the demaster in place took out: a section
+        headed by the plugin's name, the part of a distributor's line that leaves the mod's things out, and, with
+        `unsure`, a line of a file ModTrap does not read the layout of (`settingsfix`). The file is one the scanner
+        found for these mods, never a path of the page's own; it lies in a mod's folder or Overwrite of this
+        modlist, never in the game's. A copy of it as it was is kept with the demaster first, and the demaster's
+        Revert puts it back. {"mods": [the library's mods], "path", "unsure"}."""
+        from . import settingsfix, steps
+        api = self.api
+        mods, path, unsure = body.get("mods"), body.get("path"), body.get("unsure") is True
+        if not isinstance(mods, list) or not mods or len(mods) > 50 or not all(isinstance(x, str) and x for x in mods):
+            raise Bad("the ticked mods did not arrive")
+        if not isinstance(path, str) or not path or len(path) > 1000:
+            raise Bad("which file was not said")
+        with self._lock:
+            if self.gate():
+                raise Bad(self.gate())
+            m = api._need()
+            if api._busy():
+                raise Bad("something else is going; wait for it to end")
+            if api._locked():
+                raise Bad(api._locked())
+            work = self._placed()
+            if work is None:
+                raise Bad("no demaster is in place: a line is taken out of a settings file only once the mod is taken out")
+            inst = m.instance
+            picked = [inst.mod(n) for n in mods]
+            if any(x is None or x.kind != "mod" for x in picked):
+                raise Bad("one of the ticked mods is not a mod of this modlist")
+            plugins = sorted({p for x in picked for p in x.plugins}, key=fold)
+            still = [p for p in plugins if (r := m.row(p)) is not None and r.source is not None]
+            if still:
+                raise Bad("%s is still in the modlist: what a file says of it is taken out only once its mod is taken out" % still[0])
+            # The files the scanner found for these mods in this reading of the modlist: kept from the steps' own look,
+            # also while that look is being made anew after an edit just made.
+            deep = next((v for k, v in api._deep.items() if k[0] == id(m) and k[1] == tuple(sorted(mods)) and v), None)
+            known = self.__dict__.setdefault("_mentioned", {})
+            mark = (id(m), tuple(sorted(mods)))
+            if deep is not None:
+                known.clear()
+                known[mark] = {x["path"]: {"mod": x["mod"], "file": x["file"], "names": list(x.get("names") or [])}
+                               for x in deep.get("mentions", []) if x.get("path")}
+            hit = known.get(mark, {}).get(path)
+            if hit is None:
+                raise Bad("that file is not among the ones the scanner found naming these mods' plugins: press “Rescan to check” on the Steps tab")
+            p = Path(path)
+            src = inst.mod(hit["mod"])
+            try:
+                inside = src is not None and src.kind in ("mod", "overwrite") and src.folder is not None and p.resolve().is_relative_to(src.folder.resolve())
+            except OSError:
+                inside = False
+            if not inside:
+                raise Bad("that file lies in the game's own folder, or outside this modlist's mods: ModTrap changes no file there")
+            maker = next((t for t, mod in inst.output_mods.items() if fold(mod) == fold(hit["mod"])), "")
+            if maker and maker not in self.tools_run():
+                raise Bad("“%s” makes that file: it is written anew, without the mod, at its run. Run it first" % maker)
+            try:
+                with open(p, "rb") as f:
+                    raw = f.read(steps.census.SETTINGS_BYTES + 1)
+            except OSError as e:
+                raise Bad("the file could not be read: %s" % logbook.why(e)) from None
+            got = settingsfix.decode(raw) if len(raw) <= steps.census.SETTINGS_BYTES else None
+            if got is None:
+                raise Bad("the file is not text ModTrap can write back unchanged, so it leaves it alone")
+            text, codec = got
+            fresh = steps.read_mention(p, hit["mod"], hit["file"], plugins)
+            edits = [e for e in (fresh or {}).get("fixes", []) if e["sure"] or unsure]
+            if not edits:
+                raise Bad("there is nothing in that file now that ModTrap can take out%s" % (
+                    "" if unsure or not (fresh or {}).get("fixes") else " without your word for each line"))
+            new_raw = settingsfix.apply(text, edits).encode(codec)
+            keep = work / self.SETTINGS_KEPT
+            entries = self._settings_kept(work)
+            entry = next((x for x in entries if x["path"] == str(p)), None)
+            try:
+                keep.mkdir(parents=True, exist_ok=True)
+                if entry is None:                           # the first copy is the file as it was before ModTrap's first edit
+                    entry = {"path": str(p), "copy": "%04d-%s" % (len(entries) + 1, p.name), "mod": hit["mod"], "file": hit["file"],
+                             "sha_before": safe.sha256(p), "edits": []}
+                    paths.write_atomic(keep / entry["copy"], raw)
+                    if safe.sha256(keep / entry["copy"]) != entry["sha_before"]:
+                        raise OSError("the copy kept with the demaster is not whole")
+                    entries.append(entry)
+                entry["edits"] += [e["what"] for e in edits]
+                entry["when"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+                paths.write_atomic(keep / "manifest.json", (json.dumps(entries, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
+                paths.write_atomic(p, new_raw)
+                entry["sha_after"] = safe.sha256(p)
+                paths.write_atomic(keep / "manifest.json", (json.dumps(entries, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
+            except OSError as e:
+                raise Bad("the file was not changed: %s" % logbook.why(e)) from None
+            history.History(api.store.dir(api.session.id)).add(
+                "settings file changed", mod=hit["mod"], file=hit["file"], lines=[e["what"] for e in edits],
+                kept="%s/%s/%s" % (work.name, self.SETTINGS_KEPT, entry["copy"]),
+                why="it held this only for %s, which the demaster took out; the demaster's Revert puts the file back" % ", ".join(hit.get("names") or plugins[:3]))
+            log.info("“%s”: %s: %s. A copy as it was is kept with the demaster (%s)", hit["mod"], hit["file"], "; ".join(e["what"] for e in edits[:6]), entry["copy"])
+            with api._lock:
+                api._deep = {}                              # the steps read the file again
+        return {"mod": hit["mod"], "file": hit["file"], "edits": [e["what"] for e in edits]}
+
+    def _settings_kept(self, work: Path) -> list[dict]:
+        try:
+            with open(work / self.SETTINGS_KEPT / "manifest.json", "rb") as f:
+                data = json.loads(f.read(16 * 1024 * 1024).decode("utf-8"))
+            return [x for x in data if isinstance(x, dict) and isinstance(x.get("path"), str) and isinstance(x.get("copy"), str)] if isinstance(data, list) else []
+        except (OSError, ValueError):
+            return []
+
+    def _settings_back(self, work: Path) -> dict:
+        """On a demaster's Revert: each settings file ModTrap took lines out of gets back the copy kept before its
+        first edit, where the file is still as ModTrap left it; one changed since stays, and is named. Never raises."""
+        out: dict = {"back": [], "left": []}
+        for x in self._settings_kept(work):
+            p = Path(x["path"])
+            name = "%s: %s" % (x.get("mod", ""), x.get("file", p.name))
+            try:
+                if not p.is_file() or safe.sha256(p) == x.get("sha_before"):
+                    continue                                # gone, or as it was already
+                if safe.sha256(p) != x.get("sha_after"):
+                    out["left"].append(name)
+                    log.warn("%s was changed again since ModTrap took lines out of it: it is left as it is; the copy as it was is %s", name, x["copy"])
+                    continue
+                tmp = p.with_name(p.name + ".modtrap-revert")
+                shutil.copy2(work / self.SETTINGS_KEPT / x["copy"], tmp)
+                os.replace(tmp, p)
+                out["back"].append(name)
+                log.info("%s is as it was before the demaster again", name)
+            except OSError as e:
+                out["left"].append(name)
+                log.warn("%s could not be put back: %s", name, logbook.why(e))
+        return out
 
     # --- MO2's plugin lists, tidied before a tool reads them (MT90) ---------------------------------------------------
 
@@ -1338,6 +1474,7 @@ class Changes:
             # ModTrap kept before it started the tool. What is there now is set aside in the job's folder first.
             m = api._need()
             originals = self._originals_back(the_safe, work, m.instance.profiles_dir / m.instance.profile)
+            settings_back = self._settings_back(work)        # before the tools' output: a file ModTrap edited after a tool's run is first as the tool left it
             tools_back = self._tools_back(work)
             # A plugin of ModTrap's own mod that a tool has written anew in place (MO2 writes to the file that wins, and
             # ModTrap's copy won): not as ModTrap made it, so Revert left it there. It is set aside, kept, so that
@@ -1362,7 +1499,8 @@ class Changes:
             history.History(api.store.dir(api.session.id)).add(
                 "reverted", why="the owner asked", job=name, restored=[Path(p).name for p in what["restore"]],
                 removed=[Path(p).name for p in what["remove"]], tools=tools_back["titles"], not_kept=tools_back["not_kept"],
-                placed=list(what.get("placed", [])), notes=[logbook.mask(n) for n in what.get("notes", [])])
+                placed=list(what.get("placed", [])), notes=[logbook.mask(n) for n in what.get("notes", [])],
+                settings=settings_back["back"], settings_left=settings_back["left"])
             # Whatever the page still shows of a demaster describes the modlist as it was before this Revert: the
             # one that was reverted, or one still waiting to be put in place (WHY§62). It goes.
             if self.dm is not None and (self.dm.dir.name == name or self.dm_state in ("verified", "failed")):
@@ -1657,6 +1795,8 @@ class Changes:
             return self.plan(body)
         if path == "/api/transfer/place":
             return self.transfer_place(body)
+        if path == "/api/steps/settings/fix":
+            return self.settings_fix(body)
         if path == "/api/separator/add":
             return self.separator(body)
         if path == "/api/list/set":
