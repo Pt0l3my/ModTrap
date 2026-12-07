@@ -30,6 +30,7 @@ XEDIT_NAMES = ("sseedit64.exe", "xedit64.exe", "sseedit.exe", "xedit.exe")
 TIME_LIMIT = 60 * 60            # seconds a dry run may take before ModTrap gives up waiting
 START_LIMIT = 20 * 60           # seconds xEdit may take to load before the script's first line
 GONE_GRACE = 8                  # seconds xEdit must be gone, with no end line in the report, to count as closed
+NEVER_SEEN = 30                 # seconds after which a command MO2 took, with no xEdit ever seen, counts as not started
 # Arrays whose entries can be taken out without changing what the rest of the record means (MT4, case B): by the
 # record's signature ("*" for any) and the list's name as xEdit gives it. LIKELY until the first real report shows
 # xEdit's exact names (WHY§31); the report carries every name, so the list can be corrected without a new script.
@@ -783,11 +784,13 @@ class Job:
             alive = self._running(image)
             if alive:
                 seen_running, gone_since = True, None
-            elif alive is False and (seen_running or proc.poll() is not None and elapsed > 30):
+            elif alive is False and (seen_running or proc.poll() is not None and elapsed > NEVER_SEEN):
                 gone_since = gone_since or time.time()
                 if time.time() - gone_since > GONE_GRACE:              # gone for good, and no end line in the report
                     raise Refused("xEdit closed before the script finished. Its own log is in the job's folder "
-                                  "(xedit-log.txt); the Log tab shows how far it got.")
+                                  "(xedit-log.txt); the Log tab shows how far it got." if seen_running else
+                                  "xEdit did not start: MO2 took the command and no xEdit was seen. If a MO2 window or "
+                                  "message is open, close it, then start again.")
             if seen == 0 and elapsed > START_LIMIT:
                 raise Refused("xEdit did not start the script within %d minutes" % (START_LIMIT // 60))
             if elapsed > TIME_LIMIT:

@@ -216,6 +216,7 @@ class Demaster:
         board.mark("change", "start", process.GOING)
         proc = self._launcher(cmd, str(Path(self.dry_plan.mo2).parent))
         started, seen, report = time.time(), 0, self.dir / "report.tsv"
+        seen_running, gone_since = False, None
         ok = dryrun.OkPresser(image, self._presser, board, "change")
         told = process.Lines("change", len(self.plan.demaster), 0, board)
         board.mark("change", "start", process.DONE)
@@ -231,8 +232,16 @@ class Demaster:
             seen = len(lines)
             if dryrun._ended(report):
                 break
-            if proc.poll() is not None and self._running(image) is False and time.time() - started > dryrun.GONE_GRACE:
-                raise Refused("xEdit closed before the script finished; nothing was installed")
+            # As the dry run tells it (WHY§162): xEdit has closed only once it was seen and is gone; a command MO2
+            # took without any xEdit showing is "did not start", and is given the time a busy MO2 needs to start one.
+            alive = self._running(image)
+            if alive:
+                seen_running, gone_since = True, None
+            elif alive is False and (seen_running or proc.poll() is not None and time.time() - started > dryrun.NEVER_SEEN):
+                gone_since = gone_since or time.time()
+                if time.time() - gone_since > dryrun.GONE_GRACE:
+                    raise Refused("xEdit closed before the script finished; nothing was installed" if seen_running else
+                                  "xEdit did not start: MO2 took the command and no xEdit was seen; nothing was installed")
             if time.time() - started > time_limit:
                 raise Refused("xEdit took too long; nothing was installed")
         self.report = parse_report(dryrun._read(report))

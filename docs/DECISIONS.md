@@ -121,8 +121,9 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   leftover message itself).
   MT91 (what a settings file holds only for the mod is taken out by a button on the step, or by itself with a
   setting; a tool's own file waits for the tool).
-- **Open.** Nothing. Followed meanwhile, for the owner to confirm: MT12 (no session link in commits), MT13 (the
-  reference system).
+- **Open.** MT92 (should ModTrap turn off the MO2 plugin that raises "Failed to run" after every run; recommended:
+  no, the owner unticks it in MO2 if they do not use it). Followed meanwhile, for the owner to confirm: MT12 (no
+  session link in commits), MT13 (the reference system).
 
 ## MT1
 
@@ -2614,3 +2615,27 @@ section headed by [the plugin of the mod taken out] and two lines under it.)
   in the game's own folder. A copy of the file as it was is kept with the demaster before the first edit
   (MT14), the History has each change (MT15), and the demaster's Revert puts the file back where it is still as
   ModTrap left it. A file whose bytes are not text ModTrap can write back unchanged is left alone.
+
+## MT92
+
+**MO2's "Failed to run" after every run: should ModTrap turn the MO2 plugin that raises it off?** · *Open*
+
+**Owner's words.** "now it fails to close xedit and this error becomes persistent, I can't close it and modtrap
+fails to close it. Can you not just prevent this error?"
+
+**What is known** (MO01§9, MO01§17, WHY§162). The message is MO2's. One of the modlist's own MO2 plugins raises
+an error after every program MO2 starts by command, because it sets itself up only when MO2 has a window. MO2
+does not call a plugin that is unticked in its Settings, Plugins: with that plugin unticked there is no message.
+The plugin then does nothing in the owner's own use of MO2 either, until it is ticked again. What made the
+message stay for good in 0.3.83 was ModTrap's own fault and is put right (WHY§162).
+
+- **A. As now.** ModTrap closes the message itself after every run, and starts nothing while a MO2 of its last
+  run is still there. The owner may untick the plugin in MO2 (Settings, Plugins) for good: one tick, theirs.
+- **B. ModTrap unticks it for its own runs.** Before a run it sets the plugin's "enabled" to false in MO2's
+  settings file, and back afterwards, with a copy of the file kept and both in the History. The plugin's own
+  name has to be known for it: read from the plugin's file, or given by the owner. A ModTrap that is ended in
+  between leaves the plugin off until its next start.
+- **C. ModTrap unticks it for good**, on a button, with a button to tick it again.
+
+**Recommendation: A**, with the tick in MO2 if the owner does not use that plugin. B and C have ModTrap decide
+which of the owner's MO2 plugins run; B also writes MO2's settings twice for every run.

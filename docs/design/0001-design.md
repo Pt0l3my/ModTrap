@@ -1644,3 +1644,15 @@ gets its copy back; one changed since is left and named in the Revert's event.
 The page: `settingsFixBox` on the file's line of the step (what would be done, one button for what is sure, one
 that includes the lines ModTrap cannot judge); `settingsTidyAuto` with the setting `settings_tidy`: after each
 reading of the steps, the files with sure edits are sent once each, with `unsure` false.
+
+## 51. A MO2 of ModTrap's last run is seen out before the next run (WHY§162)
+
+`Api.post`, for every route that starts something through MO2 (`LAUNCHES_MO2`, but not the owner's "open MO2"):
+where MO2 is open on this modlist and it is one ModTrap started (`mo2()["ours"]`), `wait_mo2_gone` is given
+`STALE_MO2_WAIT` seconds: MO2's end-of-run message is closed as it shows and MO2 is asked to close. If it has
+not gone, the route is refused with `STALE_MO2`, and nothing is started. A MO2 the owner opened is not waited
+for: a command may be handed to it, as before (§7).
+
+The dry run (`dryrun.Job`) and the demaster's run (`Demaster.run_xedit`) take xEdit for closed only once it was
+seen running and has been gone for `GONE_GRACE`; where the command's own program has ended and no xEdit was ever
+seen for `NEVER_SEEN` seconds, the run ends with "xEdit did not start".

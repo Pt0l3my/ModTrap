@@ -236,3 +236,21 @@ Read at `4ba22f0`; facts only, nothing copied.
 - **FACT (a tool's own log, the same session).** The patcher framework reads `Plugins.txt` in the game's own
   settings folder, which MO2's virtual file system gives it from the profile, and refuses to run where the list
   names a plugin that is not in the Data folder, starred or not: "Load order had mods that were missing".
+
+## 17. A MO2 plugin that is disabled is not told that a run has finished (2026-12-07)
+
+- **FACT (`src/organizerproxy.cpp:431-435` and `:51-53` at commit `4ba22f0`).** What a plugin registers for "a
+  run has finished" is called only while the plugin is active (`callIfPluginActive`).
+- **FACT (`src/organizerproxy.cpp:437-442`).** What a plugin registers for "the user interface is ready" is
+  called whether it is active or not, "to allow plugin to initialize themselves". A `run` without a window
+  never gets there (§9): a plugin that sets itself up in that call and uses what it set up after a run fails
+  after every run started by command. That is §9's LIKELY, now read.
+- **FACT (`src/plugincontainer.cpp:638-660`, `src/settings.cpp:1533-1556`).** A plugin is active when its
+  "enabled" value says so: kept in MO2's settings file in the section `PluginPersistance`, under the plugin's own
+  name (the one its code gives, not its file's) and `enabled`. It is what the tick in MO2's Settings, Plugins,
+  sets.
+- **FACT (`src/plugincontainer.cpp:1138-1157`).** MO2's list of plugins it does not load at all
+  (`pluginBlacklist`) is asked only for the files and folders at the top of its plugins folder that it loads
+  as libraries. A plugin written in Python is loaded through another plugin and is not asked for there.
+- So: with that plugin unticked in MO2's Settings, MO2 raises no "Failed to run" after a run by command. The
+  plugin then does nothing in the owner's own use of MO2 either, until it is ticked again.

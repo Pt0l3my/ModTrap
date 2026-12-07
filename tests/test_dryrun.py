@@ -220,18 +220,28 @@ class DryRunTests(unittest.TestCase):
     def test_xedit_closing_early_is_a_failure_that_says_so(self):
         p = dryrun.plan(self.m, ["Bramble"])
         p.tool = "crash"
-        job = dryrun.Job(self.m, p, dryrun.new_job_dir(), launcher=fake_launcher(), running=lambda image: False,
-                         poll=0.05)
+        looks = []
+
+        def seen_then_gone(image):                                   # xEdit is there for a moment, then gone
+            looks.append(image)
+            return 1 < len(looks) <= 3                               # not before the start (that would be someone else's)
+        job = dryrun.Job(self.m, p, dryrun.new_job_dir(), launcher=fake_launcher(), running=seen_then_gone, poll=0.05)
+        never = dryrun.Job(self.m, p, dryrun.new_job_dir(), launcher=fake_launcher(), running=lambda image: False, poll=0.05)
         orig, grace = dryrun.time.time, dryrun.GONE_GRACE
         try:
             dryrun.time.time = lambda: orig() + 60                   # past the grace for a slow start
             dryrun.GONE_GRACE = 0.2
             job.start()
             job.join(30)
+            self.assertEqual(job.state, "failed")
+            self.assertIn("closed before the script finished", job.message)
+            # WHY§162: a command MO2 took, with no xEdit ever seen, is "did not start", not "closed".
+            never.start()
+            never.join(30)
+            self.assertEqual(never.state, "failed")
+            self.assertIn("xEdit did not start: MO2 took the command and no xEdit was seen", never.message)
         finally:
             dryrun.time.time, dryrun.GONE_GRACE = orig, grace
-        self.assertEqual(job.state, "failed")
-        self.assertIn("closed before the script finished", job.message)
         self.assertIn("xEdit left no log of its own", " ".join(ln["text"] for ln in logbook.lines_after(0)[0]))
 
     def test_a_changed_dependant_is_caught(self):

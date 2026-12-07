@@ -89,6 +89,10 @@ class HeaderCache:
 # whichever modlist that one is for (MO01§9): with another modlist's MO2 open it would go to the wrong one (WHY§77).
 LAUNCHES_MO2 = frozenset(("/api/dryrun/start", "/api/records/start", "/api/toolcheck/start", "/api/tool/start", "/api/demaster/start",
                           "/api/probe/start", "/api/mo2/open"))
+STALE_MO2_WAIT = 60.0                 # seconds a MO2 of ModTrap's own last run is given to go before a new run is refused
+STALE_MO2 = ("The MO2 that ModTrap started for its last run is still open, and MO2 would hand a new command to it. If it "
+             "shows a message, press OK there; if xEdit or a tool it started is still open, close that. Then press again: "
+             "nothing was started and nothing was changed.")
 OTHER_MO2 = ("Another Mod Organizer is open, for another modlist. MO2 hands every command to the MO2 that is already "
              "open, so ModTrap's would go to the wrong modlist. Close that MO2: ModTrap then goes on.")
 
@@ -3167,6 +3171,14 @@ class Api:
                       % (VERSION, " (they are version %s now)" % on_disk if on_disk and on_disk != VERSION else ""))
         if path in LAUNCHES_MO2 and self.model is not None and self.mo2().get("other"):
             raise Bad(OTHER_MO2)
+        if path in LAUNCHES_MO2 and path != "/api/mo2/open" and self.model is not None:
+            # A MO2 that ModTrap's own last run started may still stand at its end-of-run message (MO01§9). A new
+            # command would be handed to it (WHY§162): the program then starts late, under a MO2 that is leaving,
+            # and the run that asked for it has given up by then. So that MO2 is seen out first: its message is
+            # closed, it is asked to close, and nothing is started while it stays.
+            st = self.mo2()
+            if st["state"] == "open" and st.get("ours") and not self.wait_mo2_gone(seconds=STALE_MO2_WAIT):
+                raise Bad(STALE_MO2)
         if path == "/api/settings":
             return 200, self.settings_set(body), None
         if path.startswith("/api/updates/"):

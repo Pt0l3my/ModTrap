@@ -878,6 +878,37 @@ class DemasterThroughThePage(unittest.TestCase):
         self.assertEqual((sorted(x.rsplit("/", 1)[-1] for x in rev["settings"]), [x.rsplit("/", 1)[-1] for x in rev["settings_left"]]),
                          (["Invented.ini", "Quill_KID.ini"], ["QuillOther.ini"]))
 
+    def test_a_mo2_of_modtraps_last_run_is_seen_out_before_anything_new_is_started_through_mo2(self) -> None:
+        """WHY§162, the owner: "now it fails to close xedit and this error becomes persistent". The demaster's run was
+        begun while the dry run's MO2 still stood at its message; MO2 handed the command to that one."""
+        self.dry_run()
+        waited: list[float] = []
+        self.mo2_running = True                                # the dry run's MO2 is still there
+        self.api._mo2_ours = True
+
+        def stays(seconds: float = 45.0, **k) -> bool:
+            waited.append(seconds)
+            return False
+        self.api.wait_mo2_gone = stays
+        launched: list[list] = []
+        real = self.api.launcher
+        self.api.launcher = lambda cmd, cwd: launched.append(cmd) or real(cmd, cwd)
+        for path, body in (("/api/demaster/start", {}), ("/api/dryrun/start", {"mods": ["Bramble"]}), ("/api/tool/start", {"title": "xEdit"})):
+            with self.subTest(path), self.assertRaises(Bad) as c:
+                self.api.post(path, body)
+            self.assertIn("The MO2 that ModTrap started for its last run is still open", str(c.exception))
+        self.assertEqual((launched, len(waited)), ([], 3))                              # asked to go each time; nothing handed to it
+        # Once it has gone, the run begins. A MO2 the owner has open is not waited for: a command may go to it, as before.
+
+        def goes(seconds: float = 45.0, **k) -> bool:
+            waited.append(seconds)
+            self.mo2_running = False
+            return True
+        self.api.wait_mo2_gone = goes
+        self.assertEqual(self.api.post("/api/demaster/start", {})[1]["state"], "working")
+        self.assertEqual(self.worked()["state"], "verified")
+        self.assertEqual(len(launched), 1)
+
     def test_nothing_is_started_while_modtrap_is_still_reading_or_scanning(self) -> None:
         """WHY§92: ModTrap's own scans are told in its state, and while one goes every start is refused in words the
         one go waits on. When it has finished, the same start goes through."""

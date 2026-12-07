@@ -184,6 +184,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 159 | 2026-12-06 | The stutter that stayed: the last dry run's whole result came with every round, and was drawn whole | FACT | #page #speed #dryrun |
 | 160 | 2026-12-07 | The framework's "mods that were missing": MO2 had not got to take the disabled mods' plugins off its lists | FACT | #tools #mo2 #demaster #probe |
 | 161 | 2026-12-07 | Taking "the line" out of a settings file would have left its section's lines under the wrong heading | METHOD | #steps #scanner #tools #safety |
+| 162 | 2026-12-07 | A run begun while the last run's MO2 still stood at its message was handed to that MO2, and given up on before xEdit showed | FACT | #mo2 #demaster #dryrun #process |
 
 ## Entries
 
@@ -4456,3 +4457,33 @@ them; the addresses were read by a session that can), and the time the second pa
 - Checked: tests (the three kinds; bytes kept; refusals; the copy, the History, the Revert with one file
   changed by hand since); in a browser on the invented list, the button and the setting.
 - Not checked: on the owner's PC.
+
+### 162. A run begun while the last run's MO2 still stood at its message was handed to that MO2, and given up on before xEdit showed
+
+`2026-12-07` · FACT · `#mo2 #demaster #dryrun #process` · refs: MT92, MO01§9, MO01§16, MO01§17, WHY§54, WHY§84, WHY§160, DESIGN§51
+
+- The owner, with a session file of 0.3.83: "now it fails to close xedit and this error becomes persistent, I
+  can't close it and modtrap fails to close it. Can you not just prevent this error?" The picture: the demaster
+  "stopped", xEdit open with ModTrap's changing script run to its end, MO2's "Failed to run" message greyed, and
+  a second small window of MO2's.
+- FACT (the log). The dry run ended at 19:12:35. The demaster's run was started at 19:12:48 and ended nine
+  seconds later with "xEdit closed before the script finished; nothing was installed". Nothing was installed
+  and nothing in the modlist was changed.
+- FACT (the code, with MO01§9). The dry run's MO2 was still at its message. MO2 hands a command to a MO2 that
+  is already open, and the program ModTrap started to give the command ends at once. The demaster's run took
+  "the command's program has ended and no xEdit is running" after eight seconds for "xEdit has closed". xEdit
+  had not started yet. It started after that, under the old MO2, ran the script (which writes only into the
+  job's own folder), and stayed open, since the run that would have closed it was over. MO2 then waited for
+  xEdit with a window of its own, which keeps its message from being pressed: by the owner, or by ModTrap.
+- Why now and not before: nothing waited for that MO2 to go before the next run. The probe and the installs
+  did (`wait_mo2_gone`); the dry run, the demaster's run and a tool's start did not. It had gone in time until
+  it did not.
+- METHOD. Before anything is started through MO2, a MO2 of ModTrap's own last run is seen out: its message
+  closed, asked to close, waited for up to a minute; if it stays, nothing is started and the page says what to
+  close. And the two runs tell "closed" from "never started": xEdit has closed only once it was seen; a command
+  MO2 took with no xEdit showing is given thirty seconds, as the dry run gave it, and then called by its name.
+- "Can you not just prevent this error?" FACT (MO01§17): the message is raised by one of the modlist's own MO2
+  plugins, which sets itself up only when MO2 has a window. MO2 does not call a plugin that is unticked in its
+  Settings, Plugins. That is the owner's choice of what their MO2 runs; asked as MT92.
+- Checked: tests (nothing handed to a MO2 of ModTrap's that stays; the run begins once it has gone; the two
+  endings told apart). Not checked: on the owner's PC.
