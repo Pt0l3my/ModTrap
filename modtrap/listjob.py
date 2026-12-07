@@ -311,6 +311,39 @@ class ListJob:
         text = "%s %s" % ("Activated" if on else "Deactivated", rows[0]["name"] + (" and %d more" % (len(rows) - 1) if len(rows) > 1 else ""))
         return self._done(text)
 
+    def tidy(self, rows: list[dict]) -> dict:
+        """Takes off both plugin lists the plugins no file is there for (MT90): the lines of plugins whose mod is
+        disabled or gone, as MO2 itself takes them off at its next write (MO03§2). Each {"name", "mod", "kind",
+        "active", "position", "was_before"}: what its line said and the plugin it stood before, for the undo."""
+        if not rows:
+            raise Refused("every plugin MO2's lists name is there: nothing to tidy")
+        grouped = plugingroups.read(self.pdir) or {}
+        for d in rows:
+            if grouped.get(fold(d["name"])):
+                d["group"] = grouped[fold(d["name"])]           # its line stays in MO2's groups file; MO2 drops it at its next start (MO05§1)
+        self._begin("plugins tidy", self._lists("plugins.txt", "loadorder.txt"), plugins=rows)
+        try:
+            for n in ("loadorder.txt", "plugins.txt"):
+                self.safe.may_change(self.pdir / n)
+            try:
+                profile.remove_plugin_lines(self.pdir, [d["name"] for d in rows])
+            finally:
+                for n in ("loadorder.txt", "plugins.txt"):
+                    self.safe.wrote(self.pdir / n)
+            named = {fold(n) for n in self._now()[1]} | {
+                fold(n) for n, _a in instance.parse_plugins(instance._decode(instance._read_bytes(self.pdir / "plugins.txt")))}
+            left = [d["name"] for d in rows if fold(d["name"]) in named]
+            if left:
+                raise Refused("the lists do not read back as planned: %s" % ", ".join(left[:4]))
+        except (Refused, profile.Refused, safe.Refused, OSError) as e:
+            self._fail(e)
+        for d in rows:
+            self.history.add("plugin off the lists", plugin=d["name"], position=d.get("position"), plugin_kind=d.get("kind", ""), mod=d.get("mod", ""),
+                             why="no file of that name is in the game's Data folder as MO2 builds it (its mod is disabled or gone); "
+                                 "MO2 takes such a line off at its next write, and a tool that reads the list refuses a plugin that is not there")
+        return self._done("Took %s off MO2's plugin lists: no file is there for %s" % (
+            rows[0]["name"] + (" and %d more" % (len(rows) - 1) if len(rows) > 1 else ""), "it" if len(rows) == 1 else "them"))
+
     def plugin_move(self, name: str, before: str, was_before: str, kind: str = "", mod: str = "", into: str = "") -> dict:
         """Moves one plugin to directly before `before` in the load order ("" for the end). Its state stays. `into`
         names the group the owner let it go on (MT77): it joins that group where it then stands beside it."""
@@ -562,6 +595,10 @@ class ListJob:
             for r in rec["plugins"]:
                 self.history.add("plugin grouped", plugin=r["name"], group=r["was"], group_was=r["group"], plugin_kind=r["kind"], mod=r["mod"],
                                  why="a change of groups was undone")
+        if op == "plugins tidy":
+            for r in rec["plugins"]:
+                self.history.add("plugin back on the lists", plugin=r["name"], position=r.get("position"), plugin_kind=r.get("kind", ""), mod=r.get("mod", ""),
+                                 why="a tidying of MO2's plugin lists was undone")
         if op in ("enable", "disable"):
             for x in rec["mods"]:
                 self.history.add("mod disabled" if op == "enable" else "mod enabled", mod=x["name"], priority=x["priority"], why="a change on the Modlist page was undone")
@@ -653,6 +690,16 @@ class ListJob:
             lost = {d["name"]: d["group"] for d in rec["plugins"] if d.get("group") and now is not None and not now.get(fold(d["name"]))}
             if lost:                                        # MO2 ran since and dropped their lines: they are in their groups again
                 attempt("the plugins' groups", lambda: plugingroups.set_groups(self.pdir, lost))
+        elif op == "plugins tidy":
+            names = {fold(n) for n in self._now()[1]}
+            for d in sorted(rec["plugins"], key=lambda d: -(d["position"] or 0)):        # the last first: what it stood before is in place
+                if fold(d["name"]) in names:
+                    continue                                    # it is in the load order again: MO2, or its mod enabled, put it there
+                before = d["was_before"] if fold(d["was_before"]) in names else ""
+                attempt(d["name"], lambda d=d, before=before: profile.place_plugins(self.pdir, [(d["name"], before)], activate=False))
+                if d["active"]:
+                    attempt(d["name"], lambda d=d: profile.set_plugins(self.pdir, {d["name"]: True}))
+                names.add(fold(d["name"]))
         elif op in ("plugin on", "plugin off"):
             for r in rec["plugins"]:
                 attempt(r["name"], lambda r=r: profile.set_plugins(self.pdir, {r["name"]: op == "plugin off"}))

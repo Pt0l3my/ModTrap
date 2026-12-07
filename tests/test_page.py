@@ -566,6 +566,12 @@ class PageTests(unittest.TestCase):
         self.assertNotIn("job.result", self.js)
         self.assertIn("r.files.length <= JOB_OPEN_ALL ? all :", self.js)
 
+    def test_tidying_mo2s_plugin_lists_is_a_setting_and_a_line_of_the_history(self):
+        """MT90."""
+        self.assertIn('["tidy_lists", "Before a tool is started, take plugins without a file off MO2\'s plugin lists",', self.js)
+        self.assertIn('"plugin off the lists": "Plugin taken off the lists"', self.js)
+        self.assertIn('"plugins tidy": "plugin lists tidied"', self.js)
+
     def test_a_mods_folder_is_opened_from_the_right_click_menus(self):
         """MT88."""
         self.assertEqual(self.js.count('{ text: "Open mod folder",'), 2)                # a mod's menu, and a plugin's for its mod

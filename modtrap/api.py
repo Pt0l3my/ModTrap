@@ -107,6 +107,7 @@ SETTINGS = {
     "tool_versions": True,     # before the patcher framework starts: library versions its last log shows as not fitting are set right (MT27)
     "tool_prebuild": True,     # and patchers its last log shows as not built are built outside MO2 first (MT28)
     "mo2_leave_alone": True,   # a compiler a tool's log shows crashing inside MO2 is added to MO2's list of programs it leaves alone (MT32)
+    "tidy_lists": True,        # before a tool is started, plugins without a file are taken off MO2's plugin lists (MT90)
     "updates_at_launch": True, # when ModTrap starts, ask Nexus and GitHub whether mods have newer files (MT37); nothing without a key or a GitHub mod
     "updates_go": False,       # a newer file that is here is added without asking, when its plan leaves nothing to the owner (MT43)
     "update_removes_old": False,   # after an update, the older version is uninstalled too: moved aside whole, put back by a Revert (MT82)
@@ -1320,12 +1321,14 @@ class Api:
                         self.changes.tool_ran(title, len(job.changed))     # what makes its step done (WHY§91)
                     if not job.changed:
                         job.retry = self._worth_again(exe, job)            # said to the page: the row may start it once more
-                if job.state == "done" and self.folder and self.status == "ready":
-                    self.open(self.folder, self.profile or None, session=self.session, wait=True)   # its output, read again
+                if (job.state == "done" or getattr(job, "tidied", False)) and self.folder and self.status == "ready":
+                    self.open(self.folder, self.profile or None, session=self.session, wait=True)   # its output, and the lists, read again
                     if self.changes is not None:
                         self.changes.retire_remade()         # a copy of ModTrap's that the run made needless (WHY§80)
             job.on_end = ended
-            job.before = self._fit_tool(exe, job.image) + self._leave_alone(exe, job.image)
+            self._tidied = False
+            job.before = self._tidy_lists(exe, job.image) + self._fit_tool(exe, job.image) + self._leave_alone(exe, job.image)
+            job.tidied = self._tidied           # the lists were changed before the start: the modlist is read again when the tool has gone
             gap = self._unbuilt_tool(exe)
             if gap is not None:
                 job.prepare = lambda wait: self._prebuild_tool(exe, gap, wait)
@@ -1336,6 +1339,45 @@ class Api:
                 self.changes.before_tool(title, made, target.folder if target is not None else None)
         job.start()
         return job.public()
+
+    def _tidy_lists(self, exe, image: str) -> list[str]:
+        """Before a tool is started (MT90, WHY§160): the plugins MO2's lists still name although no file is there
+        for them (their mod was disabled) are taken off both lists, as MO2 itself does at its next write. A tool
+        that reads the list (the patcher framework does) refuses to run over a plugin that is not there, and a MO2
+        started for one run does not always get to write its lists. Only with the switch for changes, with MO2
+        closed, and unless the owner's setting says no. Returns what was done or found, in words. Never raises."""
+        try:
+            ch = self.changes
+            if ch is None or self.model is None:
+                return []
+            rows = ch.stale_plugins()
+            if not rows:
+                return []
+            names = ", ".join(r["name"] for r in rows[:6]) + (" and %d more" % (len(rows) - 6) if len(rows) > 6 else "")
+            what = "MO2's plugin lists name %d plugin(s) no file is there for (their mod is disabled or gone): %s" % (len(rows), names)
+            if self.settings().get("tidy_lists") is False:
+                log.warn("“%s”: %s. Left as they are: the setting to tidy the lists is off", exe.title, what)
+                return [what + ". Left as they are: the setting to tidy the lists is off. A tool that reads the plugin list may refuse to run"]
+            self.wait_mo2_gone(seconds=20.0)
+            if self.mo2()["state"] != "closed":
+                why = ("MO2 is open and holds its own list, which it writes when it starts a program: nothing was changed"
+                       if self.mo2()["state"] == "open" else "ModTrap cannot tell on this PC whether MO2 is closed, so it leaves the lists alone")
+                log.info("“%s”: %s. %s", exe.title, what, why)
+                return [what + ". " + why[0].upper() + why[1:]]
+            try:
+                done = ch.tidy_lists()
+            except Bad as e:
+                log.warn("“%s”: %s. They were not taken off: %s", exe.title, what, e)
+                return [what + ". They were not taken off: %s" % e]
+            if not done["job"]:
+                return []
+            self._tidied = True
+            text = what + ". ModTrap took them off both lists before the start, as MO2 does at its next write; it is in the History, with its undo"
+            log.info("“%s”: %s", exe.title, text)
+            return [text]
+        except Exception as e:
+            log.warn("MO2's plugin lists could not be looked at or tidied: %s", logbook.why(e))
+            return []
 
     def _fit_tool(self, exe, image: str) -> list[str]:
         """Before the patcher framework is started (MT27, WHY§89): if its newest log shows that the library versions
@@ -1457,6 +1499,8 @@ class Api:
                 from . import mo2fix
                 if mo2fix.missing(self.model.instance.root, got[0]):
                     return "the compiler is to be added to the programs MO2 leaves alone first"
+            if self.changes is not None and self.settings().get("tidy_lists") is not False and self.changes.stale_plugins():
+                return "MO2's plugin lists still name plugins no file is there for: they are taken off first"
             name, _kind = tools.of_executable(exe.title, exe.binary)
             passing = next((t for t in tools.load() if t["tool"] == name), {}).get("passing")
             if isinstance(passing, str) and passing:

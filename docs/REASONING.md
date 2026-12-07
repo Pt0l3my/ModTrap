@@ -182,6 +182,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 157 | 2026-12-02 | The demaster library: read from the demasters in place, not kept as a list of its own | METHOD | #demaster #steps #page #tools |
 | 158 | 2026-12-06 | A transfer between modlists is an install whose archive is a folder of another modlist | METHOD | #transfer #add #page #safety |
 | 159 | 2026-12-06 | The stutter that stayed: the last dry run's whole result came with every round, and was drawn whole | FACT | #page #speed #dryrun |
+| 160 | 2026-12-07 | The framework's "mods that were missing": MO2 had not got to take the disabled mods' plugins off its lists | FACT | #tools #mo2 #demaster #probe |
 
 ## Entries
 
@@ -4397,3 +4398,35 @@ them; the addresses were read by a session that can), and the time the second pa
   more than half a megabyte, and tells ModTrap once a minute what there was, in numbers and ModTrap's own
   names; ModTrap writes it to the log (`/api/page/slow`). A session file then says what stood still, for how
   long, in which function, and after which answer.
+
+### 160. The framework's "mods that were missing": MO2 had not got to take the disabled mods' plugins off its lists
+
+`2026-12-07` · FACT · `#tools #mo2 #demaster #probe` · refs: MT90, MT71, MO01§16, MO01§9, MO01§10, MO03§2, DESIGN§49, WHY§83, WHY§84, WHY§93, WHY§94
+
+- The owner, with a session file of 0.3.81 on a newer version of the modlist: the message "Failed to run" to
+  be closed several times, and the patcher framework at "Overall Blocking Error".
+- FACT (the session file). The demaster went through; the behaviour engine ran and wrote; the framework closed
+  after four minutes with nothing written. Its own log: one of its groups "has a blocking error: (Fail, Load
+  order had mods that were missing:" followed by ten plugins: the two of the mods the demaster had taken out,
+  and eight patches of a mod it had disabled whole. The profile's lists in the session file still named all of
+  them, the first two with their star. Patches that were only deactivated, in mods that stayed enabled, were
+  not among the ten: they have their files.
+- FACT (MO01§16). MO2 writes its lists after a run only once it has read the folders again, and a MO2 started
+  by command ends as soon as its message is closed. ModTrap closes that message as it shows. On the owner's
+  first list MO2 had been fast enough, or the message had stood long enough (MO01§10 was seen when the owner
+  still pressed OK by hand); on this one it was not.
+- So ModTrap had been relying, without saying so, on MO2 tidying its lists in the seconds a message stood.
+  WHY§84 made the message go faster and so made that worse.
+- METHOD (MT90). ModTrap takes those lines off itself before it starts a tool: the same lines MO2 would take
+  off, by the same test (no file of that name in any enabled source), with the guards of every list change.
+  The check reads the lists from disk, so that a tidying just made counts before the modlist is read again.
+- Rejected: waiting longer before the message is closed, so that MO2 gets to write. How long MO2 needs is not
+  known from outside, and the owner would wait for it at every run. Rejected: taking the lines off as part of
+  the demaster. A tool is the one that needs them gone; a mod disabled by any other means leaves the same lines.
+- FACT (the log). The probe waited two minutes for MO2 "to be closed": it had never closed the message
+  itself, and said "press OK there". It now asks for it to be closed as every other run does.
+- "Was it incorrect version?" No: last time the framework's library versions did not fit and its compiler
+  crashed inside MO2 (WHY§93, WHY§94); this log shows the versions set and every patcher taken as built.
+- Checked: tests (the two kinds of line taken off and nothing else; not with MO2 open nor against the setting;
+  the undo; a demaster's Revert after it; the probe passing with a MO2 left at its message; the log's line read).
+- Not checked: on the owner's PC, and that the framework then runs: its check may name something else next.

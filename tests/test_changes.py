@@ -25,6 +25,11 @@ from .test_unpack import zipped
 FAKE = str(Path(__file__).with_name("fake_xedit.py"))
 
 
+def history_of(a) -> list[dict]:
+    from modtrap import history
+    return history.History(a.store.dir(a.session.id)).all()
+
+
 class Switch(unittest.TestCase):
     def setUp(self) -> None:
         logbook.set_console(False)
@@ -296,7 +301,7 @@ class DemasterThroughThePage(unittest.TestCase):
     def test_the_owners_settings_are_kept_and_only_known_ones(self) -> None:
         self.assertEqual(self.api.state()["settings"], {"auto_go": False, "close_mo2": False, "open_mo2_after": False,
                                                         "follow": True, "script_props": True, "retire_copies": True,
-                                                        "auto_tools": False, "tools_self": True, "tool_versions": True, "tool_prebuild": True, "mo2_leave_alone": True,
+                                                        "auto_tools": False, "tools_self": True, "tool_versions": True, "tool_prebuild": True, "mo2_leave_alone": True, "tidy_lists": True,
                                                     "updates_at_launch": True, "updates_go": False, "update_removes_old": False, "site_window": False, "site_window_closes": True, "downloads_move": True, "stay_on_tab": True, "manual_placement": False, "install_on_drop": True, "mod_pictures": True, "console_window": False, "quit_with_page": True, "start_from_page": True, "ask_name": True})
         self.assertTrue(self.api.post("/api/settings", {"name": "auto_go", "value": True})[1]["auto_go"])
         self.assertTrue(self.api.state()["settings"]["auto_go"])
@@ -744,6 +749,59 @@ class DemasterThroughThePage(unittest.TestCase):
         self.ready()
         self.assertEqual(([x["mod"] for x in lib()["standing"]], [t["title"] for t in lib()["tools"]]), (["Bramble"], ["Invented Patcher"]))
         self.assertEqual(self.api.post("/api/dryrun/plan", {"mods": both})[1]["trapped_mods"], ["Quill"])
+
+    def test_plugins_without_a_file_are_taken_off_mo2s_lists_before_a_tool_reads_them(self) -> None:
+        """MT90, the owner: "Synthesis has blocking errors again. Can you implement a fix that auto sorts that synthesis
+        will not have these errors?" After a demaster MO2's lists still name the plugins of the mods it disabled; the
+        framework reads the list and refuses plugins that are not there."""
+        ch = self.api.changes
+        pdir = self.root / "profiles" / "Default"
+        self.assertEqual(ch.stale_plugins(), [])
+        self.dry_run()
+        self.api.post("/api/demaster/start", {})
+        self.worked()
+        self.api.post("/api/demaster/install", {})
+        self.ready()
+        # The trapped mod's plugin, still starred, and the patch of the mod that was disabled whole; a patch that was
+        # only deactivated has its file, and stays.
+        self.assertEqual([(r["name"], r["mod"], r["active"], r["was_before"]) for r in ch.stale_plugins()],
+                         [("Bramble.esp", "Bramble", True, "Lantern.esp"), ("BrambleLanternPatch.esp", "Bramble - Lantern Patch", False, "Collection - Bramble.esp")])
+        was = {n: (pdir / n).read_bytes() for n in ("plugins.txt", "loadorder.txt", "modlist.txt")}
+        exe = next(e for e in self.api.model.instance.executables if e.title == "xEdit")
+        # Not while MO2 is open (MT71), and not against the owner's setting.
+        self.mo2_running = True
+        self.assertIn("MO2 is open and holds its own list", self.api._tidy_lists(exe, "SSEEdit64.exe")[0])
+        self.mo2_running = False
+        self.api.post("/api/settings", {"name": "tidy_lists", "value": False})
+        self.assertIn("Left as they are: the setting to tidy the lists is off", self.api._tidy_lists(exe, "SSEEdit64.exe")[0])
+        self.assertEqual({n: (pdir / n).read_bytes() for n in was}, was)
+        self.api.post("/api/settings", {"name": "tidy_lists", "value": True})
+        self.assertEqual(self.api._worth_again(exe, None), "MO2's plugin lists still name plugins no file is there for: they are taken off first")
+        # Before a tool's start: both lists lose those two lines and nothing else.
+        said = self.api._tidy_lists(exe, "SSEEdit64.exe")
+        self.assertIn("name 2 plugin(s) no file is there for (their mod is disabled or gone): Bramble.esp, BrambleLanternPatch.esp. ModTrap took them off both lists", said[0])
+        self.assertEqual((pdir / "plugins.txt").read_bytes(), was["plugins.txt"].replace(b"*Bramble.esp\r\n", b"").replace(b"BrambleLanternPatch.esp\r\n", b""))
+        self.assertEqual((pdir / "loadorder.txt").read_bytes(), was["loadorder.txt"].replace(b"Bramble.esp\r\n", b"", 1).replace(b"BrambleLanternPatch.esp\r\n", b""))
+        self.assertEqual((pdir / "modlist.txt").read_bytes(), was["modlist.txt"])
+        # Seen at once, before the modlist is read again: nothing is left to tidy, and no reason for one more start.
+        self.assertEqual((ch.stale_plugins(), self.api._tidy_lists(exe, "SSEEdit64.exe"), self.api._worth_again(exe, None)), ([], [], ""))
+        hist = [e for e in history_of(self.api) if e["kind"] == "plugin off the lists"]
+        self.assertEqual([(e["plugin"], e["mod"]) for e in hist], [("Bramble.esp", "Bramble"), ("BrambleLanternPatch.esp", "Bramble - Lantern Patch")])
+        # Its own undo puts the lines back where they stood.
+        job = next(j for j in ch.list_jobs() if j["op"] == "plugins tidy")
+        self.assertIn("Took Bramble.esp and 1 more off MO2's plugin lists", job["text"])
+        self.api.post("/api/list/undo", {"job": job["job"]})
+        self.ready()
+        self.assertEqual({n: (pdir / n).read_bytes() for n in was}, was)
+        # Tidied again, and then the demaster reverted: every plugin is back at its place, as before the demaster.
+        ch.tidy_lists()
+        got = self.api.post("/api/demaster/revert", {"job": self.api.state()["demaster"]["jobs"][0]["job"]})[1]
+        self.ready()
+        self.assertEqual((got["how"], got["left"], self.api.state()["demaster"]["jobs"][0]["unfinished"]), ("by line", [], []))
+        m = model.build(instance.load(self.root))
+        self.assertEqual((m.issues, [n for n, _a in m.instance.load_order if not m.row(n).primary]),
+                         ([], ["Bramble.esp", "Lantern.esp", "Quill.esp", "BrambleLanternPatch.esp", "Collection - Bramble.esp", "Collection - Quill.esp", "Generated.esp"]))
+        self.assertTrue(all(a for _n, a in m.instance.load_order))
 
     def test_nothing_is_started_while_modtrap_is_still_reading_or_scanning(self) -> None:
         """WHY§92: ModTrap's own scans are told in its state, and while one goes every start is refused in words the

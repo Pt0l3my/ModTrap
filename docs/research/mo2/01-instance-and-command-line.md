@@ -214,3 +214,25 @@ Read at `4ba22f0`; facts only, nothing copied.
   `nexusmods.com`); GitHub hands a release's file on to a host ending in `githubusercontent.com`. ModTrap fetches a
   file only from such hosts (WHY§105); if Nexus or GitHub names another, the fetch is refused in words and the
   file's page is still there to open.
+
+## 16. When a `run` writes MO2's plugin lists, and why it sometimes does not (2026-12-07)
+
+- **FACT (`src/organizercore.cpp:2044-2063` at commit `4ba22f0`).** After the program has ended, `afterRun` starts
+  a new reading of the virtual folders (`refreshDirectoryStructure`), then asks for the plugin list to be read
+  again and saved (`refreshESPList(true)`, `savePluginList()`), and last calls what MO2's plugins registered for
+  "a run has finished".
+- **FACT (`:1590-1609`, `:1267-1276`, `:1974-1982`, `:1295-1312`).** The reading of the folders runs in a thread;
+  while it runs, the reading and the saving of the plugin list are not done but kept for when it has finished
+  (`onNextRefresh`). So the lists are written only once the folders have been read again, some time after the
+  program ended; on a large modlist that is many seconds.
+- **FACT (`src/commandline.cpp:790-805`).** An error raised by a plugin's "a run has finished" leaves `afterRun`
+  at once; the `run` command shows it ("Failed to run …") and then ends MO2 with exit code 1 (§9).
+- **LIKELY, from the three together.** While that message stands, MO2's own loop runs, the folders' reading
+  finishes and the lists are written: what §10 saw. Where the message is closed before the reading has
+  finished (by the owner, or by ModTrap, which closes it as it shows, WHY§84), MO2 ends first and the lists
+  are never written. Seen on the owner's PC (a session file of ModTrap 0.3.81, a modlist of 3,580 mods and some
+  590,000 files): after two tools had been run by `run` following a demaster, both lists still named every
+  plugin of the mods the demaster had disabled, one of them with its star.
+- **FACT (a tool's own log, the same session).** The patcher framework reads `Plugins.txt` in the game's own
+  settings folder, which MO2's virtual file system gives it from the profile, and refuses to run where the list
+  names a plugin that is not in the Data folder, starred or not: "Load order had mods that were missing".

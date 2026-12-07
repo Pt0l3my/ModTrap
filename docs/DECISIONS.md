@@ -117,6 +117,8 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   MT88 ("Open mod folder" in the right-click menus).
   MT89 (mods transferred from another modlist: copied, picked on the left, dragged to their place on the right,
   each as it was there, with MO2's record and ModTrap's notes of it).
+  MT90 (before a tool's start ModTrap takes plugins without a file off MO2's plugin lists; the probe closes MO2's
+  leftover message itself).
 - **Open.** Nothing. Followed meanwhile, for the owner to confirm: MT12 (no session link in commits), MT13 (the
   reference system).
 
@@ -2543,3 +2545,36 @@ how: installed and enabled, copied and left disabled, added as a separator), to 
 with the reason; a bar and a count above them. "Stop the transfer" is in it; "Hide" leaves the transfer going
 and "Show the progress" at the top brings the box back; at the end it stays up until closed, and "Show the last
 transfer" opens it again.
+
+## MT90
+
+**Before a tool is started, ModTrap takes plugins without a file off MO2's plugin lists; the probe closes MO2's leftover message itself** · *2026-12-07 · The owner's report and request*
+
+**Owner's words.** "I am trying to demaster a newer version of the same modlist (basically another modlist). this
+error keeps coming up and I have to close it several times during demaster. and Synthesis has blocking errors
+again. Can you implement a fix that auto sorts that synthesis will not have these errors? what happened last
+time, was it incorrect version?"
+
+**What it was** (WHY§160, MO01§16). Two things, neither the versions of last time (WHY§93, WHY§94: then the
+framework's library versions, and its compiler crashing inside MO2). The message is MO2's, raised by one of that
+modlist's own MO2 plugins after every run started by command (MO01§9). The framework's "Blocking Error" was its
+refusal of a plugin list that named plugins whose files were not there: those of the mods the demaster had
+disabled, which MO2 had not got to take off its lists.
+
+**Settled** (DESIGN§49; the owner may overrule any of it):
+
+- **The lists are tidied by ModTrap, not left to MO2.** Before ModTrap starts any tool through MO2, the plugins
+  that both lists still name although no enabled mod, nor the game's folder, nor Overwrite has a file for them
+  are taken off `plugins.txt` and `loadorder.txt`. That is what MO2 itself does at its next write (MO03§2);
+  nothing else in the lists is touched.
+- **Guarded as every change of the lists is:** only with the switch for changes and with MO2 closed (MT71); a
+  copy of both lists first (MT14); one change in the History with its Undo (MT15). A demaster's Revert made
+  afterwards puts every plugin back at its place, as it does when MO2 dropped the lines (WHY§83).
+- **Not done** where the game's own folder cannot be read (a plugin may lie there unseen), nor while MO2 is open
+  (an open MO2 holds its own list and writes it when it starts a program).
+- **A setting**, on by default, turns it off; ModTrap then says what the lists name, and changes nothing.
+- **The framework's refusal is read from its log** and said in plain words; where the lists still name such
+  plugins after a run that wrote nothing, the row of tools starts the tool once more (WHY§94's rule).
+- **The message.** After a dry run, a demaster's run and a tool's run ModTrap already closed MO2's leftover
+  message itself (WHY§54, WHY§84). The probe did not: it waited for the owner to press OK. It closes it now.
+  The MO2 plugin that raises the message is the modlist's own and not ModTrap's to change.

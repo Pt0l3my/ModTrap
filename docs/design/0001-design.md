@@ -1595,3 +1595,25 @@ browser tells no frames) with the function each spent longest in, and the answer
 megabyte. Once a minute, if there was a stall and the page is in sight, it posts `{frames, total, worst, by,
 big, tab, nodes}` to `/api/page/slow`; `Api.page_slow` takes numbers, a tab's name, function names of plain
 characters and paths under `/api/` only, and writes one line to the log, at most twice a minute.
+
+## 49. MO2's plugin lists tidied before a tool's start (MT90)
+
+`Changes.stale_plugins()` gives the plugins the profile's lists name, as they are on disk now, for which the
+model has no file (`PluginRow.source is None`, not one of the game's own), each `{name, mod, kind, active,
+position, was_before}`; nothing where the game's own folder gave no plugin. `Changes.tidy_lists()` makes one
+list job of them: `ListJob.tidy` (op `plugins tidy`) takes copies of both lists into the job's safe folder,
+removes the lines (`profile.remove_plugin_lines`), reads the lists back, and writes a History event "plugin off
+the lists" for each. Its undo puts the files back whole, or, where the lists changed since, each plugin before
+the plugin it stood before, with its star.
+
+`Api.tool_start` calls `Api._tidy_lists` first among what it sets right before a start (§16.8): nothing without
+the switch for changes, with the setting `tidy_lists` off, or while MO2 is open; ModTrap's own MO2 of a run just
+ended is waited for (`wait_mo2_gone`). What was done or found is among the run's `before` lines. A run begun
+after a tidying reads the modlist again when the tool has gone, whatever its outcome. `_worth_again` gives the
+lists still naming such plugins as a reason for one more start.
+
+`tools.json` holds the framework's line "Load order had mods that were missing" as a sign of its log, an error,
+with what it means.
+
+The probe (`probejob.Probe`) takes `settle`, `Api.wait_mo2_gone`: where MO2 is still open when the probe needs
+it closed, MO2's end-of-run message is closed and MO2 asked to close before the owner is asked to.

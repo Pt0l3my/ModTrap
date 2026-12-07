@@ -89,7 +89,7 @@ class Changes:
             work.mkdir(parents=True)
             pr = probejob.Probe(m, work, api.store.dir(api.session.id), launcher=api._launch, running=api.running,
                                 closed=self.closed, poll=api.poll, read=api._cache.read, closer=api.closer,
-                                presser=api.presser)
+                                presser=api.presser, settle=api.wait_mo2_gone)
 
             def ended() -> None:
                 api.save_log()
@@ -489,6 +489,58 @@ class Changes:
                 api.transfer_notes(src_key, x["name"])
         api.open(api.folder, api.profile or None, session=api.session)
         return {"job": work.name, "placed": [x["name"] for x in done["mods"]], "skipped": skipped}
+
+    # --- MO2's plugin lists, tidied before a tool reads them (MT90) ---------------------------------------------------
+
+    def stale_plugins(self) -> list[dict]:
+        """The plugins MO2's lists name that have no file in the game's Data folder as MO2 builds it: no enabled mod,
+        nor the game's folder, nor Overwrite holds one. MO2 takes such lines off at its next write (MO03§2); until
+        then a tool that reads `plugins.txt` finds plugins that are not there. Each as `ListJob.tidy` takes it.
+        Nothing where the game's own folder could not be read: a plugin may then lie there unseen."""
+        m = self.api.model
+        if m is None:
+            return []
+        inst = m.instance
+        if not any(x.kind == "game" and x.folder is not None and x.plugins for x in inst.mods):
+            return []
+        order = [n for n, _a in inst.load_order]
+        pdir = inst.profiles_dir / inst.profile
+        try:                                                # the lists as they are on disk now: a tidying made since the modlist was read counts
+            named = {fold(n) for n in instance.parse_loadorder(instance._decode(instance._read_bytes(pdir / "loadorder.txt")))} | {
+                fold(n) for n, _a in instance.parse_plugins(instance._decode(instance._read_bytes(pdir / "plugins.txt")))}
+        except OSError:
+            return []
+        gone = [r for r in (m.row(n) for n in order) if r is not None and r.source is None and not r.primary and r.position is not None
+                and fold(r.name) in named]
+        dropping = {fold(r.name) for r in gone}
+        owner: dict[str, str] = {}
+        for x in inst.mods:                                 # the disabled mod whose plugin it is, for the History
+            if x.kind == "mod" and not x.enabled:
+                for p in x.plugins:
+                    owner.setdefault(fold(p), x.name)
+        out = []
+        for r in gone:
+            at = next((i for i, n in enumerate(order) if fold(n) == fold(r.name)), None)
+            out.append({"name": r.name, "mod": owner.get(fold(r.name), ""), "kind": r.kind, "active": bool(r.active), "position": r.position,
+                        "was_before": next((n for n in order[at + 1:] if fold(n) not in dropping), "") if at is not None else ""})
+        return out
+
+    def tidy_lists(self) -> dict:
+        """Takes the plugins without a file off MO2's two plugin lists: one change, in the History, with its undo.
+        Only with MO2 closed. {"job", "text", "plugins": [names]}; `job` is "" where nothing was to tidy."""
+        api = self.api
+        with self._lock:
+            rows = self.stale_plugins()
+            if not rows:
+                return {"job": "", "text": "", "plugins": []}
+            m, job = self._list_job()
+            try:
+                done = job.tidy(rows)
+            except listjob.Refused as e:
+                raise Bad(str(e)) from None
+            log.info("MO2's plugin lists no longer name %d plugin(s) without a file: %s%s", len(rows), ", ".join(r["name"] for r in rows[:12]),
+                     " and %d more" % (len(rows) - 12) if len(rows) > 12 else "")
+        return {"job": done.get("job", ""), "text": done.get("text", ""), "plugins": [r["name"] for r in rows]}
 
     # --- the Modlist page's own changes (MT56): enable, disable, move, rename a separator, undo ----------------------
 

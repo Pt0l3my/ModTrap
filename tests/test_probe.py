@@ -153,6 +153,27 @@ class Probing(unittest.TestCase):
         self.assertNotIn(b"ModTrap Probe", plugins)
         self.assertEqual(plugins.split(b"\r\n")[1], b"*Generated.esp")          # "MO2's" own reordering is kept
 
+    def test_a_mo2_left_at_its_message_after_a_run_is_closed_by_modtrap_not_left_to_the_owner(self) -> None:
+        """MT90, the owner: "this error keeps coming up and I have to close it several times". The MO2 the probe's
+        own run started stops at a message of one of the modlist's MO2 plugins (MO01§9); after a dry run or a tool
+        ModTrap closes it, and the probe waited for the owner instead."""
+        asked: list[float] = []
+
+        def stays_open() -> None:                      # "MO2" is still there once xEdit has gone, at its message
+            self.mo2_running = True
+            self.after_xedit = None
+        self.after_xedit = stays_open
+
+        def settle(*a, **k) -> bool:                   # ModTrap closes the message; MO2 then goes
+            asked.append(time.time())
+            self.mo2_running = False
+            return True
+        self.api.wait_mo2_gone = settle
+        p = self.run_probe()
+        self.assertEqual(p["state"], "passed", p)
+        self.assertGreaterEqual(len(asked), 1)
+        self.assertNotIn("waiting for MO2 to be closed", " ".join(ln["text"] for ln in logbook.lines_after(0)[0]))
+
     def test_mo2_open_the_probe_does_not_begin(self) -> None:
         for running in (True, None):
             self.mo2_running = running

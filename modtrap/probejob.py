@@ -71,11 +71,13 @@ class Probe:
     def __init__(self, m: model.Model, work: Path, session_dir: Path, *, launcher: Callable, running: Callable,
                  closed: Callable[[], bool | None], poll: float = 1.0, read=plugin.read,
                  closer: Callable[[str, bool], None] = dryrun.close_program,
-                 presser: Callable[[str], bool] = dryrun.winauto.press_module_selection_ok):
+                 presser: Callable[[str], bool] = dryrun.winauto.press_module_selection_ok,
+                 settle: Callable[[], bool] | None = None):
         self.model, self.dir, self.session_dir = m, work, session_dir
         self.inst = m.instance
         self._launcher, self._running, self._closed, self._poll, self._read = launcher, running, closed, poll, read
         self._closer, self._presser = closer, presser
+        self._settle = settle           # waits for a MO2 that ModTrap's own run started to have gone, closing its end-of-run message (MO01§9)
         self.state = "new"              # new, working, passed, failed
         self.now = ""
         self.results: dict[str, dict] = {}
@@ -119,6 +121,13 @@ class Probe:
         unless the owner had it open; then the probe waits for the owner to close it."""
         started = time.time()
         said = False
+        if self._settle is not None and self._closed() is False:
+            # The MO2 that the probe's own run started stops at a message of one of the modlist's MO2 plugins once
+            # the run is over (MO01§9): it is closed as it shows, as after a dry run or a tool, not left to the owner.
+            try:
+                self._settle()
+            except Exception as e:
+                log.warn("probe: MO2's message could not be closed by ModTrap: %s", logbook.why(e))
         while True:
             c = self._closed()
             if c is True:

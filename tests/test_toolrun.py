@@ -152,6 +152,17 @@ class Tools(unittest.TestCase):
         job.join(10)
         self.assertEqual(job.state, "done")
 
+    def test_the_frameworks_refusal_of_plugins_that_are_not_there_is_read_from_its_log(self) -> None:
+        """MT90: the framework reads MO2's plugin list and stops at a plugin whose file is not there."""
+        from modtrap import toollog, tools
+        spec = next(t for t in tools.load() if t["tool"] == "Synthesis")["log"]
+        text = ('2026-01-01 10:00:00.000 +00:00 [WRN] Encountered blocking overall error: "Invented group" has a blocking error: '
+                '(Fail, Load order had mods that were missing:\nInvented.esp\nInvented - Patch.esp), Halting: True\n')
+        said = [x for x in toollog.findings(text, spec["signs"]) if "mods that were missing" in x["text"]]
+        self.assertEqual([(x["level"], x["n"]) for x in said], [("error", 1)])
+        self.assertIn("names plugins whose files are not there", said[0]["text"])
+        self.assertIn("ModTrap takes such lines off the list before it starts a tool", said[0]["text"])
+
     def test_a_tools_own_log_is_read_after_its_run_and_kept_with_the_session(self) -> None:
         """WHY§88: where a tool keeps a log of its own, ModTrap reads the one written during the run it started,
         says which of the signs it knows show in it (data in tools.json), and keeps a copy for the session file."""
