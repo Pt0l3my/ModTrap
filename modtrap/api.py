@@ -634,11 +634,27 @@ class Api:
             out["profiles"] = list(inst.profiles)
             if body.get("rows") is not False:
                 from . import sources
-                have = {fold(x.name) for x in m.instance.mods}
+                # "Already there" is what the open modlist's mods folder holds at this moment (MT93), never what
+                # was transferred once or what ModTrap read a while ago: a mod taken out since is free again.
+                read = {fold(x.name) for x in m.instance.mods if x.folder is not None}
+                have = self._folders_now(m)
+                if have is None:
+                    have = read
                 links = sources.given_load()["links"].get(sessions.modlist_key(o["folder"]), {})
                 out["rows"] = [{"name": x.name, "kind": x.kind, "priority": x.priority, "enabled": x.enabled, "there": fold(x.name) in have,
                                 "link": fold(x.name) in links} for x in inst.mods if x.kind in ("mod", "separator") and x.listed]
+                # The open modlist was changed outside ModTrap since it was read: the page reads it again by itself.
+                out["stale"] = self.status == "ready" and any((fold(r["name"]) in read) != r["there"] for r in out["rows"])
         return out
+
+    @staticmethod
+    def _folders_now(m) -> set[str] | None:
+        """The folders in the open modlist's mods folder right now, folded; None when it cannot be listed."""
+        try:
+            with os.scandir(m.instance.mods_dir) as it:
+                return {instance.fold(e.name) for e in it if e.is_dir()}
+        except OSError:
+            return None
 
     def _other_inst(self):
         o = self._other
@@ -1430,9 +1446,10 @@ class Api:
         except OSError:
             return "", ""
 
-    def _leave_alone_spec(self, exe) -> tuple[list[str], str] | None:
-        """For a tool whose data names it (TL01§22): the programs MO2 should leave alone, if the tool's newest log
-        shows the crash that calls for it, and that log's name."""
+    def _leave_alone_spec(self, exe, shown: bool = True) -> tuple[list[str], str] | None:
+        """For a tool whose data names it (TL01§22): the programs MO2 should leave alone, and the name of the tool's
+        newest log if that log shows the crash that calls for it. With `shown`, only when the log shows it; without,
+        for any such tool, the log's name then being "" where it shows no crash."""
         name, _kind = tools.of_executable(exe.title, exe.binary)
         spec = next((t for t in tools.load() if t["tool"] == name), {}).get("mo2_leave_alone")
         if not isinstance(spec, dict):
@@ -1440,28 +1457,35 @@ class Api:
         text, log_name = self._tool_log_text(exe)
         try:
             if not text or not re.search(str(spec["when"]), text):
-                return None
+                log_name = ""
         except (re.error, KeyError):
+            return None
+        if shown and not log_name:
             return None
         return [str(x) for x in spec.get("programs", [])], log_name
 
     def _leave_alone(self, exe, image: str) -> list[str]:
-        """Before a tool is started (MT32, WHY§94): if its own newest log shows a compiler crashing inside MO2, the
-        compiler is added to MO2's list of programs its virtual file system leaves alone, in MO2's settings file,
-        with a copy of the file kept first. Only with MO2 closed, and unless the owner's setting says no. Returns
-        what was done or found, in words. Never raises."""
+        """Before a tool is started (MT32, WHY§94): the compiler such a tool builds with, which crashes when started
+        inside MO2, is added to MO2's list of programs its virtual file system leaves alone, in MO2's settings file,
+        with a copy of the file kept first. Before the tool's first start too (MT32's note of 2026-12-07, WHY§163):
+        a modlist new to this PC does not have them on its list, and waiting for the tool's own log to show the
+        crash cost one failed run in every such modlist. Only with MO2 closed, and unless the owner's setting says
+        no. Returns what was done or found, in words. Never raises."""
         from . import history, mo2fix
         try:
             m = self.model
-            got = self._leave_alone_spec(exe)
+            got = self._leave_alone_spec(exe, shown=False)
             if m is None or got is None or self.running(image):
                 return []
             programs, log_name = got
             need = mo2fix.missing(m.instance.root, programs)
             if not need:
                 return []
-            what = ("its last log (%s) shows the compiler crashing when started inside MO2; MO2's list of programs it "
-                    "leaves alone does not name %s" % (log_name, " or ".join(need)))
+            seen = ("its last log (%s) shows the compiler crashing when started inside MO2" % log_name if log_name
+                    else "it builds its patchers with a compiler that crashes when started inside MO2")
+            what = "%s; MO2's list of programs it leaves alone does not name %s" % (seen, " or ".join(need))
+            if self.settings().get("mo2_leave_alone") is False and not log_name:
+                return []                               # switched off, and nothing shows the crash: nothing to say
             if self.settings().get("mo2_leave_alone") is False or self.session is None:
                 log.warn("“%s”: %s. Left as it is: the setting to add them is off", exe.title, what)
                 return ["%s%s. Left as it is: the setting to add them is off" % (what[0].upper(), what[1:])]
@@ -1477,7 +1501,8 @@ class Api:
             history.History(self.store.dir(self.session.id)).add(
                 "mo2 settings changed", file=mo2fix.INI, was="not on the list of programs MO2 leaves alone",
                 now="added: " + ", ".join(done["added"]), kept=done["kept"],
-                why="“%s”'s last log (%s) shows the compiler crashing inside MO2" % (exe.title, log_name))
+                why=("“%s”'s last log (%s) shows the compiler crashing inside MO2" % (exe.title, log_name) if log_name
+                     else "“%s” builds its patchers with a compiler that crashes inside MO2: added before its first start" % exe.title))
             text = ("%s%s. ModTrap added %s to that list, in MO2's settings file (Settings, Workarounds, Executables "
                     "Blacklist in MO2); a copy of the file as it was is kept with this session (%s)" % (
                         what[0].upper(), what[1:], " and ".join(done["added"]), done["kept"]))

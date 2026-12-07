@@ -355,7 +355,10 @@ class PageTests(unittest.TestCase):
         self.assertIn('const done = await api("/api/list/uninstall", { mods: [name], sure: true });', self.js)
         self.assertIn('el("h2", { text: "Changes of the mod list" })', self.js)
         self.assertIn('const r = await api("/api/list/undo", { job: j.job });', self.js)
-        for kind in ("mod renamed", "mod uninstalled", "mod put back", "mod moved", "separator renamed"):
+        # MT93: a separator has its own item, asked once, and goes the same way.
+        self.assertIn('{ text: "Delete separator…", off: off || !g.sep.listed,', self.js)
+        self.assertIn('if (!await modalBox(text, { yes: "Delete separator", no: "Keep it" })) return false;', self.js)
+        for kind in ("mod renamed", "mod uninstalled", "mod put back", "mod moved", "separator renamed", "separator deleted", "separator put back"):
             self.assertIn('"%s": "' % kind, self.js)
 
     def test_a_name_is_asked_at_every_install_and_update_and_a_side_of_the_web_opens_whole(self):
@@ -539,7 +542,17 @@ class PageTests(unittest.TestCase):
         self.assertEqual(self.js.count("if (xfer.dragging) return;"), 3)
         self.assertIn("if (xfer.dragging || xfer.dropped) { xfer.dropped = false; return; }", self.js)
         # The run: separators and disabled mods are placed, enabled ones installed in lots, the refused once more.
-        self.assertIn('await api("/api/transfer/place", { items: lot.map((x) => x.name), before });', self.js)
+        self.assertIn('await settledApi("/api/transfer/place", { items: lot.map((x) => x.name), before });', self.js)
+        # MT93, WHY§163: a refusal for ModTrap's own reading is waited out, in the transfer and in a row of installs.
+        self.assertIn('catch (e) { if (i >= 120 || !BEING_READ.test(e.message)) throw e; await sleep(500); }', self.js)
+        self.assertEqual(self.js.count('await settledApi("/api/add/run", body);'), 3)     # a transfer's lot, a row's lot, one install
+        self.assertNotIn('await api("/api/add/run", body);', self.js)
+        # What is there is asked anew: on the tab's Rescan, when the tab is shown, and when the open modlist was read again.
+        self.assertIn('id="transfer-rescan"', self.html)
+        self.assertIn('$("transfer-rescan").addEventListener("click", xferRescan);', self.js)
+        self.assertIn('else if (xfer.data.state === "ready" && !xfer.run && xfer.leftFor !== state.loaded) { xfer.leftFor = state.loaded; xferLoad(true); }', self.js)
+        self.assertIn('if (name === "transfer") { if (!xfer.run) xfer.leftFor = null; renderXfer(); }', self.js)
+        self.assertIn('if (d.stale && !xfer.run && state.status === "ready" && xfer.staleFor !== state.loaded && (xfer.staleN || 0) < 3 && Date.now() - (xfer.staleAt || 0) > 60000) {', self.js)
         self.assertIn('const got = await api("/api/transfer/take", { mods: lot.map((x) => x.name) });', self.js)
         self.assertIn("await xferLot(ids.map((x) => x.id), at, (phase) => said(lot, phase));", self.js)
         self.assertIn('"/api/transfer/place"]);', self.js)                           # not begun while MO2 is open (MT71)

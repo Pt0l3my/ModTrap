@@ -464,8 +464,8 @@ class ListJob:
         mods = []
         for n in names:
             y = self.inst.mod(n)
-            if y is None or y.kind != "mod" or y.folder is None or not y.listed:
-                raise Refused("“%s” is not a mod of MO2's list that can be taken out here" % n)
+            if y is None or y.kind not in ("mod", "separator") or y.folder is None or not y.listed:
+                raise Refused("“%s” is not a mod or a separator of MO2's list that can be taken out here" % n)
             if not y.folder.is_dir():
                 raise Refused("the folder of “%s” is not in MO2's mods folder" % n)
             if y not in mods:
@@ -503,7 +503,8 @@ class ListJob:
                     lines.setdefault(p, {})[name] = {"sign": sign, "before": above}
         lists = [self.inst.profiles_dir / p / "modlist.txt" for p in lines] + self._lists("plugins.txt", "loadorder.txt")
         self._begin("uninstall", list(dict.fromkeys(lists)), kept=str(Path(REMOVED) / self.dir.name), lines=lines, plugins=drop,
-                    mods=[{"name": y.name, "priority": y.priority, "enabled": y.enabled, "original": fold(y.name) in original, "plugins": list(y.plugins)} for y in mods])
+                    mods=[{"name": y.name, "priority": y.priority, "enabled": y.enabled, "original": fold(y.name) in original, "plugins": list(y.plugins),
+                           "kind": y.kind} for y in mods])
         moved: list[tuple[Path, Path]] = []
 
         def back() -> None:
@@ -535,9 +536,15 @@ class ListJob:
         except (Refused, profile.Refused, safe.Refused, OSError) as e:
             self._fail(e, back)
         for y in mods:
+            if y.kind == "separator":
+                self.history.add("separator deleted", mod=_bare(y.name), priority=y.priority,
+                                 why="on the Modlist page; what stood under it stays, and its folder is kept by ModTrap, beside MO2's mods folder")
+                continue
             self.history.add("mod uninstalled", mod=y.name, priority=y.priority, was="enabled" if y.enabled else "disabled",
                              original=fold(y.name) in original, plugins=[{"name": d["name"], "kind": d["kind"], "position": d["position"]} for d in drop if d["mod"] == y.name],
                              why="on the Modlist page; its folder is kept by ModTrap, beside MO2's mods folder")
+        if all(y.kind == "separator" for y in mods):
+            return self._done("Deleted the separator “%s”%s" % (_bare(mods[0].name), " and %d more" % (len(mods) - 1) if len(mods) > 1 else ""))
         text = "Uninstalled “%s”%s" % (mods[0].name, " and %d more" % (len(mods) - 1) if len(mods) > 1 else "")
         if drop:
             text += ": %d plugin%s left the load order" % (len(drop), "" if len(drop) == 1 else "s")
@@ -607,6 +614,9 @@ class ListJob:
                                  why="a change on the Modlist page was undone")
         if op == "uninstall":
             for x in rec["mods"]:
+                if x.get("kind") == "separator":
+                    self.history.add("separator put back", mod=_bare(x["name"]), priority=x["priority"], why="its deletion was undone: its folder is in MO2's mods folder again")
+                    continue
                 self.history.add("mod put back", mod=x["name"], priority=x["priority"], why="an uninstall was undone: its folder is in MO2's mods folder again")
         if op == "rename":
             self.history.add("%s renamed" % rec.get("kind", "separator"), mod=_bare(rec["old"]), was=_bare(rec["new"]), now=_bare(rec["old"]), why="a rename was undone")

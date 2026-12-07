@@ -25,6 +25,7 @@ from .instance import Instance, fold
 log = logbook.get("tool")
 TIME_LIMIT = 8 * 60 * 60
 WATCH_FILES = 60_000
+MESSAGE_GRACE = 1              # seconds the tool must be gone before a message MO2 stops at is closed: it is closed as it shows (WHY§163)
 MO2_STAYS = 30                 # seconds a MO2 whose message was closed may take to go, before the run counts as ended
 PRESS_AFTER = 8.0              # seconds a tool's window is given before ModTrap looks for its run button
 PRESS_EVERY = 4.0              # and between two looks
@@ -307,7 +308,7 @@ class ToolJob:
                 # such a message is closed, as a click on its X does; a MO2 that waits for something else is
                 # waited for as before.
                 gone_since = gone_since or time.time()
-                if time.time() - gone_since > self._grace:
+                if time.time() - gone_since >= min(self._grace, MESSAGE_GRACE):
                     try:
                         hit = self._dismiss(dryrun.MO2_EXE)
                     except Exception:

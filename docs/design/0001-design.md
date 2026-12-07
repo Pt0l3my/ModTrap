@@ -1656,3 +1656,34 @@ for: a command may be handed to it, as before (§7).
 The dry run (`dryrun.Job`) and the demaster's run (`Demaster.run_xedit`) take xEdit for closed only once it was
 seen running and has been gone for `GONE_GRACE`; where the command's own program has ended and no xEdit was ever
 seen for `NEVER_SEEN` seconds, the run ends with "xEdit did not start".
+
+## 52. The transfer's rows follow the mods folder; a refused change is waited out; a separator is deleted (MT93, WHY§163)
+
+`Api.transfer_state`, with rows: `there` of a row is whether the open modlist's mods folder holds a folder of
+that name at this moment (`Api._folders_now`: one listing; the model's own names where it cannot be listed).
+`stale` is true where, for any row, that differs from what the model read (`folder is not None`), and the
+modlist is not being read.
+
+The page: `xferLoad(true)` is called when the other modlist is ready, after a transfer, when `state.loaded`
+changed since the rows came (`xfer.leftFor`), and when the tab is shown. On `stale`, with no transfer going, it
+asks for `/api/rescan` once for that reading, at most once a minute, and at most three times in a row. `xferRescan` (the tab's "Rescan"):
+`/api/rescan`, then `/api/transfer/open` with the same folder and profile. The left list keeps its scroll where
+the same reading of the other modlist is shown again.
+
+`settledApi(path, body)`: waits for `bulkSettled`, asks, and on a refusal that matches `BEING_READ` waits and
+asks again (120 times at most). Used for `/api/transfer/place` and for `/api/add/run` in a transfer's lot, a row
+of installs, and a single install.
+
+`Changes.list_uninstall` and `ListJob.uninstall` take separators as well as mods. A separator is never counted
+among the modlist's original parts or the unknown ones, and no plugin plan is made for it. Its record has
+`kind: "separator"`; the History events are "separator deleted" and, on undo, "separator put back". Where every
+entry of the job is a separator its text is "Deleted the separator …". The page: `deleteSeparator` from
+`sepMenu`.
+
+`Api._leave_alone` asks `_leave_alone_spec(exe, shown=False)`: the tool's programs whether or not its newest log
+shows the crash; the words and the History's reason say which. With the setting off and no crash shown it
+returns nothing. `_worth_again` still asks with `shown=True`.
+
+`toolrun.MESSAGE_GRACE` (1 s): once the tool is gone for that long, MO2's message is asked to close at every
+poll. The run still ends only when MO2 has gone and the tool has been gone for `GONE_GRACE`, or `MO2_STAYS`
+after the message was closed.

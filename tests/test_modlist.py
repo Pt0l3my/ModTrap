@@ -337,14 +337,40 @@ class TheModlistPage(unittest.TestCase):
         self.assertEqual((job["op"], job["mods"], job["kept"].replace("\\", "/")), ("uninstall", ["Lantern"], listjob.REMOVED + "/" + got["job"]))
         self.api.post("/api/jobs/clear", {})                                                 # clearing the job list does not touch it
         self.assertEqual(self.api.get("/api/history", {})[1]["list_jobs"][0]["job"], got["job"])
-        for bad in ({"mods": ["Gear_separator"]}, {"mods": ["Nobody"]}):
-            with self.assertRaises(api.Bad):
-                self.post("/api/list/uninstall", bad)
+        with self.assertRaises(api.Bad):
+            self.post("/api/list/uninstall", {"mods": ["Nobody"]})
         self.post("/api/list/undo", {"job": got["job"]})
         self.assertEqual((self.lists(), (other / "modlist.txt").read_bytes()), (before, second))
         self.assertTrue((self.root / "mods" / "Lantern" / "Lantern.esp").is_file())
         self.assertFalse((self.root / listjob.REMOVED).exists())
         self.assertEqual([e[0] for e in self.events()[-2:]], ["mod put back", "reverted"])
+
+    def test_a_separator_is_deleted_alone_and_put_back_from_the_history(self):
+        """MT93: the separator alone, moved aside as a mod is (MT66). What stood under it stays where it is, in
+        every profile; nothing is asked about plugins or the modlist's own parts; its Revert puts it back."""
+        other = self.root / "profiles" / "Second"
+        fx.write(other / "modlist.txt", (self.pdir / "modlist.txt").read_bytes())
+        self.api.open(str(self.root), wait=True)
+        before, second = self.lists(), (other / "modlist.txt").read_bytes()
+        self.assertIn(b"Gear_separator\r\n", second)
+        mods = [(x.name, x.enabled) for x in instance.load(self.root).mods if x.kind == "mod"]
+        asked = self.post("/api/list/uninstall", {"mods": ["Gear_separator"]})
+        self.assertEqual((asked["done"], asked["ask"], asked["original"], asked["unknown"]), (False, False, [], []))
+        self.assertEqual(self.lists(), before)
+        got = self.post("/api/list/uninstall", {"mods": ["Gear_separator"], "sure": True})
+        self.assertEqual(got["text"], "Deleted the separator “Gear”")
+        inst = instance.load(self.root)
+        self.assertIsNone(inst.mod("Gear_separator"))
+        self.assertEqual([(x.name, x.enabled) for x in inst.mods if x.kind == "mod"], mods)     # every mod as it was, in its order
+        self.assertFalse((self.root / "mods" / "Gear_separator").exists())
+        self.assertTrue((self.root / listjob.REMOVED / got["job"] / "Gear_separator").is_dir())  # moved, not deleted
+        self.assertNotIn(b"Gear_separator", (other / "modlist.txt").read_bytes())
+        self.assertEqual((self.lists()["plugins.txt"], self.lists()["loadorder.txt"]), (before["plugins.txt"], before["loadorder.txt"]))
+        self.assertEqual(self.events()[-1][0], "separator deleted")
+        self.post("/api/list/undo", {"job": got["job"]})
+        self.assertEqual((self.lists(), (other / "modlist.txt").read_bytes()), (before, second))
+        self.assertTrue((self.root / "mods" / "Gear_separator").is_dir())
+        self.assertEqual([e[0] for e in self.events()[-2:]], ["separator put back", "reverted"])
 
     def test_a_mod_that_came_with_the_modlist_is_named_as_such_before_it_is_uninstalled(self):
         rows = [{"mod": "Lantern", "origin": "list"}, {"mod": "Thistle", "origin": "added"}, {"mod": "Beacon", "origin": ""}]

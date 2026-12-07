@@ -109,6 +109,33 @@ class Transfer(unittest.TestCase):
                           ("Reed", "mod", True, False), ("Moss", "mod", False, False), ("Thorn", "mod", True, False)])
         self.assertEqual(self.api.post("/api/transfer", {"rows": False})[1]["rows"], None)
 
+    def test_already_there_is_what_the_open_modlists_mods_folder_holds_now(self) -> None:
+        """MT93: a mod transferred and then taken out again is free again, with no word of the owner's needed. What
+        is "there" is read in the open modlist's mods folder each time the rows are asked for, never in what
+        ModTrap read a while ago or transferred once; and where the two differ, the page is told to read again."""
+        import shutil
+        st = self.opened()
+        got = {r["name"]: r["there"] for r in st["rows"]}
+        self.assertEqual((got["Quill"], got["Reed"], st["stale"]), (True, False, False))
+        # Uninstalled through ModTrap (MT66): its folder left the mods folder, and the row says so at once.
+        self.api.post("/api/list/uninstall", {"mods": ["Quill"], "sure": True})
+        self.ready()
+        st = self.api.post("/api/transfer", {})[1]
+        self.assertEqual(({r["name"]: r["there"] for r in st["rows"]}["Quill"], st["stale"]), (False, False))
+        # A folder that came outside ModTrap (MO2, Windows): the row follows the folder, and the page is told
+        # that the open modlist is to be read again before anything goes over.
+        shutil.copytree(self.other / "mods" / "Reed", self.root / "mods" / "Reed")
+        st = self.api.post("/api/transfer", {})[1]
+        self.assertEqual(({r["name"]: r["there"] for r in st["rows"]}["Reed"], st["stale"]), (True, True))
+        self.api.post("/api/rescan", {})
+        self.ready()
+        st = self.api.post("/api/transfer", {})[1]
+        self.assertEqual(({r["name"]: r["there"] for r in st["rows"]}["Reed"], st["stale"]), (True, False))
+        # And one that went: free again, and the same word to the page.
+        shutil.rmtree(self.root / "mods" / "Reed")
+        st = self.api.post("/api/transfer", {})[1]
+        self.assertEqual(({r["name"]: r["there"] for r in st["rows"]}["Reed"], st["stale"]), (False, True))
+
     def test_mods_and_a_separator_go_over_in_their_order_with_what_modtrap_knows_of_them(self) -> None:
         """MT89, the owner: "When a mod (or mods) get transferred, also transfer source and other information
         modtrap has." """

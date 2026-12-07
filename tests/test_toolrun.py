@@ -135,6 +135,39 @@ class Tools(unittest.TestCase):
         self.assertGreaterEqual(calls["dismissed"], 1)
         self.assertIn("which ModTrap closed", "\n".join(x["text"] for x in logbook.lines_after(0)[0]))
 
+    def test_mo2s_message_is_closed_as_it_shows_not_after_the_wait_for_the_tool_to_be_gone_for_good(self) -> None:
+        """WHY§163: the wait that tells a tool gone for good from one that starts again (seconds) is not the wait
+        before MO2's message is closed. The message was left standing for all of it; it is asked to close from
+        the first second the tool is gone."""
+        self.assertLessEqual(toolrun.MESSAGE_GRACE, 1)
+        gone = Path(self.tmp.name) / "message closed"
+        os.environ["FAKE_TOOL_UNTIL"] = str(gone)
+        os.environ["FAKE_TOOL_WRITES"] = str(self.root / "mods" / "Tool Output" / "Generated.esp")
+        calls = {"n": 0, "at": 0.0, "gone": 0.0}
+
+        def running(image):
+            calls["n"] += 1
+            if calls["n"] > 5 and not calls["gone"]:
+                calls["gone"] = time.time()
+            return 1 < calls["n"] <= 5
+
+        def dismiss(image):
+            calls["at"] = calls["at"] or time.time()
+            gone.write_bytes(b"")
+            return True
+
+        old = toolrun.MESSAGE_GRACE
+        toolrun.MESSAGE_GRACE = 0.05
+        try:
+            job = toolrun.ToolJob(instance.load(self.root), "Invented Patcher", [], launcher=self.launch, running=running,
+                                  poll=0.03, dismiss=dismiss, grace=2.0)
+            job.start()
+            job.join(15)
+        finally:
+            toolrun.MESSAGE_GRACE = old
+        self.assertEqual(job.state, "done")
+        self.assertLess(calls["at"] - calls["gone"], 1.0)                    # long before the two seconds of the other wait
+
     def test_a_mo2_that_waits_for_something_else_is_waited_for(self) -> None:
         """No message to close: ModTrap does not decide that the run is over while MO2 still stands."""
         os.environ["FAKE_TOOL_SECONDS"] = "0.8"
@@ -241,6 +274,7 @@ class Tools(unittest.TestCase):
         import json
         from modtrap import toolfit
         tool_dir = self._framework()
+        self.api.post("/api/settings", {"name": "mo2_leave_alone", "value": False})          # MT32's own step has its own test
         f = tool_dir / "PipelineSettings.json"
         before = f.read_bytes()
         self.assertEqual(toolfit.check(tool_dir), [{"profile": "Invented", "was": {"mutagen": "0.11.0", "synthesis": "1.3.0"},
@@ -512,6 +546,33 @@ class Tools(unittest.TestCase):
         self.api.post("/api/tool/start", {"title": "Synthesis"})
         self.assertIn("Left as it is", " ".join(self.ended()["before"]))
         self.assertEqual(ini.read_bytes(), before)
+
+    def test_the_compiler_is_on_mo2s_list_before_the_tools_first_start_in_a_modlist(self) -> None:
+        """MT32's note of 2026-12-07, WHY§163: a modlist new to this PC has no log of the tool showing the crash.
+        Waiting for one cost a failed first run in every such modlist: the compiler is added before the first
+        start, kept and recorded as before. With the setting off and no log showing the crash, nothing is said."""
+        from modtrap import mo2fix
+        tool_dir = self._framework(versions=("0.10.0", "1.2.3"), log_lines=["x [INF] Mutagen version: 0.10.0", "x [INF] Synthesis version: 1.2.3"])
+        ini = self.root / "ModOrganizer.ini"
+        before = ini.read_bytes()
+        self.assertEqual(mo2fix.missing(self.root, ["csc.exe", "VBCSCompiler.dll"]), ["csc.exe", "VBCSCompiler.dll"])
+        self.api.post("/api/settings", {"name": "mo2_leave_alone", "value": False})
+        self.api.post("/api/tool/start", {"title": "Synthesis"})
+        self.assertEqual(self.ended()["before"], [])
+        self.assertEqual(ini.read_bytes(), before)
+        self.api.post("/api/settings", {"name": "mo2_leave_alone", "value": True})
+        self.api.program_paths = lambda image: []                                          # MO2 is known to be closed
+        self.api.post("/api/tool/start", {"title": "Synthesis"})
+        said = " ".join(self.ended()["before"])
+        self.assertIn("It builds its patchers with a compiler that crashes when started inside MO2", said)
+        self.assertIn("ModTrap added csc.exe and VBCSCompiler.dll to that list", said)
+        self.assertEqual(mo2fix.missing(self.root, ["csc.exe", "VBCSCompiler.dll"]), [])
+        ev = next(e for e in self.api.get("/api/history", {})[1]["events"] if e["kind"] == "mo2 settings changed")
+        self.assertIn("added before its first start", ev["why"])
+        kept = [k for k in (self.api.store.dir(self.api.session.id) / "tool-settings").iterdir() if k.name.endswith("ModOrganizer.ini")]
+        self.assertEqual([k.read_bytes() for k in kept], [before])
+        self.api.post("/api/tool/start", {"title": "Synthesis"})                              # named now: nothing more
+        self.assertEqual(self.ended()["before"], [])
 
     def test_a_refusal_of_the_kind_that_passes_is_a_reason_for_one_more_start(self) -> None:
         tool_dir = self._framework(versions=("0.10.0", "1.2.3"), log_lines=[

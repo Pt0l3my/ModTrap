@@ -325,7 +325,7 @@ const SETTING_TEXT = [
   ["downloads_move", "Move a mod's download from the browser's folder into ModTrap's downloads folder", "A file you download for an update in your browser lands in the browser's Downloads folder. On: ModTrap moves it into its own downloads folder (see the Downloads tab), where it is kept with where it came from and found again instead of being downloaded twice. Off: ModTrap copies it there and leaves yours where it is. A file in MO2's own downloads folder is always used from there and never moved."],
   ["settings_tidy", "After a demaster, take out of other mods' settings files what was only there for the mod", "Settings files of other mods can name a plugin of the mod you took out. Most such lines need nothing done. Two kinds ModTrap can deal with itself: a section headed by the plugin's name (it goes, with the lines under it), and the part of a distributor's line that leaves the mod's things out (that part goes, the rest of the line stays). On: ModTrap does both by itself once the demaster is in place. Off: the Steps tab offers a button for each file. Either way a copy of the file as it was is kept with the demaster, its Revert puts the file back, and the History has it. A file a tool makes (in its output mod) is left to the tool's next run; a file in the game's own folder is never changed; a line ModTrap does not know the meaning of is taken out only when you press its button."],
   ["tidy_lists", "Before a tool is started, take plugins without a file off MO2's plugin lists", "When a mod is disabled, its plugins stay named in MO2's two plugin lists until MO2 next writes them, and a MO2 started for one run does not always get to. A tool that reads the list (Synthesis does) then refuses to run: “Load order had mods that were missing”. With this on, ModTrap takes those lines off both lists before it starts a tool, as MO2 itself does: only with MO2 closed, as one change in the History with its Undo. Nothing else in the lists is touched."],
-  ["mo2_leave_alone", "When a tool's compiler crashes inside MO2, have MO2 leave the compiler alone", "MO2 hooks every program a tool starts, so that it sees the modlist's files. Synthesis starts the C# compiler to build its patchers; the compiler reads nothing of the modlist, and on some PCs it crashes when hooked. MO2 has its own list of programs it leaves alone (Settings, Workarounds, Executables Blacklist). On: when Synthesis's own log shows the compiler crashing, ModTrap adds the compiler (csc.exe and VBCSCompiler.dll) to that list in MO2's settings file, with MO2 closed and a copy of the file kept with the session, and the row of tools starts Synthesis once more. Off: ModTrap only says so."],
+  ["mo2_leave_alone", "Have MO2 leave alone the compiler that crashes inside it", "MO2 hooks every program a tool starts, so that it sees the modlist's files. Synthesis starts the C# compiler to build its patchers; the compiler reads nothing of the modlist, and on some PCs it crashes when hooked. MO2 has its own list of programs it leaves alone (Settings, Workarounds, Executables Blacklist). On: before Synthesis is started, ModTrap adds the compiler (csc.exe and VBCSCompiler.dll) to that list in MO2's settings file if it is not on it, with MO2 closed and a copy of the file kept with the session: before the first start too, so that the first run in a modlist new to this PC does not fail for it. Off: ModTrap changes nothing, and says so when Synthesis's own log shows the compiler crashing."],
   ["script_props", "Take script properties that point at the mod out", "A script on another plugin's record can point at a record of the mod. On: that property is taken out, as a list entry is; the script then finds nothing there. Off: such a plugin is left to you, and the mod stays enabled until you have dealt with it. Takes effect at the next dry run."],
 ];
 function renderSettings() {
@@ -2503,7 +2503,7 @@ function renderSave() {
 // --- the History tab (MT15, DESIGN§12) ------------------------------------------------------------------------------
 
 const HISTORY_WORDS = { "mod disabled": "Mod disabled", "mod enabled": "Mod enabled", "mod added": "Mod added", "plugin deactivated": "Plugin deactivated",
-  "plugin activated": "Plugin activated", "plugin moved": "Plugin moved", "plugin grouped": "Plugin's group", "mod moved": "Mod moved", "separator moved": "Separator moved", "separator renamed": "Separator renamed", "mod renamed": "Mod renamed", "mod uninstalled": "Mod uninstalled", "mod put back": "Mod put back", "plugin demastered": "Plugin demastered", "plugin off the lists": "Plugin taken off the lists", "settings file changed": "Settings file changed", "plugin back on the lists": "Plugin back on the lists", "reverted": "Reverted", "revert finished": "Revert finished", "tool settings changed": "A tool's settings changed", "mo2 settings changed": "MO2's settings changed", "tool ran": "Tool run", "verified": "Checked" };
+  "plugin activated": "Plugin activated", "plugin moved": "Plugin moved", "plugin grouped": "Plugin's group", "mod moved": "Mod moved", "separator moved": "Separator moved", "separator renamed": "Separator renamed", "mod renamed": "Mod renamed", "mod uninstalled": "Mod uninstalled", "mod put back": "Mod put back", "separator deleted": "Separator deleted", "separator put back": "Separator put back", "plugin demastered": "Plugin demastered", "plugin off the lists": "Plugin taken off the lists", "settings file changed": "Settings file changed", "plugin back on the lists": "Plugin back on the lists", "reverted": "Reverted", "revert finished": "Revert finished", "tool settings changed": "A tool's settings changed", "mo2 settings changed": "MO2's settings changed", "tool ran": "Tool run", "verified": "Checked" };
 
 function historyLine(e) {
   const bits = [];
@@ -3252,6 +3252,25 @@ function uninstallMod(name) {
   });
 }
 
+// A separator deleted (MT93): the separator alone, as a mod is uninstalled (MT66). What stood under it stays, and
+// stands under the separator before it from then on; its folder is kept whole by ModTrap, and the Revert puts it back.
+function deleteSeparator(name, under) {
+  if (!state.changes) { toast(NO_CHANGES); return Promise.resolve(false); }
+  return listDo(async () => {
+    try {
+      if (mo2Blocks()) return false;
+      await api("/api/list/uninstall", { mods: [name] });
+      const text = "Delete the separator “" + bare(name) + "”?\n\nOnly the separator goes: " + (under ? plural(under, "mod under it stays", "mods under it stay") + " in the list, where " + (under === 1 ? "it is" : "they are") + ": under the separator before this one, or under none if this is the first." : "it has nothing under it.")
+        + "\n\nModTrap takes its line out of MO2's mod list, in every profile, and moves its folder out of MO2's mods folder into a folder of its own beside it (“ModTrap - removed mods”). Nothing is deleted for good: the History's “Revert” puts it back.";
+      if (!await modalBox(text, { yes: "Delete separator", no: "Keep it" })) return false;
+      const done = await api("/api/list/uninstall", { mods: [name], sure: true });
+      state.historyText = "";
+      listChanged(done.text + ". It is in the History, with its Revert.");
+      return true;
+    } catch (e) { toast(e.message); return false; }
+  });
+}
+
 // A separator's menu: on the Modlist page it names, adds and switches; on Pick mods a separator has none.
 function sepMenu(ev, g) {
   if (picking()) return;
@@ -3262,6 +3281,7 @@ function sepMenu(ev, g) {
   menuAt(ev.clientX, ev.clientY, bare(g.sep.name), [
     { text: "Rename separator…", off, note: note || "Its folder in MO2's mods folder and its line in every profile's list, as MO2 itself renames one", run: () => renameSeparator(g.sep.name) },
     { text: "Add separator below…", off, note: note || "Right below this separator, above its mods", run: () => addSeparator(g.sep.name) },
+    { text: "Delete separator…", off: off || !g.sep.listed, note: note || "The separator alone: what stands under it stays in the list. The History's Revert puts it back", run: () => deleteSeparator(g.sep.name, g.mods.filter((m) => m.listed).length) },
     null,
     { text: "Enable all under it" + (offs.length ? " (" + offs.length + ")" : ""), off: off || !offs.length, note, run: () => listSet(offs, true) },
     { text: "Disable all under it" + (ons.length ? " (" + ons.length + ")" : ""), off: off || !ons.length, note, run: () => listSet(ons, false) },
@@ -5960,6 +5980,16 @@ async function bulkSettled() {
     await sleep(300);
   }
 }
+// A change asked for while ModTrap is still reading something of its own is refused (WHY§92). Between the wait above
+// and the asking, the page's own look at the steps can begin such a reading: so the refusal is waited out and the
+// change asked for again, rather than the whole run stopped by it (WHY§163).
+async function settledApi(path, body) {
+  for (let i = 0; ; i++) {
+    await bulkSettled();
+    try { return await api(path, body); }
+    catch (e) { if (i >= 120 || !BEING_READ.test(e.message)) throw e; await sleep(500); }
+  }
+}
 async function bulkLot(ids, before) {
   const body = { mods: [], staged: ids, before };
   await bulkSettled();
@@ -5973,7 +6003,7 @@ async function bulkLot(ids, before) {
   if (d.failed) throw new Error(d.failed);
   const needs = (d.steps || []).find((s) => s.key === "needs");
   if (needs && needs.state !== "done") throw new Error("something it needs is not there: " + needs.items.map((i) => i.text).slice(0, 2).join(" "));
-  await api("/api/add/run", body);
+  await settledApi("/api/add/run", body);
   await bulkSettled();
 }
 async function bulkRun(before) {
@@ -6464,7 +6494,7 @@ async function installNow(before) {
   state.addText = "";
   pollAdd(true);
   try {
-    const ran = await api("/api/add/run", body);
+    const ran = await settledApi("/api/add/run", body);
     const done = Object.values(state.stagedInfo || {}).filter((r) => (state.staged || []).includes(r.id) && r.state === "ready");
     toast("Installed" + (done.length === 1 ? ": “" + done[0].name + "”" : "") + ". ModTrap is reading the modlist again; it is under “Installed lately” below." + (ran.removed ? " " + removedWords(ran.removed) : ""));
     state.addPlace = null;
@@ -7062,7 +7092,7 @@ function showTab(name) {
   if (name === "updates") loadUpdates();
   if (name === "updater") { renderUpdater(); pollUpdater(true); }
   if (name === "installed") loadInstalled();
-  if (name === "transfer") renderXfer();
+  if (name === "transfer") { if (!xfer.run) xfer.leftFor = null; renderXfer(); }        // shown again: what is there now, asked anew
   if (name !== "mods" && state.placing) endPlacement();
   if (pane !== "mods" && !split) dragEnd();
   if (name === "downloads") loadDownloads();
@@ -7344,7 +7374,7 @@ function xferRow(r, i, left) {
   const row = el("div", { class: "xrow" + (sep ? " sep" : "") + (!sep && !r.enabled ? " off" : "") + (left && r.there ? " there" : ""), "data-name": r.name, "data-i": String(i) },
     el("span", { class: "xnum", text: sep ? "" : String(r.priority) }), el("span", { class: "xname", text: sep ? bare(r.name) : r.name }),
     !sep && !r.enabled ? el("span", { class: "tag", text: "disabled" }) : null,
-    left && r.there ? el("span", { class: "tag", text: sep ? "separator is there" : "already there" }) : null,
+    left && r.there ? el("span", { class: "tag", text: sep ? "separator is there" : "already there", title: "The open modlist's mods folder holds a " + (sep ? "separator" : "mod") + " of this name right now" }) : null,
     left && r.link ? el("span", { class: "tag good", text: "source link", title: "ModTrap holds a source link for this mod: it goes with the mod" }) : null);
   if (left && xferCan(r)) row.draggable = true;
   return row;
@@ -7353,8 +7383,8 @@ function xferFilter(box, text) {
   const q = fold(text.trim());
   for (const row of box.children) row.hidden = !!q && !fold(row.dataset.name || "").includes(q);
 }
-function xferLeft() {
-  const box = $("transfer-left"), d = xfer.data;
+function xferLeft(keep) {
+  const box = $("transfer-left"), d = xfer.data, at = box.scrollTop, had = box.querySelector(".xrow") !== null;
   if (!d || d.state !== "ready") {
     box.replaceChildren(el("p", { class: "empty", text: !d || d.state === "none" ? "Choose the modlist to transfer from above: one ModTrap has opened before, or Browse… for its folder." : d.state === "reading" ? "Reading…" : d.error }));
     return;
@@ -7362,7 +7392,8 @@ function xferLeft() {
   box.replaceChildren(...xfer.rows.map((r, i) => xferRow(r, i, true)));
   xferFilter(box, $("transfer-find-from").value);
   xferPaintSel();
-  box.scrollTop = box.scrollHeight;                     // a list begins at its bottom, where the newest mods are (MT79)
+  if (keep && had) box.scrollTop = at;                  // the same modlist, asked again: it stays where it was scrolled
+  else box.scrollTop = box.scrollHeight;                // a list begins at its bottom, where the newest mods are (MT79)
 }
 function xferRight() {
   const box = $("transfer-right");
@@ -7402,13 +7433,31 @@ async function xferLoad(rows) {
   try { d = await api("/api/transfer", { rows: !!rows }); } catch (e) { return; }
   const had = xfer.data;
   if (d.state === "ready" && !d.rows && (!had || had.gen !== d.gen || had.state !== "ready")) { xferLoad(true); return; }
-  if (d.rows) { xfer.rows = d.rows; xfer.sel = new Set([...xfer.sel].filter((n) => d.rows.some((r) => r.name === n))); }
+  if (d.rows) { xfer.rows = d.rows; xfer.sel = new Set([...xfer.sel].filter((n) => d.rows.some((r) => r.name === n && !r.there))); xfer.leftFor = state.loaded; }
   else if (d.state !== "ready") { xfer.rows = []; xfer.sel = new Set(); }
+  const same = !!had && had.state === "ready" && d.state === "ready" && had.gen === d.gen && had.folder === d.folder;
   xfer.data = d;
   xferKnown();
-  if (d.rows || d.state !== "ready") xferLeft();
+  if (d.rows || d.state !== "ready") xferLeft(same);
   xferHead();
   if (d.state === "reading") xfer.timer = setTimeout(() => xferLoad(false), 700);
+  // The open modlist's mods folder no longer holds what ModTrap read of it (a mod deleted or added in MO2 or in
+  // Windows): it is read again, once, and the rows come anew when that is done (MT93).
+  if (d.rows && !d.stale) xfer.staleN = 0;
+  if (d.stale && !xfer.run && state.status === "ready" && xfer.staleFor !== state.loaded && (xfer.staleN || 0) < 3 && Date.now() - (xfer.staleAt || 0) > 60000) {
+    xfer.staleFor = state.loaded; xfer.staleAt = Date.now(); xfer.staleN = (xfer.staleN || 0) + 1;      // never a round of readings without end
+    try { state.gen = (state.gen || 0) + 1; await api("/api/rescan", {}); state.status = "reading"; } catch (e) { /* a dry run is going: the Rescan button is there */ }
+  }
+}
+// Both modlists read again from their files (MT93): the open one, and the one to transfer from.
+async function xferRescan() {
+  if (xfer.run) { toast("A transfer is going."); return; }
+  const d = xfer.data;
+  try { state.gen = (state.gen || 0) + 1; await api("/api/rescan", {}); state.status = "reading"; } catch (e) { toast(e.message); return; }
+  xfer.leftFor = null;
+  if (d && d.folder && d.state !== "reading") { try { await api("/api/transfer/open", { folder: d.folder, profile: d.profile || "" }); } catch (e) { toast(e.message); } }
+  xferLoad(false);
+  toast("Reading both modlists again…");
 }
 async function xferOpen(folder, profile) {
   if (!folder) return;
@@ -7420,7 +7469,10 @@ async function xferOpen(folder, profile) {
 function renderXfer() {
   if (state.status !== "ready") return;
   xferRight();
-  if (!xfer.data) xferLoad(false); else xferHead();
+  if (!xfer.data) xferLoad(false);
+  // The open modlist was read again (a change, a Revert, a Rescan): which mods are there is asked anew.
+  else if (xfer.data.state === "ready" && !xfer.run && xfer.leftFor !== state.loaded) { xfer.leftFor = state.loaded; xferLoad(true); }
+  else xferHead();
 }
 // A click on the left picks; with Ctrl it adds or takes away, with Shift it picks from the last click to this one.
 function xferClick(ev) {
@@ -7558,7 +7610,7 @@ async function xferLot(ids, before, say) {
   const needs = (d.steps || []).find((st) => st.key === "needs");
   if (needs && needs.state !== "done") throw new Error("something it needs is not there: " + needs.items.map((i) => i.text).slice(0, 2).join(" "));
   say("copying into MO2's mods folder, and writing MO2's lists");
-  await api("/api/add/run", body);
+  await settledApi("/api/add/run", body);
   say("reading the modlist again");
   await bulkSettled();
 }
@@ -7582,7 +7634,7 @@ async function xferRun(items, before) {
   const place = async (lot) => {
     mark(lot, "going");
     said(lot, "copying into MO2's mods folder, and writing MO2's list");
-    const got = await api("/api/transfer/place", { items: lot.map((x) => x.name), before });
+    const got = await settledApi("/api/transfer/place", { items: lot.map((x) => x.name), before });
     said(lot, "reading the modlist again");
     await bulkSettled();
     for (const n of got.placed) { ok.add(n); const l = line.get(n); mark([n], "done", l && l.kind === "separator" ? "added as a separator" : "copied; disabled, as it was there"); }
@@ -7647,6 +7699,7 @@ async function xferRun(items, before) {
   await xferLoad(true);
   tick();
 }
+$("transfer-rescan").addEventListener("click", xferRescan);
 $("transfer-left").addEventListener("click", xferClick);
 $("transfer-left").addEventListener("dragstart", xferDragStart);
 $("transfer-left").addEventListener("dragend", () => { xfer.dragging = false; xferAimClear(); });

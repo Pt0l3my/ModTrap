@@ -121,6 +121,9 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   leftover message itself).
   MT91 (what a settings file holds only for the mod is taken out by a button on the step, or by itself with a
   setting; a tool's own file waits for the tool).
+  MT93 (the transfer marks what the open modlist's mods folder holds now, has its own Rescan, and waits where
+  ModTrap is still reading; a separator can be deleted from its menu; MT32 amended: the compiler goes on MO2's
+  list before a tool's first start).
 - **Open.** MT92 (should ModTrap turn off the MO2 plugin that raises "Failed to run" after every run; recommended:
   no, the owner unticks it in MO2 if they do not use it). Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
@@ -759,6 +762,15 @@ it, on what ModTrap is for: "we only want our ModTrap to do its job flawlessly".
   page, is the way back.
 - After a tool closed without output, the row of tools starts it once more, at most twice, only for a stated
   reason.
+
+**Note, 2026-12-07.** The owner, of a modlist new to the PC: "first synthesis attempt failed (even though it had
+no blocking errors)". The log of that session: the first run ended after 70 seconds with the compiler crashing
+inside MO2 and no output written; ModTrap then added the compiler to MO2's list, and the second run wrote its
+files. Every modlist new to a PC begins without the entry, so the rule as first settled cost one failed run in
+each. Amended under the same freedom (WHY§163): for a tool whose data names such a compiler, ModTrap adds it
+**before the tool's first start**, not only once a log shows the crash. Everything else stands: only with MO2
+closed, a copy of MO2's settings file kept, the change in the History, the same setting to turn it off. With
+the setting off and no log showing the crash, nothing is said.
 
 ## MT33
 
@@ -2639,3 +2651,32 @@ message stay for good in 0.3.83 was ModTrap's own fault and is put right (WHY§1
 
 **Recommendation: A**, with the tick in MO2 if the owner does not use that plugin. B and C have ModTrap decide
 which of the owner's MO2 plugins run; B also writes MO2's settings twice for every run.
+
+## MT93
+
+**The transfer says what the open modlist holds now, has a Rescan, and waits rather than stops; a separator can be deleted** · *2026-12-07 · The owner's request*
+
+**Owner's words.** "the mod transfer failed between two modlists, then I deleted the transferred mods to try again,
+but now modtrap says they have are already on the other modlist (even after deletes). 1. add rescan for mod
+transfers. 2. make sure modtrap detects and states mods as "already transferred" that are actually on the other
+modlist, not that they have been transferred once. 3. The demaster worked fine except, first synthesis attempt
+failed (even though it had no blocking errors), and also that error was still showing up for synthesis. can you
+look into those?" And, the same hour: "and also, can you add right click option to delete separators as well?"
+
+**Settled** (DESIGN§52, WHY§163; the owner may overrule any of it):
+
+- **"Already there" is the mods folder as it is now.** Each time the rows of the other modlist are asked for,
+  ModTrap lists the open modlist's mods folder and marks a row by that: never by what was transferred once, and
+  never by what it read of the modlist a while ago. A mod taken out again is free again.
+- **The rows are asked for anew by themselves**: whenever the open modlist was read again (after an uninstall, a
+  Revert, the page's Rescan), and each time the tab is shown. Where the folder no longer holds what ModTrap read
+  (a mod deleted or added in MO2 or in Windows), the open modlist is read again by itself, once.
+- **A "Rescan" on the tab** reads both modlists again from their files: the open one and the one to transfer
+  from.
+- **A transfer waits, it does not stop.** A change that is refused because ModTrap is still reading something of
+  its own is waited out and asked for again: in a transfer, in a row of installs, and in a single install.
+- **A separator has "Delete separator…" in its menu.** The separator alone goes, the way a mod is uninstalled
+  (MT66): its line out of every profile's list, its folder moved, whole, beside MO2's mods folder, one change in
+  the History with its Revert. What stood under it stays in the list, where it was. Asked once.
+- **Point 3** is two things, both under earlier decisions: the failed first run of the tool (MT32, its note of
+  this day) and MO2's message after a run (MT92, still open; ModTrap now closes the message as it shows).

@@ -813,19 +813,23 @@ class Changes:
             m, job = self._list_job()
             for n in names:
                 x = m.instance.mod(n)
-                if x is None or x.kind != "mod":
-                    raise Bad("“%s” is not a mod of this modlist that can be uninstalled" % n)
+                if x is None or x.kind not in ("mod", "separator"):
+                    raise Bad("“%s” is not a mod or a separator of this modlist that can be taken out" % n)
+            seps = [n for n in names if m.instance.mod(n).kind == "separator"]      # a separator alone: what stands under it stays (MT93)
             rows = {r["mod"]: r for r in api._rows(m)}
-            original = [n for n in names if (rows.get(n) or {}).get("origin") == "list"]
-            unknown = [n for n in names if (rows.get(n) or {}).get("origin", "") == ""]
-            live = [n for n in names if m.instance.mod(n).enabled]
+            original = [n for n in names if n not in seps and (rows.get(n) or {}).get("origin") == "list"]
+            unknown = [n for n in names if n not in seps and (rows.get(n) or {}).get("origin", "") == ""]
+            live = [n for n in names if n not in seps and m.instance.mod(n).enabled]
             try:
                 plan = loadcheck.plan_set(m, live, False, read=api._cache.read) if live else {"mods": [], "plugins": [], "ask": False, "warnings": []}
             except loadcheck.Refused as e:
                 raise Bad(str(e)) from None
             if body.get("sure") is not True:
                 return {"done": False, "ask": plan["ask"], "plan": plan, "original": original, "unknown": unknown}
-            log.info("uninstalling %d mod(s): %s%s", len(names), ", ".join(names[:5]), " (part of the modlist as it came: %s)" % ", ".join(original[:5]) if original else "")
+            if len(seps) == len(names):
+                log.info("deleting %d separator(s): %s", len(names), ", ".join(names[:5]))
+            else:
+                log.info("uninstalling %d mod(s): %s%s", len(names), ", ".join(names[:5]), " (part of the modlist as it came: %s)" % ", ".join(original[:5]) if original else "")
             try:
                 done = job.uninstall(names, set(original))
             except listjob.Refused as e:

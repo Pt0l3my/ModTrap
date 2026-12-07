@@ -33,7 +33,8 @@ you to the Mods tab for the place, and the mods go in from there in the list's o
 Mods of another modlist come over through the "Transfer mods" tab: the other modlist on the left, the open one on the
 right; pick mods on the left (a separator picks the mods under it too) and drag them to their place on the right. They
 are copied, each as it was there, with MO2's own record of it and what ModTrap knows of it; the other modlist is only
-read.
+read. A mod is marked "already there" by what the open modlist's mods folder holds at that moment, and the tab's
+"Rescan" reads both modlists again.
 
 When mods are taken out (a demaster), the steps say which tools must run again. Where reading a tool's plugin cannot
 say whether it holds something of the mod, the tool's step offers a check through xEdit (read-only, the whole load order loaded) that compares by what the fields mean; and a tool's step can be

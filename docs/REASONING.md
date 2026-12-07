@@ -185,6 +185,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 160 | 2026-12-07 | The framework's "mods that were missing": MO2 had not got to take the disabled mods' plugins off its lists | FACT | #tools #mo2 #demaster #probe |
 | 161 | 2026-12-07 | Taking "the line" out of a settings file would have left its section's lines under the wrong heading | METHOD | #steps #scanner #tools #safety |
 | 162 | 2026-12-07 | A run begun while the last run's MO2 still stood at its message was handed to that MO2, and given up on before xEdit showed | FACT | #mo2 #demaster #dryrun #process |
+| 163 | 2026-12-07 | "Already there" was what the page had fetched once; a transfer stopped at a refusal that only asked it to wait; the compiler step waited for a failed run | FACT | #transfer #page #tools #mo2 #modlist |
 
 ## Entries
 
@@ -4487,3 +4488,43 @@ them; the addresses were read by a session that can), and the time the second pa
   Settings, Plugins. That is the owner's choice of what their MO2 runs; asked as MT92.
 - Checked: tests (nothing handed to a MO2 of ModTrap's that stays; the run begins once it has gone; the two
   endings told apart). Not checked: on the owner's PC.
+
+### 163. "Already there" was what the page had fetched once; a transfer stopped at a refusal that only asked it to wait; the compiler step waited for a failed run
+
+`2026-12-07` · FACT · `#transfer #page #tools #mo2 #modlist` · refs: MT93, MT32, MT92, MT89, MT66, WHY§92, WHY§94, WHY§162, DESIGN§52
+
+- The owner, with a session file of 0.3.84 on a modlist new to the PC: the words of MT93.
+- FACT (the log, the transfer). One separator was placed, seven mods installed, two disabled mods placed. The
+  next install was refused: "ModTrap is still at work (looking into the ticked mods' folders and the tools'
+  plugins, for the steps)". The page took that for the mod's own fault, tried the mod alone, and the placing
+  after it was refused the same way, which stopped the transfer.
+- Why: the page waits until ModTrap has nothing of its own going, then asks for the change. In between, its own
+  round (every 2.5 s) asks for the steps, which begins a look into the ticked mods' folders once the modlist
+  has changed. The refusal (WHY§92) is right; taking it for a failure was not. METHOD: a change refused for
+  that reason is waited out and asked for again, wherever a row of changes is made.
+- FACT (the log and the code, "already there"). The owner uninstalled nine mods through ModTrap and pressed
+  Rescan. The server had read the modlist again each time. The Transfer tab's rows were fetched when the other
+  modlist was chosen and after a transfer, and at no other time: the marks on the page were minutes old. The
+  server's own mark was taken from its reading of the modlist, which is as old as the last change made through
+  ModTrap, and older than a folder deleted in MO2 or in Windows.
+- METHOD. The mark is read where the answer is: the open modlist's mods folder, listed when the rows are asked
+  for (one listing of one folder). The rows are asked for again whenever the open
+  modlist was read again and whenever the tab is shown. Where the folder and ModTrap's reading differ, the page
+  is told, and has the modlist read again, once: an install is planned against that reading.
+- FACT (the log, the tool). First run: 70 s, 14 lines of the C# compiler crashing while a patcher was built,
+  one "Access is denied", no output written. Before the second start ModTrap added the compiler to MO2's list
+  of programs it leaves alone (MT32); the second run took 292 s and wrote its files. The modlist was a new copy:
+  its MO2 settings did not have the entry, and MT32 as first settled acts only once a log shows the crash.
+  METHOD: the entry is added before the first start (MT32's note).
+- FACT (the log and the code, MO2's message). After each tool ModTrap closed MO2's message; it did so only once
+  the tool had been gone for the eight seconds that tell a tool gone for good from one that starts again. The
+  message stood for those seconds. Closing it needs no such wait: only a window of MO2's own with the
+  message's exact caption is asked to close. It is now asked from the first second the tool is gone. The
+  message itself is still raised (MT92).
+- A separator could not be deleted: the uninstall (MT66) took mods only. The same job now takes a separator: it
+  has no plugins and nothing depends on it; what stood under it keeps its lines.
+- Checked: tests (the mark follows the folder; the page is told when the two differ; the compiler is added
+  before a first start, and nothing is said with the setting off; the message is asked to close within the
+  second; a separator goes and comes back in every profile), and in a browser over invented modlists (rows
+  follow an uninstall by themselves; the tab's Rescan; a folder added outside ModTrap; the separator's menu).
+  Not checked: on the owner's PC.
