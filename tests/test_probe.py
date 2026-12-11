@@ -79,6 +79,22 @@ class Probing(unittest.TestCase):
         self.assertEqual(snapshot(self.root), self.before)
         self.assertEqual(p["reason"], "")                          # real work is now allowed
 
+    def test_a_modlist_at_the_games_limit_of_plugins_does_not_stop_the_probe(self) -> None:
+        """MT97: the limit is the game's, and the game is never started with the probe's test mods. A modlist that
+        has no room left for four more plugins still gets its probe, and so its demaster; the step says so."""
+        from modtrap import adding
+        kept = adding.FULL_SLOTS
+        adding.FULL_SLOTS = 3                                      # fewer than the list has: the test mods go over it
+        try:
+            p = self.run_probe()
+        finally:
+            adding.FULL_SLOTS = kept
+        self.assertEqual(p["state"], "passed", p)
+        self.assertEqual(set(self.results(p).values()), {"passed"})
+        self.assertIn("at the game's limit", next(s for s in p["steps"] if s["key"] == "write")["detail"])
+        self.assertIn("the probe goes on", "\n".join(x["text"] for x in logbook.lines_after(0)[0]))
+        self.assertEqual(snapshot(self.root), self.before)
+
     def test_real_work_waits_for_the_probe(self) -> None:
         data = zipped(NEW_MOD)
         rec = self.api.upload("Heather.zip", len(data), io.BytesIO(data))

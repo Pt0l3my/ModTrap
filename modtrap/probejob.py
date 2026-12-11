@@ -226,6 +226,18 @@ class Probe:
                 (staged / mod_name / n).write_bytes(files[n])
         extra = [adding.staged_mod(BAD_MOD, staged / BAD_MOD), adding.staged_mod(DEP_MOD, staged / DEP_MOD)]
         rep = adding.analyse(m, [], read=self._read, staged=extra, seconds=5.0)
+        # Room in the load order is the game's limit, and the game is never started with the test mods: xEdit loads
+        # only the plugins the probe names, and the mods are gone again when it ends. A modlist that is at the
+        # limit must not be kept from its demaster by the probe's four plugins (MT97): noted, not refused.
+        over = ""
+        needs = next((st for st in rep.get("steps", []) if st["key"] == "needs"), None)
+        if needs is not None and needs["state"] != "done" and needs["items"] and all(i.get("tag") == "no room" for i in needs["items"]):
+            needs["state"] = "done"
+            over = ("; the load order is at the game's limit, and the test plugins go over it for as long as the probe "
+                    "takes: no matter, the game is not started with them")
+            log.info("the probe: the modlist is at the game's limit of plugins, and the probe's own go over it while it runs. "
+                     "The game is not started with them, xEdit loads only the ones the probe names, and they are gone "
+                     "again when it ends: the probe goes on")
         try:
             pl = addjob.plan(m, rep, {n: {"root": str(staged / n), "archive": ""} for n in (BAD_MOD, DEP_MOD)})
             self._aj = addjob.AddJob(inst, m, pl, self.dir / "add", self.session_dir, self._closed)
@@ -233,7 +245,7 @@ class Probe:
         except addjob.Refused as e:
             raise Failed("write", str(e)) from None
         written = _lists(inst.root, inst.profile)
-        self._ok("write", "%d mods, %d plugins" % (len(done["mods"]), len(done["plugins"])))
+        self._ok("write", "%d mods, %d plugins%s" % (len(done["mods"]), len(done["plugins"]), over))
 
         # --- dry --------------------------------------------------------------------------------------------------
         self.now = "dry"

@@ -188,6 +188,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 163 | 2026-12-07 | "Already there" was what the page had fetched once; a transfer stopped at a refusal that only asked it to wait; the compiler step waited for a failed run | FACT | #transfer #page #tools #mo2 #modlist |
 | 164 | 2026-12-11 | The page rewrote its header every round with the text it already had; the stall watcher was silent in a browser without long-frame counts; a blocked demaster still ran the tools | FACT | #page #stutter #tools #demaster #updater |
 | 165 | 2026-12-11 | The 162 records were one condition, added by the merged patch itself; after a blocked install the page ran a tool from steps worked out before it, and opened MO2 | FACT | #dryrun #demaster #conditions #page #tools #mo2 #stutter |
+| 166 | 2026-12-11 | The probe was stopped by the game's plugin limit, which the probe never meets | FACT | #probe #demaster #loadorder |
 
 ## Entries
 
@@ -4613,3 +4614,21 @@ them; the addresses were read by a session that can), and the time the second pa
   heartbeat told. In about three hours of 0.3.86, four stalls, each one of 0.5 to 0.7 s, each in the round
   right after the modlist was read again ("its round: job"). None between. LIKELY: the stall every few seconds
   (WHY§164) is gone; the owner did not say. What is left costs half a second once after each reading.
+
+### 166. The probe was stopped by the game's plugin limit, which the probe never meets
+
+`2026-12-11` · FACT · `#probe #demaster #loadorder` · refs: MT97, MT96, WHY§70, XE02§6
+
+- The owner, on 0.3.87, with a picture: the probe "stopped · 0/7" at "ModTrap's two test mods go into MO2", with
+  "The game loads at most 254 full plugins; with these mods the modlist would have 258", and: "this should only
+  be a warning, the demaster process can be still done."
+- FACT (code). The probe puts its test mods in through the same add as a real mod (WHY§70), and that add
+  refuses where the load order would have more full plugins than the game loads. The modlist has 254; the test
+  mods bring four. The probe had to run again because 0.3.87 changed the dry run's script (MT96); it had passed
+  the day before, on the same list as it then was.
+- The limit is a fact about the game. The probe starts xEdit, with a list of its own plugins and their
+  masters, and takes its mods out again; the game is not started in between. The refusal protected nothing.
+- METHOD (MT97). In the probe, a need that is only "no room" is noted and passed. Checked: a test with the
+  limit set below what the list has; the probe passes, says so, and leaves the modlist as it was. Not checked:
+  on the owner's PC, where MO2 is started with more than 254 full plugins ticked for the length of the probe.
+  LIKELY harmless: MO2 warns of such a list and does not change it.

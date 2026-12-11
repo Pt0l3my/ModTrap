@@ -128,7 +128,8 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   tool). MT95 (a demaster that leaves a plugin to the owner holds the tools back and says what needs the owner; a
   mod that only repeats the mod's plugin is disabled with it). MT96 (a condition a patch added itself, which
   tests a thing of the mod: read by the script, taken out where that changes nothing, otherwise the owner's word
-  by one press; MO2 is not opened and no tool is run while a plugin is left to the owner).
+  by one press; MO2 is not opened and no tool is run while a plugin is left to the owner). MT97 (a modlist at
+  the game's limit of plugins still gets its probe).
 - **Open.** MT92 (should ModTrap turn off the MO2 plugin that raises "Failed to run" after every run; recommended:
   no, the owner unticks it in MO2 if they do not use it). Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
@@ -2775,3 +2776,20 @@ condition says.
   what follows), and anything that is not a condition.
 - **MO2 is not opened, and no tool is run, while a plugin is left to the owner** (MT95). The setting "Open MO2
   again when a demaster is in place" says that nothing is to be done in MO2.
+
+## MT97
+
+**A modlist at the game's limit of plugins still gets its probe** · *2026-12-11 · The owner's word*
+
+**Owner's words.** "this should only be a warning, the demaster process can be still done." (The picture: the
+probe stopped at its first step with "The game loads at most 254 full plugins; with these mods the modlist would
+have 258. Make room first".)
+
+**Settled** (WHY§166; the owner may overrule any of it):
+
+- The limit is the game's. The probe's two test mods are in MO2 only while the probe runs, the game is never
+  started with them, and xEdit loads only the plugins the probe names. Where the only thing against putting the
+  test mods in is room in the load order, the probe goes on, and its first step and the log say so.
+- Anything else the test mods would lack still stops the probe.
+- An install of a real mod is not changed by this: there the limit is what the game will meet, and "Install
+  mods" still asks for room first.
