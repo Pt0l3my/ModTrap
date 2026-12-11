@@ -471,6 +471,52 @@ class TheUpdater(unittest.TestCase):
         self.assertEqual(self.api.get("/api/updater", {})[1]["runs"], [])
         self.api.updater._starting.discard("Quill")
 
+    def test_updates_of_a_queue_are_begun_one_after_another(self):
+        """MT94: "Update all". The mods are begun in the order given, the next once none is going or waiting for
+        its download; one that is in the queue or going already is passed over; a page no press of the owner's
+        opened is offered on its row; one that cannot be begun gets a row with its reason; the queue can be emptied."""
+        up = self.api.updater
+        up.queue_poll = 0.02
+        up._starting.add("held for the test")                           # nothing is begun for now
+        got = self.api.post("/api/updater/queue", {"mods": ["Quill", "Quill", "No Such Mod", "Lantern"]})[1]
+        self.assertEqual((got["queued"], got["passed"], got["queue"]), (["Quill", "Lantern"], ["Quill", "No Such Mod"], ["Quill", "Lantern"]))
+        self.assertEqual(self.api.post("/api/updater/queue", {"mods": ["Lantern"]})[1]["queued"], [])           # in the queue already
+        time.sleep(0.2)
+        st = self.api.get("/api/updater", {})[1]
+        self.assertEqual((st["queue"], st["runs"], st["going"]), (["Quill", "Lantern"], [], True))
+        self.assertEqual(self.api.post("/api/updater/queue/clear", {})[1], {"left": ["Quill", "Lantern"]})
+        self.assertEqual(self.api.get("/api/updater", {})[1]["queue"], [])
+        # Begun one after another: the first waits for its download and holds the second back.
+        up._starting.discard("held for the test")
+        self.api.post("/api/updater/queue", {"mods": ["Quill", "Lantern"]})
+        for _ in range(300):
+            st = self.api.get("/api/updater", {})[1]
+            if st["runs"]:
+                break
+            time.sleep(0.02)
+        self.assertEqual(([r["mod"] for r in st["runs"]], st["queue"]), (["Quill"], ["Lantern"]))
+        run = st["runs"][0]
+        self.assertTrue(run["waits_page"] and run["needs_open"] and run["open"])          # its row offers the page
+        self.assertTrue(self.api.post("/api/updater/queue", {"mods": ["Quill"]})[1]["passed"] == ["Quill"])    # going already
+        time.sleep(0.3)
+        self.assertEqual(self.api.get("/api/updater", {})[1]["queue"], ["Lantern"])        # still held back
+        self.api.post("/api/updater/stop", {"run": run["id"]})
+        for _ in range(300):
+            st = self.api.get("/api/updater", {})[1]
+            if not st["queue"] and len(st["runs"]) == 2 and all(r["state"] not in ("going",) for r in st["runs"]):
+                break
+            time.sleep(0.02)
+        self.assertEqual(st["queue"], [])
+        second = next(r for r in st["runs"] if r["mod"] == "Lantern")
+        self.assertIn(second["state"], ("failed", "yours", "stopped"))                     # a mod with no source: told on its own row
+        self.assertTrue(second["summary"])
+        self.assertIn("put in the queue, to be begun one after another: Quill, Lantern", "\n".join(x["text"] for x in logbook.lines_after(0)[0]))
+        self.api.changes = None
+        with self.assertRaises(api.Bad):
+            self.api.post("/api/updater/queue", {"mods": ["Quill"]})
+        with self.assertRaises(api.Bad):
+            self.api.post("/api/updater/queue", {"mods": []})
+
     def test_stopping_and_what_cannot_be_updated(self):
         got = self.api.post("/api/updater/start", {"mod": "Quill"})[1]
         self.assertTrue(self.api.post("/api/updater/start", {"mod": "Quill"})[1]["again"])           # one run for a mod

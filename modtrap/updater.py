@@ -53,6 +53,9 @@ class Updater:
         self._lock = threading.Lock()
         self._installing = threading.Lock()          # one add at a time
         self._starting: set[str] = set()             # mods whose update is being begun right now
+        self._queue: list[str] = []                  # mods whose update is to come, one after another (MT94)
+        self._pump: threading.Thread | None = None
+        self.queue_poll = 0.5
 
     # --- what the page is told ------------------------------------------------------------------------------------
     @staticmethod
@@ -63,8 +66,84 @@ class Updater:
         self._reconcile()
         with self._lock:
             runs = sorted(self.runs.values(), key=lambda r: -r["started"])
-        return {"runs": [self._public(r) for r in runs], "going": any(r["state"] in ("going", "yours") and not r["handed"] for r in runs),
-                "folder": str(downloads.folder())}
+        return {"runs": [self._public(r) for r in runs], "going": any(r["state"] in ("going", "yours") and not r["handed"] for r in runs) or bool(self._queue),
+                "folder": str(downloads.folder()), "queue": list(self._queue)}
+
+    # --- updates one after another (MT94) ----------------------------------------------------------------------------
+    def _holds_queue(self) -> bool:
+        """Is an update going, or waiting for its download? Then the next of the queue waits. One that waits for
+        something else of the owner's (an installer's questions, a mod it needs) does not hold the others up."""
+        with self._lock:
+            if self._starting:
+                return True
+            return any(r["state"] == "going" or (r["state"] == "yours" and r["waits_page"] and not r["handed"]) for r in self.runs.values())
+
+    def queue(self, mods: list[str]) -> dict:
+        """Puts mods in the queue of updates: each is begun as `start` begins it, the next once none is going or
+        waiting for its download. A mod that is in the queue or being updated already is passed over."""
+        api = self.api
+        m = api._need()
+        if api.changes is None or api.session is None:
+            raise Bad("ModTrap updates a mod only when it is started with its switch for changes")
+        if api._locked():
+            raise Bad(api._locked())
+        known = {x.name for x in m.instance.mods if x.kind == "mod"}
+        added, passed = [], []
+        with self._lock:
+            for mod in mods:
+                if mod not in known or mod in self._queue or mod in added or self._run_for(mod) is not None:
+                    passed.append(mod)
+                else:
+                    added.append(mod)
+            self._queue.extend(added)
+            if added and (self._pump is None or not self._pump.is_alive()):
+                self._pump = threading.Thread(target=self._pump_on, name="update-queue", daemon=True)
+                self._pump.start()
+        if added:
+            log.info("%d update(s) put in the queue, to be begun one after another: %s%s", len(added), ", ".join(added[:6]), " and %d more" % (len(added) - 6) if len(added) > 6 else "")
+        return {"queued": added, "passed": passed, "queue": list(self._queue)}
+
+    def queue_clear(self) -> dict:
+        """Empties the queue. An update that has begun goes on; "Stop" on its own row stops it."""
+        with self._lock:
+            left = list(self._queue)
+            self._queue.clear()
+        if left:
+            log.info("the queue of updates was emptied: %d not begun", len(left))
+        return {"left": left}
+
+    def _pump_on(self) -> None:
+        while True:
+            time.sleep(self.queue_poll)
+            with self._lock:
+                if not self._queue:
+                    self._pump = None
+                    return
+            if self._holds_queue():
+                continue
+            with self._lock:
+                if not self._queue:
+                    continue
+                mod = self._queue.pop(0)
+            try:
+                got = self.start(mod)
+                run = self.runs.get(got.get("run") or "")
+                if run is not None and got.get("open"):
+                    run["needs_open"] = True            # no press of the owner's opened its page: the row offers it
+            except Exception as e:                      # never ends the queue: the next one is tried
+                log.warn("the update of “%s” could not be begun from the queue: %s", mod, e if e.__class__.__name__ == "Bad" else logbook.why(e))
+                self._failed_start(mod, str(e) if e.__class__.__name__ == "Bad" else "it could not be begun: " + logbook.why(e))
+
+    def _failed_start(self, mod: str, why: str) -> None:
+        """A row for an update of the queue that could not be begun, so that the Updater tool shows it with its reason."""
+        run = {"id": _secrets.token_hex(4), "mod": mod, "started": time.time(), "ended": time.time(), "state": "failed",
+               "summary": why[:1].upper() + why[1:] + ("" if why.endswith(".") else "."), "open": "", "why_page": "",
+               "version": "", "new": "", "job": "", "staged": "", "handed": False, "asks": False, "asks_why": "", "installer": False, "download": "",
+               "stages": [{"key": k, "title": t, "state": "waiting", "note": "", "tasks": []} for k, t in STAGES],
+               "waits_page": False, "needs_open": False, "_stop": False, "_arrived": threading.Event(), "_file": None}
+        self._set(run, "find", "failed", run["summary"])
+        with self._lock:
+            self.runs[run["id"]] = run
 
     def _run_for(self, mod: str) -> dict | None:
         return next((r for r in self.runs.values() if r["mod"] == mod and r["state"] in ("going", "yours") and not r["handed"]), None)

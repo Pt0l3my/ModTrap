@@ -48,6 +48,7 @@ class Plan:
     mod_name: str                                    # ModTrap's own mod for the new plugins
     notes: list[str] = field(default_factory=list)
     disable_mods: list[str] = field(default_factory=list)    # patch mods made for the trapped mods: disabled whole
+    also_mods: list[str] = field(default_factory=list)       # mods that give a trapped plugin too, and no other: disabled with the ticked ones (MT95)
 
     @property
     def blocked(self) -> bool:
@@ -134,6 +135,22 @@ def plan(m: model.Model, dry: dict, mod_name: str = "") -> Plan:
                 if g.leftover:
                     out.notes.append("%s is disabled whole; it also holds %s, which does not need the mod" % (
                         g.mod.name, ", ".join(g.leftover)))
+    # A mod that gives a plugin of the ticked mods too (another copy of it, which loses to the ticked mod's or
+    # wins over it) and no plugin besides (MT95). It cannot be ticked where its copy loses; with the ticked mods
+    # disabled its copy would step in and the plugin would stay in the game. It is disabled with them. One that
+    # gives other plugins too is not ModTrap's to judge: it stays, and the plan says so.
+    tset = {fold(p) for p in out.trapped}
+    for p in out.trapped:
+        r = m.plugins.get(fold(p))
+        for h in ([r.source] if r is not None and r.source else []) + (list(r.also_in) if r is not None else []):
+            other = m.instance.mod(h)
+            if other is None or other.kind != "mod" or not other.enabled or h in out.trapped_mods or h in out.also_mods or h in out.disable_mods:
+                continue
+            if other.plugins and all(fold(x) in tset for x in other.plugins):
+                out.also_mods.append(h)
+            elif not any(n.startswith("%s also gives " % h) for n in out.notes):
+                out.notes.append("%s also gives %s, and other plugins besides: it stays enabled, and %s stays in the load order "
+                                 "through it. Disable it yourself if it is to go" % (h, p, p))
     if not out.demaster and not out.switch_off:
         raise Refused("the dry run found nothing ModTrap can do by itself")
     return out
@@ -370,14 +387,20 @@ class Demaster:
                                      plugins=[{"name": r.name, "position": r.position, "kind": r.kind}
                                               for r in self.model.provided_by(mod)])
             if not self.plan.blocked:
+                also = [n for n in self.plan.also_mods if n not in self.plan.trapped_mods and self.inst.mod(n) is not None]
                 self.safe.may_change(self.pdir / "modlist.txt")
-                profile.set_mods(self.pdir, {n: False for n in self.plan.trapped_mods})
+                profile.set_mods(self.pdir, {n: False for n in list(self.plan.trapped_mods) + also})
                 self.safe.wrote(self.pdir / "modlist.txt")
                 for n in self.plan.trapped_mods:
                     mod = self.inst.mod(n)
                     done["disabled"].append(n)
                     self.history.add("mod disabled", mod=n, priority=mod.priority, plugins=[
                         {"name": r.name, "position": r.position, "kind": r.kind} for r in self.model.provided_by(mod)])
+                for n in also:
+                    mod = self.inst.mod(n)
+                    done["disabled"].append(n)
+                    self.history.add("mod disabled", mod=n, priority=mod.priority, plugins=[],
+                                     why="it gives another copy of a plugin of the mod (%s), and no other plugin" % ", ".join(mod.plugins[:3]))
         except (Refused, profile.Refused, safe.Refused, OSError) as e:
             log.error("installing stopped: %s; putting everything back", e if not isinstance(e, OSError) else logbook.why(e))
             board.stop("install", "stopped, and everything was put back: %s" % (e if not isinstance(e, OSError) else logbook.why(e)))
@@ -411,7 +434,8 @@ class Demaster:
         ours = [i for i in m.issues if fold(i.master) in tf or fold(i.plugin) in {fold(n) for n in self.written}]
         before = {(fold(i.plugin), fold(i.master)) for i in self.model.issues}
         new = [i for i in m.issues if (fold(i.plugin), fold(i.master)) not in before]
-        ok = not ours and not new and (self.plan.blocked or all(not m.instance.mod(n).enabled for n in self.plan.trapped_mods))
+        ok = not ours and not new and (self.plan.blocked or all(not m.instance.mod(n).enabled for n in list(self.plan.trapped_mods) + list(self.plan.also_mods)
+                                                                    if m.instance.mod(n) is not None))
         self.history.add("verified", ok=ok, problems=[[i.plugin, i.master, i.what] for i in new],
                          still_needs_you=list(self.plan.needs_you))
         return {"ok": ok, "new_problems": [[i.plugin, i.master, i.what] for i in new],

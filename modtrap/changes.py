@@ -1066,7 +1066,7 @@ class Changes:
     def _plan_public(pl: demaster.Plan) -> dict:
         return {"mods": pl.trapped_mods, "trapped": pl.trapped, "mod_name": pl.mod_name,
                 "demaster": [{"plugin": k, "actions": len(v)} for k, v in pl.demaster.items()],
-                "switch_off": pl.switch_off, "disable_mods": pl.disable_mods, "needs_you": pl.needs_you, "notes": pl.notes, "blocked": pl.blocked}
+                "switch_off": pl.switch_off, "disable_mods": pl.disable_mods, "also_mods": pl.also_mods, "needs_you": pl.needs_you, "notes": pl.notes, "blocked": pl.blocked}
 
     def demaster_plan(self, body: dict) -> dict:
         _m, _job, pl = self._dm_plan()
@@ -1267,9 +1267,28 @@ class Changes:
                 return
             ran = self._tools_run_of(work)
             ran[title] = {"when": time.strftime("%Y-%m-%dT%H:%M:%S"), "files": int(files)}
+            # A run made while a mod of the demaster was still enabled (the demaster left a plugin to the owner)
+            # built its output with the mod in it: noted, and it does not make the tool's step done (MT95).
+            on = self._mods_still_on(work)
+            if on:
+                ran[title]["with_mod"] = on
+                log.warn("“%s” ran while %s still enabled: what it wrote was made with the mod in the load order, so this "
+                         "run does not count for the demaster", title, "“%s” is" % on[0] if len(on) == 1 else "%d of the demaster's mods are" % len(on))
             paths.write_atomic(work / "tools-run.json", (json.dumps(ran, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
         except Exception as e:
             log.warn("the run of “%s” could not be noted with the demaster: %s", title, logbook.why(e))
+
+    def _mods_still_on(self, work: Path) -> list[str]:
+        """The mods of the demaster in `work` that are enabled in the modlist as it is read now."""
+        try:
+            with open(work / "plan.json", "rb") as f:
+                names = json.loads(f.read(4 * 1024 * 1024).decode("utf-8")).get("mods") or []
+            m = self.api.model
+            if m is None:
+                return []
+            return [n for n in names if isinstance(n, str) and (x := m.instance.mod(n)) is not None and x.enabled]
+        except (OSError, ValueError, AttributeError):
+            return []
 
     @staticmethod
     def _tools_run_of(work: Path) -> dict:

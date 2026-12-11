@@ -43,8 +43,10 @@ def press_button(image: str, automation_id: str) -> dict:
     import sys
     helper = Path(__file__).with_name("uia.py")
     try:
+        # Without a window of its own (WHY§164): started every few seconds while a tool gets ready, a console
+        # flashing up for each start takes the keyboard and the mouse's hover from whatever the owner is at.
         got = subprocess.run([sys.executable, "-I", str(helper), "press", image, automation_id], capture_output=True,
-                             timeout=HELPER_SECONDS, stdin=subprocess.DEVNULL)
+                             timeout=HELPER_SECONDS, stdin=subprocess.DEVNULL, **dryrun._no_window())
         line = got.stdout.decode("utf-8", "replace").strip().splitlines()[-1] if got.stdout.strip() else ""
         data = json.loads(line) if line else {}
         if isinstance(data, dict) and "pressed" in data:

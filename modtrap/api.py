@@ -130,7 +130,7 @@ SETTINGS = {
 }
 
 NEEDS_SAME_VERSION = frozenset(("/api/dryrun/start", "/api/records/start", "/api/toolcheck/start", "/api/tool/start", "/api/demaster/start",
-                                "/api/demaster/install", "/api/add/run", "/api/probe/start", "/api/updater/start"))
+                                "/api/demaster/install", "/api/add/run", "/api/probe/start", "/api/updater/start", "/api/updater/queue"))
 
 
 def _tally(findings: list[dict]) -> dict[str, int]:
@@ -540,6 +540,15 @@ class Api:
                 if isinstance(x, list) and len(x) == 2 and isinstance(x[0], str) and re.fullmatch(name, x[0]) and isinstance(x[1], (int, float)):
                     out.append((x[0], max(0, min(10 ** 9, int(x[1])))))
             return out
+        # Which browser, by family and main version, and how it tells a stall: by its own count of long frames, or
+        # by the page's heartbeat where the browser has no such count (WHY§164).
+        shown = body.get("browser") if isinstance(body.get("browser"), str) and re.fullmatch(r"[A-Za-z]{1,12} [0-9]{1,4}|another browser", body.get("browser")) else ""
+        how = {"frames": "the browser's own count of long frames", "beats": "the page's own heartbeat"}.get(body.get("how"), "")
+        if body.get("hello") is True:
+            if shown and not getattr(self, "_slow_hello", False):
+                self._slow_hello = True
+                log.info("page: shown in %s; it has told of no stall so far%s", shown, " (told by %s)" % how if how else "")
+            return {"noted": False}
         now = time.monotonic()
         if now - getattr(self, "_slow_said", -60.0) < 30.0:
             return {"noted": False}
@@ -549,8 +558,9 @@ class Api:
             return {"noted": False}
         by = pairs("by", r"[A-Za-z0-9_ .:$<>-]{1,48}")
         big = pairs("big", r"/api/[a-z/]{1,40}")
-        log.warn("page: its drawing stood still %d time(s) in the last minute, %.1f s in all, the longest %.1f s; tab “%s”, %s element(s) on the page%s%s",
+        log.warn("page: its drawing stood still %d time(s) in the last minute, %.1f s in all, the longest %.1f s; tab “%s”, %s element(s) on the page%s%s%s",
                  frames, num("total", 10 ** 8) / 1000, num("worst", 10 ** 8) / 1000, tab, format(num("nodes", 10 ** 9), ","),
+                 "; %s%s" % (shown, ", told by %s" % how if how else "") if shown else "",
                  "; most of it in: " + ", ".join("%s (%d ms)" % x for x in by) if by else "",
                  "; answers of more than half a megabyte: " + ", ".join("%s (%s KB)" % (k, format(v, ",")) for k, v in big) if big else "")
         return {"noted": True}
@@ -1105,6 +1115,14 @@ class Api:
                     raise Bad("which mod?")
                 log.info("%s %s is asked for: update of a mod", NAME, VERSION)
                 return self.updater.start(text("mod"), text("staged", 40))
+            if what == "updater/queue":
+                mods = body.get("mods")
+                if not isinstance(mods, list) or not mods or len(mods) > 2000 or not all(isinstance(x, str) and 0 < len(x) <= 300 for x in mods):
+                    raise Bad("which mods to update did not arrive")
+                log.info("%s %s is asked for: updates of %d mod(s), one after another", NAME, VERSION, len(mods))
+                return self.updater.queue(mods)
+            if what == "updater/queue/clear":
+                return self.updater.queue_clear()
             if what == "updater/stop":
                 return self.updater.stop(text("run", 40))
             if what == "updater/reopen":
@@ -1946,6 +1964,7 @@ class Api:
         out = steps.compile_steps(m, mods, job, deep, auto=self.changes is not None,
                                   going=self.changes is not None and self.changes.dm_state in ("working", "verified"),
                                   tools_run=self.changes.tools_run() if self.changes is not None else None,
+                                  placed=self.changes is not None and self.changes._placed() is not None,
                                   self_run=self.settings().get("tools_self") is not False,
                                   checked=self._checked_for(mods) if mods else None, left=self._tools_left(mods) if mods else None)
         out["looking"] = bool(mods) and deep is None

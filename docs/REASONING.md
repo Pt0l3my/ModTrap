@@ -186,6 +186,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 161 | 2026-12-07 | Taking "the line" out of a settings file would have left its section's lines under the wrong heading | METHOD | #steps #scanner #tools #safety |
 | 162 | 2026-12-07 | A run begun while the last run's MO2 still stood at its message was handed to that MO2, and given up on before xEdit showed | FACT | #mo2 #demaster #dryrun #process |
 | 163 | 2026-12-07 | "Already there" was what the page had fetched once; a transfer stopped at a refusal that only asked it to wait; the compiler step waited for a failed run | FACT | #transfer #page #tools #mo2 #modlist |
+| 164 | 2026-12-11 | The page rewrote its header every round with the text it already had; the stall watcher was silent in a browser without long-frame counts; a blocked demaster still ran the tools | FACT | #page #stutter #tools #demaster #updater |
 
 ## Entries
 
@@ -4528,3 +4529,50 @@ them; the addresses were read by a session that can), and the time the second pa
   second; a separator goes and comes back in every profile), and in a browser over invented modlists (rows
   follow an uninstall by themselves; the tab's Rescan; a folder added outside ModTrap; the separator's menu).
   Not checked: on the owner's PC.
+
+### 164. The page rewrote its header every round with the text it already had; the stall watcher was silent in a browser without long-frame counts; a blocked demaster still ran the tools
+
+`2026-12-11` · FACT · `#page #stutter #tools #demaster #updater` · refs: MT94, MT95, MT4, MT32, WHY§155, WHY§159, WHY§163, DESIGN§53
+
+- The owner: "Also, the stutter every few seconds is still there." Earlier: a right-click menu's highlight
+  stands still for a second or two, every few seconds, while the mouse moves.
+- FACT (the last session file, 0.3.84, 37 minutes). The log holds no line of the page's stall watcher
+  (WHY§159), not even for the first drawing of the lists. FACT (a browser check here): in Chromium that
+  drawing gives such lines every time. So the owner's browser does not tell long frames at all. The watcher
+  asked for them inside a `try`; a browser that does not know the kind does not raise, it ignores the asking.
+  The silence said "cannot tell", and was read as "none".
+- FACT (measured here, Chromium, 3,700 mods, a demaster in place, MO2 open). An idle round costs about 35 ms
+  of script and next to no layout: nothing to see. LIKELY: the stall is in what that browser does with the
+  page's writes, not in the page's script.
+- FACT (measured, by watching the document for changes). Every round (2.5 s) the page set about fifty places
+  again to what they already said: some twenty texts in the header and the tabs, the list of notes under the
+  header, the choice of profiles, the chips. A text set to itself is taken out and put in anew. On a page of
+  150,000 elements a browser may then lay out far more than the line that "changed"; which browser does, and
+  how far, was not measured here (only Chromium is at hand). SPECULATION until the owner's log says so: this
+  is the stall. It fits its rhythm (the round) and its place (any tab with a large table under the header).
+- METHOD. A write that changes nothing is not made: one guard where every text is set (an element holding
+  nothing but that very text is left), and a remembered key for the three places built from lists. Checked on
+  every tab, with and without a demaster in place: an idle round now changes nothing in the document.
+- METHOD (the watcher). Where the browser has no count of long frames, a heartbeat: a timer due every 100 ms
+  that comes 400 ms late says the page's thread stood still that long; the round names what it was at. The
+  log line names the browser by family and main version, and says once that no stall was told, so that
+  silence can be read.
+- FACT (code). The helper that presses a tool's button was started without the flag that keeps a console
+  window from showing. Started every few seconds while a tool gets ready, by a ModTrap whose own console is
+  hidden, each start can flash a window and take the mouse's hover. Only during a tool's start; put right.
+- FACT (the owner's picture of the Steps tab, and the last session's tool log). A demaster left one plugin to
+  the owner, so the mods stayed enabled (MT4). The tools were run all the same. The patcher framework wrote
+  its third plugin anew through MO2 into the mod that held ModTrap's demastered copy of it, with the mods
+  still in the load order: the plugin names the mod as a master again. A tool run before the mod is disabled
+  undoes that part of the demaster. METHOD: MT95.
+- FACT (code). A mod that holds another copy of a ticked mod's plugin was listed in the step "Disable the
+  mods" and not disabled by the demaster: with the ticked mod off, its copy keeps the plugin in the game.
+  The owner cannot tick it (its copy loses). METHOD: MT95.
+- Not known: why 162 records of the late merged patch need the owner with the romance mod ticked, where none
+  did with the dialogue mod. The script already looks for the same part in every plugin loaded before the
+  dependant, master or not (`ReportCarried`), and for each entry's source (`ReportEntry`). What is left is an
+  entry or a value the merged patch holds on its own. The report says which; it was not sent. From this
+  version the log and the Steps tab say it in words.
+- Checked: tests; in a browser, "Update all" from a separator and from picked mods, three updates one after
+  another with a stand-in for the site; the heartbeat in a browser made to lack the other count. Not checked:
+  the stall itself, which only shows on the owner's PC.

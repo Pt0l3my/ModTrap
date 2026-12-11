@@ -200,6 +200,17 @@ class StepsTests(unittest.TestCase):
         self.assertEqual((after["tool:Pandora Behaviour Engine"]["state"], after["tool:Pandora Behaviour Engine"]["manual"]), ("done", False))
         self.assertIn("“Invented Behaviour Engine”, 2026-01-01 10:00:00, 4 file(s)", after["tool:Pandora Behaviour Engine"]["note"])
         self.assertEqual(after["tool:Invented Patcher"]["state"], "to do")              # each tool by its own run
+        # MT95: with a demaster in place and the ticked mod still enabled (a plugin was left to the owner), a tool
+        # would build the mod into its output again. Its run waits, and a run made meanwhile does not count.
+        held = {x["key"]: x for x in steps.compile_steps(m, ["Bramble"], job, deep, auto=True, tools_run={}, placed=True)["steps"]}["tool:Pandora Behaviour Engine"]
+        self.assertEqual((held["state"], held["manual"]), ("waiting", False))
+        self.assertIn("Waits until “Bramble” is disabled", held["note"])
+        early = {"Invented Behaviour Engine": {"when": "2026-01-01T10:00:00", "files": 4, "with_mod": ["Bramble"]}}
+        held = {x["key"]: x for x in steps.compile_steps(m, ["Bramble"], job, deep, auto=True, tools_run=early, placed=True)["steps"]}["tool:Pandora Behaviour Engine"]
+        self.assertEqual(held["state"], "waiting")
+        self.assertIn("It ran on 2026-01-01 10:00:00, while the mod was still enabled: that run does not count.", held["note"])
+        counted = {x["key"]: x for x in steps.compile_steps(m, ["Bramble"], job, deep, auto=True, tools_run=ran, placed=True)["steps"]}["tool:Pandora Behaviour Engine"]
+        self.assertEqual(counted["state"], "done")                                      # a run that counts stays done
         # The settings files that name the plugin are read by ModTrap (WHY§95): here every line only gives something
         # of the mod's, so the step is ModTrap's and done, with no tick.
         self.assertEqual((after["play"]["manual"], after["mentions"]["manual"], after["mentions"]["state"], after["mentions"]["who"]),

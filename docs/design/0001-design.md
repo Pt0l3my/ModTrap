@@ -1687,3 +1687,39 @@ returns nothing. `_worth_again` still asks with `shown=True`.
 `toolrun.MESSAGE_GRACE` (1 s): once the tool is gone for that long, MO2's message is asked to close at every
 poll. The run still ends only when MO2 has gone and the tool has been gone for `GONE_GRACE`, or `MO2_STAYS`
 after the message was closed.
+
+## 53. Updates in a queue; an idle round writes nothing; a blocked demaster holds the tools (MT94, MT95, WHY§164)
+
+**The queue.** `Updater.queue(mods)` appends mods of the modlist that are neither in the queue nor being updated
+and starts the pump thread; `Updater._pump_on` takes the first of the queue when `_holds_queue()` is false (no
+run `going`, none `yours` with `waits_page` and not handed, none being begun) and calls `start(mod)`. A run that
+got a page to open has `needs_open` set. A start that raises gets a failed run of its own (`_failed_start`).
+`Updater.state()` adds `queue`, and `going` is true while the queue holds anything. `queue_clear` empties it.
+Routes `/api/updater/queue` (`mods`, at most 2,000; refused by another version's page like a start) and
+`/api/updater/queue/clear`.
+
+The page: `updateAll(rows, where)` (rows of the Updater list; those with `state == "update"` and a way to get
+the file), from `upSepMenu` (a separator's row, `data-sep`, in the Updater list's table) and from `modsMenu`.
+The Updater tool draws `#updater-queue`. `pollUpdater` tries once, for each run with `needs_open`, to open its
+page in a tab or the site window.
+
+**No write that changes nothing.** The setter of `Node.prototype.textContent` is wrapped once: for an element
+whose only child is a text node with the same text, or which is empty and set to "", nothing is done.
+`fresh(elem, key)` remembers the key a place was last built for (`#s-work`, `#notes`, `#profile`).
+
+**The watcher.** `slow.how` is `frames` where `PerformanceObserver.supportedEntryTypes` names
+`long-animation-frame`, else `beats`: `slowBeat` counts a 100 ms timer that comes 400 ms late or more, under
+`slow.at` (set by `tick` at each of its parts). `/api/page/slow` takes `browser` (family and main version) and
+`how`, and with `hello` writes one line that no stall was told.
+
+**A blocked demaster.** `compile_steps(..., placed)`: with a demaster in place and a ticked mod enabled, a
+tool's step is `waiting`; a run noted `with_mod` (written by `Changes.tool_ran` where `plan.json`'s mods are
+still enabled) does not make it done. The page's row of tools starts only steps that are `to do`.
+
+`dryrun.parse_report` gives each file `needs_kinds`: up to eight of `{signature, part, why, records}`, the
+records that need the owner counted by the first such element (`_why_left`). `needs_words` makes the line the
+log, `brief()` of the steps (`needs_words`) and the Dry run tab show.
+
+`demaster.Plan.also_mods`: enabled mods that hold a trapped plugin (the plugin's `source` or `also_in`), are
+not ticked, and hold no plugin besides trapped ones. Disabled with the ticked mods where the plan is not
+blocked, with a History event; part of the demaster's own check. A holder with other plugins gets a note.

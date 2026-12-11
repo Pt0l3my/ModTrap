@@ -124,7 +124,11 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   MT93 (the transfer marks what the open modlist's mods folder holds now, has its own Rescan, and waits where
   ModTrap is still reading; a separator can be deleted from its menu; MT32 amended: the compiler goes on MO2's
   list before a tool's first start).
-- **Open.** MT92 (should ModTrap turn off the MO2 plugin that raises "Failed to run" after every run; recommended:
+- **2026-12-11.** MT94 ("Update all" for a separator's mods or the picked mods: one after another in the Updater
+  tool). MT95 (a demaster that leaves a plugin to the owner holds the tools back and says what needs the owner; a
+  mod that only repeats the mod's plugin is disabled with it).
+- **Open.** MT95's last point (what ModTrap does by itself about the records a merged patch holds on its own:
+  waits for the dry run's report). MT92 (should ModTrap turn off the MO2 plugin that raises "Failed to run" after every run; recommended:
   no, the owner unticks it in MO2 if they do not use it). Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
 
@@ -2680,3 +2684,58 @@ look into those?" And, the same hour: "and also, can you add right click option 
   the History with its Revert. What stood under it stays in the list, where it was. Asked once.
 - **Point 3** is two things, both under earlier decisions: the failed first run of the tool (MT32, its note of
   this day) and MO2's message after a run (MT92, still open; ModTrap now closes the message as it shows).
+
+## MT94
+
+**"Update all": a separator's mods, or the picked mods, updated one after another in the Updater tool** · *2026-12-11 · The owner's request*
+
+**Owner's words.** "Can you also add ability to right click separator in update list page and click update all
+(which will update all mods one by one in updater tool in queue)? Can you also add the same above but when
+multiple mods are selected in update list page, right click them to update all (which updates selected mods in
+update tool page one by one in queue)?"
+
+**Settled** (DESIGN§53; the owner may overrule any of it):
+
+- **Two places, one queue.** A separator of the Updater list has a menu of its own, with "Update all under it";
+  several picked mods have "Update them" in theirs. Either puts the mods that have a newer file out, by the
+  last asking, in the Updater's queue, in the modlist's order, after one question that names them.
+- **One after another.** The Updater begins the next update when none is going and none waits for its download.
+  An update that waits for something else of the owner's (an installer's questions, a mod the newer version
+  needs) does not hold the others up. A mod already in the queue or being updated is passed over; one that
+  cannot be begun gets a row with its reason, and the queue goes on.
+- **Names.** In a queue no name is asked (MT67 asks at every single update): each newer version gets the name
+  ModTrap gives it. The older version stays, disabled, as in every update.
+- **A site's page.** Where the site gives its file only to the owner's browser, the page has to be opened for
+  the owner's press, one mod at a time. No press of the owner's opens the page of a queued update, so ModTrap
+  tries to open it itself; where the browser stops that, the update's row has the button.
+- **The Updater tool** shows what is still to come, and "Stop the queue" empties it. An update that has begun
+  goes on and keeps its own Stop.
+- **Guards** as for one update: only with the switch for changes, not in a finished or waiting session, not
+  while MO2 is open on the modlist.
+
+## MT95
+
+**A demaster that leaves a plugin to the owner: the tools wait, the reason is said, and a mod that only repeats the mod's plugin is disabled with it** · *2026-12-11 · The owner's report*
+
+**Owner's words.** "not demastering a mod [the list's late merged patch plugin] since this is essential late patch
+files, it seems the current demaster logic can target patch files for demaster. It had no issue demastering [a
+dialogue mod] which is also part of this patch file, not sure why it's an issue now. also when I demaster so
+many mods related to [a romance mod] (since [the romance mod] itself can be just disabled on its own without
+causing issue, that's why it can't be selected for demanster). what's the best solution for this? Modtrap has
+to disable relevant mods on its own once demaster is done."
+
+**Settled** (DESIGN§53, WHY§164; the owner may overrule any of it):
+
+- **A mod that only gives another copy of a ticked mod's plugin is disabled with the ticked mods.** Such a mod
+  cannot be ticked where its copy loses to the ticked mod's; left enabled, its copy would step in once the
+  ticked mod is disabled, and the plugin would stay in the game. The plan names it, the History has it, Revert
+  enables it again. A mod that gives other plugins besides is not ModTrap's to judge: it stays enabled, and the
+  plan says so.
+- **While a plugin is left to the owner, the mod stays enabled (MT4), and the tools wait.** A tool that builds
+  from the load order would build the mod into its output again. With a demaster in place and a ticked mod
+  still enabled, a tool's step waits, ModTrap starts no tool for it, and a run made meanwhile is noted as made
+  with the mod and does not count.
+- **What it is that needs the owner is said** where the plugin is named: in the log, on the Steps tab and on the
+  Dry run tab, as counts by kind of record, part of the record, and the reason ModTrap does not decide it.
+- **Open: what ModTrap does about such records by itself.** MT4 grows by what real reports show. The report of
+  this dry run was not sent with the pictures; the rule is extended once it is read (asked for in chat).

@@ -199,6 +199,10 @@ class DryRunTests(unittest.TestCase):
         lantern = r["files"][0]
         self.assertEqual((lantern["own"], lantern["entries"], lantern["needs_you"], lantern["reading"]),
                          (1, 1, 1, "needs you"))
+        # MT95, WHY§164: what it is that needs the owner is counted by kind of record, part and reason, and said.
+        self.assertEqual(lantern["needs_kinds"], [{"signature": "NPC_", "part": "RNAM - Race", "why": "a single value this plugin sets itself", "records": 1}])
+        self.assertEqual(dryrun.needs_words(lantern["needs_kinds"]), "1 NPC_ in “RNAM - Race” (a single value this plugin sets itself)")
+        self.assertIn("what needs you in it: 1 NPC_ in “RNAM - Race”", "\n".join(x["text"] for x in logbook.lines_after(0)[0]))
         gen = r["files"][3]
         self.assertEqual((gen["own"], gen["entries"], gen["needs_you"], gen["reading"]), (1, 1, 0, "can be demastered"))
         self.assertEqual([i["would"] for i in gen["items"]], ["record", "entry"])

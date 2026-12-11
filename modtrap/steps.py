@@ -444,7 +444,7 @@ def mentions(inst: Instance, plugin_names: list[str], skip: set[str], scanned: d
 
 def compile_steps(m: model.Model, mod_names: list[str], job: dict | None = None, deep: dict | None = None,
                   auto: bool = False, going: bool = False, tools_run: dict | None = None, self_run: bool = True,
-                  checked: dict | None = None, left: dict | None = None) -> dict:
+                  checked: dict | None = None, left: dict | None = None, placed: bool = False) -> dict:
     """The steps for taking `mod_names` out. `job` is the dry run's public state for the same mods, if there is
     one; `deep` is what `look_deeper` found (it takes seconds on a large list, so it is worked out once). `auto`
     says that ModTrap may change the modlist (it was started with the switch): the steps that "Demaster Selected"
@@ -454,7 +454,9 @@ def compile_steps(m: model.Model, mod_names: list[str], job: dict | None = None,
     `self_run` is the owner's setting that lets ModTrap run a tool by itself where the tool allows it (WHY§97).
     `checked` is a finished tool check through xEdit for these mods (`toolcheck.read_result`, MT23): where it looked
     at a plugin that is still the same file, its verdict stands in place of the one from reading bytes. `left` names
-    the tools whose step the owner chose to leave until the tool's next run ({tool: when}, MT24)."""
+    the tools whose step the owner chose to leave until the tool's next run ({tool: when}, MT24). `placed` says
+    that a demaster is in place: a tool's run then waits until the ticked mods are disabled, and a run made while
+    one was still enabled (noted `with_mod`) does not count (MT95)."""
     inst = m.instance
     mods = [x for x in (inst.mod(n) for n in mod_names) if x is not None and x.kind == "mod"]
     trapped = sorted({p for x in mods for p in x.plugins}, key=fold)            # by file, enabled or not
@@ -504,6 +506,7 @@ def compile_steps(m: model.Model, mod_names: list[str], job: dict | None = None,
         return {"plugin": r.name, "mod": r.source, "position": r.position, "active": r.active,
                 "verdict": v["reading"] if v else "", "own": v["own"] if v else None,
                 "entries": v["entries"] if v else None, "needs_you": v["needs_you"] if v else None,
+                "needs_words": dryrun.needs_words(v.get("needs_kinds") or []) if v and v.get("reading") == "needs you" else "",
                 "tool_title": next((t for t, mod in inst.output_mods.items() if mod == r.source and t in binaries), ""),
                 "made_by": [e.tool + ("" if e.strong else " (probably)") for e in makers(r)],
                 "how": "; ".join(e.how for e in makers(r))}
@@ -855,7 +858,12 @@ def compile_steps(m: model.Model, mod_names: list[str], job: dict | None = None,
             when = known.get(tool, {}).get("reads_if", "")
             # Proof, or only "cannot be ruled out"? The title says which (WHY§73).
             to_be_sure = bool(e.get("unsure")) and e["unsure"] == len(e["run"])
-            ran = [(n, tools_run[n]) for n in names if n in (tools_run or {})]
+            ran = [(n, tools_run[n]) for n in names if n in (tools_run or {}) and not tools_run[n].get("with_mod")]
+            # With a demaster in place and a ticked mod still enabled (a plugin was left to the owner), a tool
+            # that builds from the load order would build the mod into its output again: its run waits (MT95).
+            mods_on = [x.name for x in mods if x.enabled]
+            held = bool(placed and mods_on and tools_run is not None)
+            early = next((tools_run[n] for n in names if (tools_run or {}).get(n, {}).get("with_mod")), None)
             # Who does it, as it is (WHY§97): ModTrap alone where it runs the tool by the tool's own switches or
             # button; ModTrap and the owner where it can only start it; the owner where it is not in MO2's list.
             by_modtrap = bool(names) and tools_run is not None and self_run and isinstance(known.get(tool, {}).get("self_run"), dict)
@@ -866,9 +874,14 @@ def compile_steps(m: model.Model, mod_names: list[str], job: dict | None = None,
                      if to_be_sure else "") + (
                      " A new run matters " + when + "; the evidence below shows which records these are."
                      if when else ""),
-                 "done" if ran else "not needed" if is_left else "to do", [{"tool": n} for n in names] + evidence,
+                 "done" if ran else "not needed" if is_left else "waiting" if held else "to do", [{"tool": n} for n in names] + evidence,
                  note=("It ran after this demaster was put in place: “%s”, %s, %d file(s) of its output written." % (
                            ran[0][0], ran[0][1].get("when", "").replace("T", " "), ran[0][1].get("files", 0))) if ran else
+                 ("Waits until %s disabled: while the mod's plugins are in the load order, the tool builds its output with the "
+                  "mod in it again, and a plugin of its making would name the mod as a master once more.%s" % (
+                      "“%s” is" % mods_on[0] if len(mods_on) == 1 else "the %d ticked mods that are still enabled are" % len(mods_on),
+                      " It ran on %s, while the mod was still enabled: that run does not count." % early.get("when", "").replace("T", " ") if early else ""))
+                 if held and not is_left else
                  ("Left by you (%s) until the tool's next run: what it made keeps what it has from the mod until then. The game "
                   "loads it as it is; ModTrap does not run the tool for this. Take that back to have it run." % (left or {})[tool].replace("T", " "))
                  if is_left else

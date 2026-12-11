@@ -251,6 +251,20 @@ class Transfer(unittest.TestCase):
         self.assertNotIn("someone", text)
         self.assertNotIn("elsewhere", text)
         self.assertEqual(self.api.post("/api/page/slow", {"frames": 3})[1], {"noted": False})         # not again within half a minute
+        # WHY§164: which browser, by family and main version, and how it tells a stall; said once even with no stall,
+        # so that a log without a line of stalls says "none seen", not "could not tell".
+        logbook.clear()
+        self.api._slow_said = -60.0
+        self.api.post("/api/page/slow", {"hello": True, "browser": "Firefox 140", "how": "beats"})
+        self.api.post("/api/page/slow", {"hello": True, "browser": "Firefox 140", "how": "beats"})
+        self.api.post("/api/page/slow", {"frames": 2, "total": 2600, "worst": 1400, "tab": "mods", "nodes": 150000, "browser": "Firefox 140", "how": "beats",
+                                         "by": [["its round: state", 2600]], "big": []})
+        self.api._slow_said = -60.0
+        self.api.post("/api/page/slow", {"frames": 1, "total": 500, "worst": 500, "tab": "mods", "nodes": 5, "browser": "C:\\Users\\someone", "how": "x", "by": [], "big": []})
+        lines = [ln["text"] for ln in logbook.lines_after(0)[0]]
+        self.assertEqual(sum("shown in Firefox 140; it has told of no stall so far (told by the page's own heartbeat)" in x for x in lines), 1)
+        self.assertTrue(any("150,000 element(s) on the page; Firefox 140, told by the page's own heartbeat; most of it in: its round: state (2600 ms)" in x for x in lines), lines)
+        self.assertFalse(any("someone" in x for x in lines))
 
     def test_a_drive_without_room_refuses_before_the_first_file(self) -> None:
         from modtrap import addjob

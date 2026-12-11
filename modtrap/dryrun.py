@@ -341,6 +341,33 @@ def named_for(dependant: str, trapped: Iterable[str], trapped_mods: Iterable[str
 LISTS = ("etSubRecordArray", "etArray")
 
 
+def _why_left(file: str, form: str, e: dict | None, parts: dict, entries: dict, sources: set[str]) -> str:
+    """Why one element is left to the owner, in a few words: what `resolve_part` found no answer for."""
+    if e is None:
+        return "nothing in it that ModTrap can point at"
+    part = parts.get((file, form, e["part"]))
+    if e["kind"] != "entry":
+        if part and not part["prev"]:
+            return "a single value, and no master that stays has the record without the mod"
+        if part and part["state"] not in ("present", "absent"):
+            return "a single value; the version without the mod needs a plugin this one does not name as a master"
+        return "a single value this plugin sets itself"
+    route = e.get("route") or []
+    g = entries.get((file, form, e["part"], route[-1])) if len(route) == 2 else None
+    if len(route) != 2 or e["array"] != e["part"]:
+        return "an entry of a list inside another list"
+    if g and g["breaks"]:
+        return "a condition that ends a group joined by “or”"
+    if not g or not g["src"] or fold(g["src"]) not in sources:
+        return "an entry this plugin added itself"
+    return "an entry of a list ModTrap does not shorten by itself"
+
+
+def needs_words(kinds: list[dict]) -> str:
+    """The count of what needs the owner, as a line: "120 NPC_ in “Packages” (an entry this plugin added itself); …"."""
+    return "; ".join("%d %s%s (%s)" % (k["records"], k["signature"], " in “%s”" % k["part"] if k["part"] else "", k["why"]) for k in kinds)
+
+
 def resolve_part(key: tuple[str, str, str], hard: list[dict], parts: dict, entries: dict, gone: set[str],
                  sources: set[str], settled: dict) -> tuple:
     """What ModTrap does about one part of a record (one of the record's direct elements) that needs a trapped
@@ -468,6 +495,7 @@ def parse_report(text: str, trapped: Iterable[str] = (), trapped_mods: Iterable[
     settled: dict = {}
     for fd in out["files"]:                             # in load order: a later dependant may carry an earlier one on
         fd["parts"] = 0
+        tally: dict[tuple[str, str, str], int] = {}
         for rec in fd["items"]:
             if rec["own"]:
                 rec["would"] = "record"
@@ -496,12 +524,20 @@ def parse_report(text: str, trapped: Iterable[str] = (), trapped_mods: Iterable[
             if not rec["elements"] or "needs you" in kinds:
                 rec["would"] = "needs you"
                 fd["needs_you"] += 1
+                # What it is that needs the owner, in a few words, counted for the plugin (WHY§164): the kind of
+                # record, the part of it, and why ModTrap does not decide it. One count for a record, by the
+                # first such part.
+                first = next((e for e in rec["elements"] if e["would"] == "needs you"), None)
+                key = (rec["signature"], first["part"] if first else "", _why_left(fd["name"], rec["form"], first, parts, entries, sources))
+                tally[key] = tally.get(key, 0) + 1
             elif "part" in kinds:
                 rec["would"] = "part"
                 fd["entries"] += sum(e["would"] == "entry" for e in rec["elements"])
             else:
                 rec["would"] = "entry"
                 fd["entries"] += len(rec["elements"])
+        fd["needs_kinds"] = [{"signature": k[0], "part": k[1], "why": k[2], "records": n}
+                             for k, n in sorted(tally.items(), key=lambda kv: (-kv[1], kv[0]))[:8]]
         fd["why"] = ""
         if not fd["done"]:
             fd["reading"] = "not finished"
@@ -847,6 +883,8 @@ class Job:
             log.info("  %s: %d record(s) of the trapped mod's own, %d list entr(ies), %d part(s) carried on from the "
                      "mod, %d that need you -> %s%s", fd["name"], fd["own"], fd["entries"], fd.get("parts", 0),
                      fd["needs_you"], fd["reading"], " (%s)" % fd["why"] if fd.get("why") else "")
+            if fd.get("needs_kinds") and fd["reading"] == "needs you":
+                log.info("    what needs you in it: %s", needs_words(fd["needs_kinds"]))
 
 
 def _read(path: Path) -> str:

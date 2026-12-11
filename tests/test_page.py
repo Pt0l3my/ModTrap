@@ -355,6 +355,13 @@ class PageTests(unittest.TestCase):
         self.assertIn('const done = await api("/api/list/uninstall", { mods: [name], sure: true });', self.js)
         self.assertIn('el("h2", { text: "Changes of the mod list" })', self.js)
         self.assertIn('const r = await api("/api/list/undo", { job: j.job });', self.js)
+        # MT94: "Update all" for a separator of the Updater list and for the picked mods: the Updater's queue.
+        self.assertIn('{ text: "Update all under it" + (out.length ? " (" + out.length + ")" : ""), off: !out.length || !canChange(),', self.js)
+        self.assertIn('const got = await api("/api/updater/queue", { mods: names });', self.js)
+        self.assertIn('if (g) upSepMenu(ev, g.sep.name, g.rows);', self.js)
+        self.assertIn('run: () => updateAll(ups, "") } : undefined,', self.js)
+        self.assertIn('await api("/api/updater/queue/clear", {});', self.js)
+        self.assertIn('id="updater-queue"', self.html)
         # MT93: a separator has its own item, asked once, and goes the same way.
         self.assertIn('{ text: "Delete separator…", off: off || !g.sep.listed,', self.js)
         self.assertIn('if (!await modalBox(text, { yes: "Delete separator", no: "Keep it" })) return false;', self.js)
@@ -543,6 +550,13 @@ class PageTests(unittest.TestCase):
         self.assertIn("if (xfer.dragging || xfer.dropped) { xfer.dropped = false; return; }", self.js)
         # The run: separators and disabled mods are placed, enabled ones installed in lots, the refused once more.
         self.assertIn('await settledApi("/api/transfer/place", { items: lot.map((x) => x.name), before });', self.js)
+        # WHY§164: a round that finds nothing changed writes nothing: a text set to itself is left, a place built
+        # from the server's word is built only for a new word; and the page tells its stalls in every browser.
+        self.assertIn('Object.defineProperty(Node.prototype, "textContent", { configurable: true, enumerable: d.enumerable, get: d.get,', self.js)
+        self.assertIn('if (kids.length === 0 ? text === "" : kids.length === 1 && kids[0].nodeType === 3 && kids[0].data === text) return;', self.js)
+        self.assertIn('if (fresh(notes, s.notes.join("\\n"))) notes.replaceChildren(', self.js)
+        self.assertIn('slow.how = kinds.includes("long-animation-frame") ? "frames" : "beats";', self.js)
+        self.assertIn('if (late < 400 || document.hidden) return;', self.js)
         # MT93, WHY§163: a refusal for ModTrap's own reading is waited out, in the transfer and in a row of installs.
         self.assertIn('catch (e) { if (i >= 120 || !BEING_READ.test(e.message)) throw e; await sleep(500); }', self.js)
         self.assertEqual(self.js.count('await settledApi("/api/add/run", body);'), 3)     # a transfer's lot, a row's lot, one install

@@ -1323,6 +1323,7 @@ class TheKeyAndThePage(unittest.TestCase):
 
     def test_the_key_is_kept_apart_and_never_given_back(self):
         a = api.Api()
+        a.updating.net = FakeNet({})                    # a test asks nothing of the real site, least of all with a key
         a.open(str(self.root), wait=True)
         mark = logbook.lines_after(0)[1]
         code, got, _after = a.post("/api/updates/key", {"key": "INVENTEDKEY0123456789abcdef"})

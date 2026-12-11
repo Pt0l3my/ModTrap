@@ -3,6 +3,30 @@
 
 const TOKEN = document.body.dataset.token;
 const $ = (id) => document.getElementById(id);
+
+// A write that changes nothing is not made (WHY§164). Every round the page says again what its header and its
+// buttons say; set to the text it already has, an element's text is still taken out and put in anew, and on a
+// page of a hundred thousand elements a browser may then lay out far more than the one line. Here, once, for
+// every place that sets a text: where the element holds nothing but that very text, it is left as it is.
+(() => {
+  const d = Object.getOwnPropertyDescriptor(Node.prototype, "textContent");
+  if (!d || !d.get || !d.set) return;
+  Object.defineProperty(Node.prototype, "textContent", { configurable: true, enumerable: d.enumerable, get: d.get,
+    set(v) {
+      if (this.nodeType === 1) {
+        const text = v == null ? "" : String(v), kids = this.childNodes;
+        if (kids.length === 0 ? text === "" : kids.length === 1 && kids[0].nodeType === 3 && kids[0].data === text) return;
+      }
+      d.set.call(this, v);
+    } });
+})();
+// The same for a place that is built anew from what the server said: is that still what it shows? `key` is
+// whatever the building depends on; the element remembers the key it was last built for.
+function fresh(elem, key) {
+  if (elem.__shown === key) return false;
+  elem.__shown = key;
+  return true;
+}
 const state = { status: "none", mods: [], plugins: [], picked: new Set(), logAfter: 0, loaded: "", details: new Map() };
 
 // What changes MO2's lists must find MO2 closed: an open MO2 holds them in memory and writes its own back.
@@ -195,7 +219,8 @@ function showWork() {
   if (!chip) return;
   chip.hidden = !open;
   chip.className = "chip " + (busy ? "work" : "good");
-  chip.replaceChildren(...(busy ? [el("span", { class: "spinner small", "aria-hidden": "true" }), " ModTrap is " + atWork() + "…"] : ["ModTrap is ready"]));
+  if (fresh(chip, busy ? atWork() : ""))
+    chip.replaceChildren(...(busy ? [el("span", { class: "spinner small", "aria-hidden": "true" }), " ModTrap is " + atWork() + "…"] : ["ModTrap is ready"]));
   chip.title = busy ? "Until this has finished, the buttons that change the modlist or start a program are greyed." : "ModTrap has finished reading and scanning: everything can be started.";
 }
 // The buttons that change MO2's lists at once: stopped, with a word, while this modlist's MO2 is open (MT71).
@@ -552,6 +577,43 @@ function uninstallMods(names) {
     } catch (e) { toast(e.message); return false; }
   });
 }
+// "Update all" (MT94): the mods among these with a newer file out are put in the Updater's queue, which begins their
+// updates one after another and shows each on the Updater tool. `rows` are rows of the Updater list.
+const upOut = (r) => !!r && r.state === "update" && !!r.get;
+async function updateAll(rows, where) {
+  const out = rows.filter(upOut).sort((a, b) => a.priority - b.priority);
+  if (!out.length) { toast("None of them has a newer file out, by the last asking."); return; }
+  if (!state.changes) { toast("ModTrap updates a mod only when it is started with its switch for changes."); return; }
+  const names = out.map((r) => r.mod);
+  const some = names.slice(0, 12).map((n) => "“" + n + "”").join(", ") + (names.length > 12 ? " and " + (names.length - 12) + " more" : "");
+  const ok = await modalBox("Update " + (names.length === 1 ? "this mod" : "these " + names.length + " mods") + (where ? " " + where : "") + ", one after another?\n\n" + some + "\n\n" +
+    "The Updater tool takes them in the modlist's order: the next begins when the one before it has ended, or waits for something only you can give (an installer's questions). Each newer version gets the name ModTrap gives it, the version you have stays under its own name, disabled, and each update has its own “Uninstall” there.\n\n" +
+    "Where a site gives its file only to your browser (Nexus without a Premium key), its page has to be opened for your press on its download button: one mod at a time. ModTrap tries to open each page itself; if your browser stops that, the mod's row on the Updater tool has the button, or allow pop-ups for ModTrap's page once.",
+    { yes: names.length === 1 ? "Update it" : "Update them", no: "Cancel", wide: true });
+  if (!ok) return;
+  try {
+    const got = await api("/api/updater/queue", { mods: names });
+    toast(got.queued.length ? plural(got.queued.length, "update") + " in the queue." + (got.passed.length ? " " + got.passed.length + " passed over: in the queue or going already." : "") : "They are in the queue or going already.");
+  } catch (e) { toast(e.message); return; }
+  state.msel = new Set();
+  showTab("updater");
+  pollUpdater(true);
+  state.upSig = "";
+}
+// A separator's menu on the Updater list.
+async function upSepMenu(ev, name, rows) {
+  ev.preventDefault();
+  const x = ev.clientX, y = ev.clientY;
+  const out = rows.filter(upOut), askable = rows.filter((u) => u.host === "nexus" || u.host === "github").map((u) => u.mod);
+  const folded = state.upCollapsed.has(name);
+  menuAt(x, y, bare(name), [
+    { text: "Update all under it" + (out.length ? " (" + out.length + ")" : ""), off: !out.length || !canChange(), note: !canChange() ? whyNot() : out.length ? "Each mod under this separator with a newer file out, one after another, on the Updater tool" : "No mod under it has a newer file out, by the last asking", run: () => updateAll(rows, "under “" + bare(name) + "”") },
+    askable.length ? { text: "Ask about all under it now (" + askable.length + ")", note: "Whether a newer file of each is out", run: async () => { try { await api("/api/updates/scan", { mods: askable }); toast("Asking about " + plural(askable.length, "mod") + "…"); } catch (e) { toast(e.message); } state.upSig = ""; loadUpdates(); } } : undefined,
+    null,
+    { text: folded ? "Unfold it" : "Fold it", run: () => { if (folded) state.upCollapsed.delete(name); else state.upCollapsed.add(name); renderUpdates(true); } },
+    { text: "Copy the separator's name", run: () => navigator.clipboard.writeText(bare(name)).then(() => toast("The name is copied."), () => toast("The name could not be copied.")) },
+  ].filter((v) => v !== undefined));
+}
 async function modsMenu(ev, mods) {
   const x = ev.clientX, y = ev.clientY;
   if (!state.updates || state.updatesFor !== state.loaded) { try { state.updates = await api("/api/updates"); state.updatesFor = state.loaded; } catch (e) { /* the menu still serves */ } }
@@ -569,6 +631,8 @@ async function modsMenu(ev, mods) {
       offs.length ? { text: "Disable " + (offs.length === names.length ? "them" : offs.length === 1 ? "the one that is enabled" : "the " + offs.length + " that are enabled"), off, note: "As their ticks do, in one change", run: () => listSet(offs, false) } : undefined,
       { text: "Uninstall them…", off: off || !listed.length, note: "Out of MO2's list and its mods folder, kept whole by ModTrap; one change in the History, with its Revert", run: () => uninstallMods(listed.map((m) => m.name)) },
       null] : []),
+    ups.some(upOut) ? { text: "Update " + (ups.filter(upOut).length === names.length ? "them" : ups.filter(upOut).length === 1 ? "the one with a newer file out" : "the " + ups.filter(upOut).length + " with a newer file out"), off: !canChange(),
+      note: canChange() ? "One after another, on the Updater tool" : whyNot(), run: () => updateAll(ups, "") } : undefined,
     askable.length ? { text: "Ask about " + (askable.length === names.length ? "them" : askable.length === 1 ? "the one with a known source" : "the " + askable.length + " with a known source") + " now", note: "Whether a newer file of each is out", run: async () => { try { await api("/api/updates/scan", { mods: askable }); toast("Asking about " + plural(askable.length, "mod") + "…"); state.upSig = ""; await loadUpdates(); } catch (e) { toast(e.message); } } } : undefined,
     plain.length ? { text: "Mark as favourites", run: () => each(plain, (n) => api("/api/updates/favourite", { mod: n, on: true }), plural(plain.length, "mod") + " marked as favourites.") } : undefined,
     favs.length ? { text: "Remove from favourites", run: () => each(favs, (n) => api("/api/updates/favourite", { mod: n, on: false }), plural(favs.length, "mod") + " no longer favourites.") } : undefined,
@@ -872,6 +936,15 @@ async function pollUpdater(now) {
   // A site's page ModTrap opened for a download is closed once its update no longer waits for it.
   for (const mod of Object.keys(state.siteWins || {})) if (!d.runs.some((r) => r.mod === mod && r.waits_page)) closeSiteWindow(mod);
   siteWindowsLeft();
+  // A page that no press of the owner's opened (an update of the queue, MT94): opened once, where the browser
+  // lets a page do that by itself; where it does not, the row's own button is there.
+  state.upTried = state.upTried || {};
+  for (const r of d.runs) {
+    if (!r.needs_open || !r.waits_page || !r.open || state.upTried[r.id] || document.hidden || !["going", "yours"].includes(r.state)) continue;
+    state.upTried[r.id] = true;
+    const w = siteWindow();
+    if (w) openSite(r.open, r.mod, w);
+  }
   const ended = d.runs.filter((r) => r.ended).map((r) => r.id + r.state).join(",");
   if (state.updaterEnded !== undefined && ended !== state.updaterEnded) {       // an update ended: the lists it changed are read again
     state.upSig = "";
@@ -893,14 +966,24 @@ function renderUpdater() {
   if (state.tab !== "updater") return;                    // its stages are drawn while they are looked at (WHY§155); the dot above says that one is going
   // An installer's questions are answered here (MT83): the card of each run that waits for them is part of what is drawn.
   const asking = d.runs.filter((r) => r.asks && r.state === "yours" && r.staged);
-  const text = JSON.stringify(d.runs) + JSON.stringify(asking.map((r) => (state.installers || {})[r.staged] || 0));
+  const queue = d.queue || [];
+  const text = JSON.stringify(d.runs) + JSON.stringify(asking.map((r) => (state.installers || {})[r.staged] || 0)) + JSON.stringify(queue);
   if (text === state.updaterText) return;
   state.updaterText = text;
+  // The queue (MT94): what is still to come, and the way to stop it.
+  const qbox = $("updater-queue");
+  qbox.hidden = !queue.length;
+  if (queue.length) {
+    const stop = el("button", { type: "button", text: "Stop the queue", title: "The updates not yet begun are not begun; one that is going goes on, and has its own Stop" });
+    stop.addEventListener("click", async () => { try { await api("/api/updater/queue/clear", {}); toast("The queue is emptied."); } catch (e) { toast(e.message); } pollUpdater(true); });
+    qbox.replaceChildren(el("div", { class: "card" }, el("div", { class: "card-head" }, el("h2", { text: plural(queue.length, "update") + " still to come, one after another" }), stop),
+      el("p", { class: "dim", text: queue.slice(0, 30).map((n) => "“" + n + "”").join(", ") + (queue.length > 30 ? " and " + (queue.length - 30) + " more" : "") + ". The next begins when the one before it has ended, or waits for an answer only you can give." })));
+  }
   const pane = $("updater-runs").closest(".scroll") || document.scrollingElement;
   const paneAt = pane ? pane.scrollTop : 0;
-  $("updater-summary").textContent = yours ? "Waits for you: “" + yours.mod + "”" : going ? "Now: “" + going.mod + "”" : failed && d.runs[0] === failed ? "Stopped: “" + failed.mod + "”" : "Updater tool";
+  $("updater-summary").textContent = (yours ? "Waits for you: “" + yours.mod + "”" : going ? "Now: “" + going.mod + "”" : failed && d.runs[0] === failed && !queue.length ? "Stopped: “" + failed.mod + "”" : "Updater tool") + (queue.length ? " · " + queue.length + " to come" : "");
   $("updater-clear").disabled = !d.runs.some((r) => !["going", "yours"].includes(r.state) || r.handed);
-  if (!d.runs.length) { $("updater-runs").replaceChildren(el("div", { class: "card" }, el("p", { class: "dim", text: "No update has been started. On the Updater list, press the arrow beside a mod that has a newer version." }))); return; }
+  if (!d.runs.length) { $("updater-runs").replaceChildren(queue.length ? "" : el("div", { class: "card" }, el("p", { class: "dim", text: "No update has been started. On the Updater list, press the arrow beside a mod that has a newer version, or right-click a separator or several picked mods for “Update all”." }))); return; }
   const WORD = { going: ["going on", "warn"], yours: ["waits for you", ""], done: ["done", "good"], failed: ["stopped", "bad"], stopped: ["stopped by you", ""], reverted: ["taken out again", ""] };
   $("updater-runs").replaceChildren(...d.runs.map((r) => {
     const word = WORD[r.state] || WORD.going;
@@ -1478,7 +1561,7 @@ function renderUpdates(listOnly) {
       const outs = g.rows.filter((r) => r.state === "update").length;
       const btn = el("button", { type: "button", class: "gtoggle", "aria-expanded": folded ? "false" : "true" }, el("span", { class: "arrow", text: folded ? "▸" : "▾" }), g.sep.name.replace(/_separator$/i, ""));
       btn.addEventListener("click", () => { if (state.upCollapsed.has(g.sep.name)) state.upCollapsed.delete(g.sep.name); else state.upCollapsed.add(g.sep.name); renderUpdates(true); });
-      body.append(el("tr", { class: "sep" }, el("td", { colSpan: COLS }, btn,
+      body.append(el("tr", { class: "sep", "data-sep": g.sep.name, title: "Right-click for more: update all under it" }, el("td", { colSpan: COLS }, btn,
         el("span", { class: "dim ginfo", text: (filtering ? rows.length + " of " + g.rows.length + " shown" : plural(g.rows.length, "mod")) }),
         outs ? el("span", { class: "tag bad", text: plural(outs, "update") + " out" }) : null)));
       if (folded) continue;
@@ -1503,7 +1586,12 @@ function renderUpdates(listOnly) {
   const table = el("table", { class: "updates", id: "updates-table" }, el("thead", {}, el("tr", {}, el("th", { class: "c-num", title: "The mod's place in MO2's list: a higher number wins a conflict", text: "Priority" }), el("th", { text: "Mod" }), el("th", { text: "From" }), el("th", { text: "Installed" }),
     el("th", { title: "What you wrote of the mod in MO2: its Notes column, and a longer note where there is one", text: "Notes" }), el("th", { title: "Whether a newer file of the mod is out, by the last asking", text: "Update" }),
     el("th", { class: "c-get", title: "Get the newer file: opens the mod's page for it", text: "" }), el("th", { text: "What is known" }))), body);
-  table.addEventListener("contextmenu", (ev) => { const tr = ev.target.closest("tr[data-mod]"); if (tr) modMenu(ev, tr.dataset.mod); });
+  table.addEventListener("contextmenu", (ev) => {
+    const tr = ev.target.closest("tr[data-mod]");
+    if (tr) { modMenu(ev, tr.dataset.mod); return; }
+    const sep = ev.target.closest("tr[data-sep]"), g = sep && groups.find((x) => x.sep && x.sep.name === sep.dataset.sep);
+    if (g) upSepMenu(ev, g.sep.name, g.rows);
+  });
   table.addEventListener("click", (ev) => { const tr = ev.target.closest("tr[data-mod]"); if (tr && !ev.target.closest("input, button, a")) modPick(tr.dataset.mod, ev, "updates"); });
   table.addEventListener("mousedown", (ev) => { if (ev.shiftKey && ev.target.closest("tr[data-mod]") && !ev.target.closest("input, button, a")) ev.preventDefault(); });      // a Shift-click picks rows, not text
   for (const tr of body.querySelectorAll("tr[data-mod]")) if ((state.msel || new Set()).has(tr.dataset.mod)) tr.classList.add("msel");
@@ -1580,11 +1668,11 @@ function renderState(s) {
   if (state.listScan && state.scanGoing && !sc.going) listScan(false);          // it has ended: its findings are fetched
   state.scanGoing = sc.going;
   const notes = $("notes");
-  notes.replaceChildren(...s.notes.map((n) => el("li", { text: n })));
+  if (fresh(notes, s.notes.join("\n"))) notes.replaceChildren(...s.notes.map((n) => el("li", { text: n })));
   notes.hidden = !s.notes.length;
   const sel = $("profile");
   sel.hidden = s.profiles.length < 2;
-  if (document.activeElement !== sel)
+  if (document.activeElement !== sel && fresh(sel, s.profiles.join("\n") + "\n\n" + s.profile))
     sel.replaceChildren(...s.profiles.map((p) => el("option", { value: p, text: p, selected: p === s.profile })));
   const toolsKey = JSON.stringify(s.tools) + "|" + (s.tool ? s.tool.state + s.tool.title : "") + "|" + (s.mo2 ? s.mo2.state + s.mo2.other : "");
   if (toolsKey !== state.toolsKey) { state.toolsKey = toolsKey; renderTools(s); }
@@ -2181,7 +2269,9 @@ function toolsInARow() {
       !state.toolsTried[st.key] && (st.items || []).some((i) => i.tool));
   if (!next) {
     state.dmChain = ""; state.toolsQueue = null;
-    toast(queue ? "Every tool you chose has had its run." : "Every tool that was to run again has had its run. What is left is yours: the Process tab's last box.");
+    const held = !queue && d.steps.some((st) => st.key.startsWith("tool:") && st.state === "waiting" && !st.manual);
+    toast(queue ? "Every tool you chose has had its run." : held ? "The tools wait until the mod is disabled: a plugin was left to you, and a tool run now would build the mod into its output again. The Steps tab says which plugin."
+      : "Every tool that was to run again has had its run. What is left is yours: the Process tab's last box.");
     if ((state.settings || {}).open_mo2_after) call("/api/mo2/open", {}).catch((e) => toast(e.message));
     return;
   }
@@ -2200,7 +2290,7 @@ function planNotNow() { state.dmPlan = null; renderDemaster(true); state.process
 async function putInPlace() {
   const d = state.demaster;
   if (!d || d.state !== "verified") return;
-  if (!await confirmBox("Add the mod “" + d.plan.mod_name + "” with the demastered plugins, deactivate the patches made only for the mod" + (d.plan.blocked ? "" : ", and disable " + d.plan.mods.join(", ")) + "? Revert undoes it.")) return;
+  if (!await confirmBox("Add the mod “" + d.plan.mod_name + "” with the demastered plugins, deactivate the patches made only for the mod" + (d.plan.blocked ? "" : ", and disable " + d.plan.mods.concat(d.plan.also_mods || []).join(", ")) + "? Revert undoes it.")) return;
   await demasterCall("/api/demaster/install", {}, "In place. ModTrap is reading the modlist again.");
 }
 
@@ -2309,6 +2399,7 @@ function renderDemaster(force) {
     el("dt", { text: "Demastered" }), el("dd", {}, p.demaster.length ? p.demaster.map((x) => x.plugin + " (" + x.actions + ")").join(", ") : "none"),
     el("dt", { text: "Switched off" }), el("dd", { text: p.switch_off.length ? p.switch_off.join(", ") + "  (patches made only for the mod: deactivated, not changed)" : "none" }),
     ...((p.disable_mods || []).length ? [el("dt", { text: "Disabled too" }), el("dd", { text: p.disable_mods.join(", ") + "  (mods that are patches for the mod: disabled whole, never removed)" })] : []),
+    ...((p.also_mods || []).length ? [el("dt", { text: p.blocked ? "Would be disabled with them" : "Disabled with them" }), el("dd", { text: p.also_mods.join(", ") + "  (each gives another copy of a plugin of the mod and no other plugin: left enabled, its copy would keep the plugin in the game)" })] : []),
     el("dt", { text: "Left to you" }), el("dd", { class: p.needs_you.length ? "would-needs" : "", text: p.needs_you.length ? p.needs_you.join(", ") : "none" }),
     el("dt", { text: "New mod" }), el("dd", { text: "“" + p.mod_name + "”, with the highest priority: it holds the demastered copies; the originals stay untouched in their own mods" }));
   if (state.dmPlan) {
@@ -5243,7 +5334,7 @@ async function jobResult(key, box) {
           : "Every record in it belongs to the trapped mod: nothing of it would remain.") : hint }),
         el("p", { text: f.records + " records; " + f.needing + " need the trapped mod: " + f.own + " of its own records, " +
           plural(f.entries, "list entry", "list entries") + ", " + plural(f.parts || 0, "part") + " carried on from the mod, " +
-          f.needs_you + " that need you." }));
+          f.needs_you + " that need you." + (f.reading === "needs you" && (f.needs_kinds || []).length ? " What needs you: " + f.needs_kinds.map((k) => k.records + " " + k.signature + (k.part ? " in “" + k.part + "”" : "") + " (" + k.why + ")").join("; ") + "." : "") }));
       if (f.item_count) {
         const list = el("ul");
         const det = el("details", {}, el("summary", { text: "Show the " + plural(f.item_count, "record") }), list);
@@ -5419,6 +5510,7 @@ function stepItem(it) {
     if (it.tool_title && !it.verdict) li.append("  ", toolButton(it.tool_title));
     if (it.verdict) li.append(el("span", { class: "tag " + (it.verdict === "needs you" ? "warn" : "good"), text: it.verdict }),
       el("span", { class: "dim", text: "  " + it.own + " of the mod's own records, " + it.entries + " list entries, " + it.needs_you + " that need you" }));
+    if (it.needs_words) li.append(el("div", { class: "dim small", text: "What needs you in it: " + it.needs_words + "." }));
     return li;
   }
   const li = el("li", {}, modLink(it.mod), it.priority == null ? null : el("span", { class: "dim", text: "  priority " + it.priority }),
@@ -5627,7 +5719,7 @@ function taskActions(stage, task, first, firstOpen) {
     const p = state.dmPlan;
     if (p) {
       out.push(el("span", { class: "act-note", text: plural(p.demaster.length, "plugin") + " to demaster, " + plural(p.switch_off.length, "patch", "patches") + " to switch off, " +
-        plural((p.disable_mods || []).length + (p.blocked ? 0 : p.mods.length), "mod") + " to disable" + (p.needs_you.length ? ", " + p.needs_you.length + " left to you" : "") + "." }));
+        plural((p.disable_mods || []).length + (p.blocked ? 0 : p.mods.length + (p.also_mods || []).length), "mod") + " to disable" + (p.needs_you.length ? ", " + p.needs_you.length + " left to you" : "") + "." }));
       out.push(actButton("Go ahead", planGoAhead, true), actButton("Not now", async () => planNotNow()), navButton("selection", "The whole plan, on Library"));
     } else if (processIdle()) {
       out.push(actButton("Show the plan", askDemasterPlan, true), navButton("selection", "Library"));
@@ -7178,6 +7270,7 @@ async function tick() {
     return;
   }
   const was = state.status;
+  slow.at = "state";
   state.status = s.status;
   state.changes = !!s.changes;
   state.mo2 = s.mo2 || null;
@@ -7219,18 +7312,26 @@ async function tick() {
   }
   const key = s.status === "ready" ? (s.session ? s.session.id : "") + "|" + s.folder + "|" + s.profile + "|" + s.mods + "|" + s.plugins + "|" + s.issue_count + "|" + (state.gen || 0) : "";
   if (s.status === "ready" && (key !== state.loaded || was !== "ready")) {
+    slow.at = "lists";
     try { await loadLists(key, s); } catch (e) { showMessage(e.message, true); }
   }
+  slow.at = "job";
   updateDryButton();
   await pollJob();
+  slow.at = "steps";
   await pollSteps(false);
+  slow.at = "add";
   await pollAdd(false);
   await pollBulk(false);
+  slow.at = "demaster";
   renderDemaster(false);
   updateDemasterButton();
   renderProbe();
+  slow.at = "history";
   await pollHistory();
+  slow.at = "log";
   await pollLog();
+  slow.at = "";
 }
 
 function loop() {
@@ -7904,8 +8005,36 @@ paneWatch("log"); paneWatch("job-log");
 // ModTrap's side; the browser can tell it: each frame that took long, with the function it spent longest in, and
 // each answer of more than half a megabyte. Once a minute, what there was is sent, in numbers and ModTrap's own
 // names only, and the session's log then holds it for whoever is asked why the page stutters.
-const slow = { frames: 0, total: 0, worst: 0, by: {}, big: {} };
+const slow = { frames: 0, total: 0, worst: 0, by: {}, big: {}, at: "", how: "", said: false };
+// Which browser shows the page, by family and main version only: what its makers' own advice turns on.
+function browserName() {
+  const ua = navigator.userAgent || "";
+  for (const [name, re] of [["Firefox", /Firefox\/(\d+)/], ["Edge", /Edg\/(\d+)/], ["Opera", /OPR\/(\d+)/], ["Chrome", /Chrome\/(\d+)/], ["Safari", /Version\/(\d+)[^ ]* Safari/]]) {
+    const m = re.exec(ua);
+    if (m) return name + " " + m[1];
+  }
+  return "another browser";
+}
+// A stall told by a heartbeat (WHY§164): a timer due every 100 ms that comes late by 400 ms or more says the page's
+// own thread stood still for that long. Every browser has it; the browser's own telling of long frames, used
+// before, is only in some, and a browser without it said nothing at all. `slow.at` is what the round was at.
+function slowBeat() {
+  let last = performance.now();
+  document.addEventListener("visibilitychange", () => { last = performance.now(); });
+  setInterval(() => {
+    const now = performance.now(), late = now - last - 100;
+    last = now;
+    if (late < 400 || document.hidden) return;
+    slow.frames++; slow.total += late; slow.worst = Math.max(slow.worst, late);
+    const who = slow.at ? "its round: " + slow.at : "outside its round";
+    slow.by[who] = (slow.by[who] || 0) + Math.round(late);
+  }, 100);
+}
 function slowWatch() {
+  const kinds = typeof PerformanceObserver === "function" && PerformanceObserver.supportedEntryTypes || [];
+  slow.how = kinds.includes("long-animation-frame") ? "frames" : "beats";
+  if (slow.how === "beats") slowBeat();
+  setTimeout(() => { if (!slow.said && !state.quit) call("/api/page/slow", { hello: true, browser: browserName(), how: slow.how }).catch(() => {}); }, 90000);
   if (typeof PerformanceObserver !== "function") return;
   const frame = (e) => {
     if (e.duration < 250) return;
@@ -7914,8 +8043,7 @@ function slowWatch() {
     const who = sc ? String(sc.sourceFunctionName || sc.invoker || "a script").slice(0, 48) : "no script";
     slow.by[who] = (slow.by[who] || 0) + Math.round(e.duration);
   };
-  try { new PerformanceObserver((l) => l.getEntries().forEach(frame)).observe({ type: "long-animation-frame" }); }
-  catch (e) { try { new PerformanceObserver((l) => l.getEntries().forEach(frame)).observe({ type: "longtask" }); } catch (e2) { /* this browser tells neither */ } }
+  if (slow.how === "frames") { try { new PerformanceObserver((l) => l.getEntries().forEach(frame)).observe({ type: "long-animation-frame" }); } catch (e) { slow.how = "beats"; slowBeat(); } }
   try {
     new PerformanceObserver((l) => {
       for (const e of l.getEntries()) {
@@ -7932,7 +8060,8 @@ function slowWatch() {
     if (!slow.frames || state.quit || document.hidden) return;
     const top = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => [k, v]);
     const body = { frames: slow.frames, total: Math.round(slow.total), worst: Math.round(slow.worst), by: top(slow.by), big: top(slow.big), tab: state.tab || "",
-      nodes: document.getElementsByTagName("*").length };
+      nodes: document.getElementsByTagName("*").length, browser: browserName(), how: slow.how };
+    slow.said = true;
     slow.frames = 0; slow.total = 0; slow.worst = 0; slow.by = {}; slow.big = {};
     call("/api/page/slow", body).catch(() => {});
   }, 60000);

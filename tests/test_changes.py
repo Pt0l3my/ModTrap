@@ -678,6 +678,16 @@ class DemasterThroughThePage(unittest.TestCase):
         self.assertEqual(ch.tools_run(), {})
         ch.tool_ran("Invented Tool", 3)
         self.assertEqual(ch.tools_run()["Invented Tool"]["files"], 3)
+        # MT95: a run made while a mod of the demaster is still enabled is noted as such, and said in the log.
+        on = [n for n in ("Bramble",) if instance.load(self.root).mod(n).enabled]
+        self.assertEqual(ch.tools_run()["Invented Tool"].get("with_mod", []), on)
+        work = ch._placed()
+        self.api.model.instance.mod("Bramble").__dict__["enabled"] = not on                # the other way round, as read now
+        ch.tool_ran("Invented Tool", 3)
+        self.assertEqual(ch.tools_run()["Invented Tool"].get("with_mod", []), [] if on else ["Bramble"])
+        self.api.open(str(self.root), wait=True)
+        self.ready()
+        self.assertEqual(work, ch._placed())
         job = self.api.state()["demaster"]["jobs"][0]["job"]
         self.api.post("/api/demaster/revert", {"job": job})
         self.ready()
