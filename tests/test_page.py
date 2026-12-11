@@ -571,7 +571,8 @@ class PageTests(unittest.TestCase):
         self.assertIn('if (kids.length === 0 ? text === "" : kids.length === 1 && kids[0].nodeType === 3 && kids[0].data === text) return;', self.js)
         self.assertIn('if (fresh(notes, s.notes.join("\\n"))) notes.replaceChildren(', self.js)
         self.assertIn('slow.how = kinds.includes("long-animation-frame") ? "frames" : "beats";', self.js)
-        self.assertIn('if (late < 400 || document.hidden) return;', self.js)
+        self.assertIn('if (late < 60 || document.hidden) return;', self.js)
+        self.assertIn('if (!long) return;', self.js)                  # the long ones are the browser's own count where it has one
         # MT93, WHY§163: a refusal for ModTrap's own reading is waited out, in the transfer and in a row of installs.
         self.assertIn('catch (e) { if (i >= 120 || !BEING_READ.test(e.message)) throw e; await sleep(500); }', self.js)
         self.assertEqual(self.js.count('await settledApi("/api/add/run", body);'), 3)     # a transfer's lot, a row's lot, one install
@@ -586,6 +587,31 @@ class PageTests(unittest.TestCase):
         self.assertIn("await xferLot(ids.map((x) => x.id), at, (phase) => said(lot, phase));", self.js)
         self.assertIn('"/api/transfer/place"]);', self.js)                           # not begun while MO2 is open (MT71)
         self.assertIn("nothing of “\" + xfer.data.name + \"” is changed", self.js)
+
+    def test_the_page_asks_nothing_by_the_clock_while_nothing_is_going_on(self):
+        """MT101, the owner: "still getting micro stutters every 4-5 sec, what does modtrap needs to do every 4-5
+        sec?" Nothing, now: one question waits at ModTrap until a round would be told something new."""
+        self.assertIn('const r = await fetch("/api/wait", { method: "POST", signal: stop.signal,', self.js)
+        self.assertIn('body: JSON.stringify({ mark: round.mark, also: also, page: PAGE_MARK }) });', self.js)
+        self.assertIn('if (roundGoing()) { round.calm = 0; setTimeout(loop, 800); return; }', self.js)     # what goes is followed by the clock
+        self.assertIn('if (!d) { setTimeout(loop, 2500); return; }', self.js)                     # no answer: by the clock, as before
+        self.assertNotIn("tick().finally(", self.js)
+        self.assertNotIn("4000);\n}\nfunction renderUpdater", self.js)
+        self.assertIn('if (d.going) state.updaterTimer = setTimeout(pollUpdater, 800);', self.js)   # the Updater's own clock only while it goes
+        self.assertIn('if (state.tab === "updater") also.push(["/api/updater", null]);', self.js)
+        self.assertIn('if (state.tab === "steps") also.push(["/api/steps", { mods: [...state.picked] }]);', self.js)
+        # What the page itself carries out from round to round is moved on by the clock; and after a change, one
+        # more round by the clock before the page waits.
+        self.assertIn('const roundOwn = () => !!(state.dmChain || state.dmGoing || state.dmWait || state.toolsBusy || state.toolsNow || state.autoInstall || state.autoAdd || state.addBusy', self.js)
+        self.assertIn('if (roundOwn() || state.stepsLooking || CHECK_GOING((state.stepsData || {}).toolcheck) || b.run', self.js)
+        self.assertIn('if (++round.calm < 2 && !round.nudged) { setTimeout(loop, 2500); return; }', self.js)
+        # Something done on the page makes a round too: a write that is not the round's own, a press, a tick, Enter.
+        self.assertIn('if (body !== undefined && !ROUND_OWN.has(path)) roundNudge();', self.js)
+        self.assertIn('for (const what of ["click", "change", "drop"]) document.addEventListener(what, roundNudge, { capture: true, passive: true });', self.js)
+        # Something that changes with every look falls back to the clock, no faster than before.
+        self.assertIn('round.nudged ? Math.max(300, 1500 - (performance.now() - round.last)) : round.quick >= 2 ? 2500 : 0', self.js)
+        # WHY§170: the short stalls, with when they came.
+        self.assertIn('slow.when[slow.at || now - round.last < 300 ? "round" : now - slow.pressed < 700 ? "press" : now - slow.scrolled < 400 ? "scroll" : "idle"]++;', self.js)
 
     def test_a_transfer_is_shown_as_it_goes_one_line_for_each_mod(self):
         """MT89, the owner: "So the users can see how each mod gets transferred on that page?" """

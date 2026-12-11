@@ -132,7 +132,8 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   the game's limit of plugins still gets its probe). MT98 (every plugin of a ticked mod is read by the dry run).
   MT99 (a patch for the mod by what it holds is switched off; conditions that test the mod are taken out with no
   asking; a demaster that stopped short is offered to be done anew). MT100 (a settings file of a kind ModTrap
-  does not read is judged once by the owner, and not asked about again).
+  does not read is judged once by the owner, and not asked about again). MT101 (while nothing is going on, the
+  page asks nothing by the clock; short stalls are counted).
 - **Open.** MT92 (should ModTrap turn off the MO2 plugin that raises "Failed to run" after every run; recommended:
   no, the owner unticks it in MO2 if they do not use it). Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
@@ -2871,3 +2872,31 @@ okay to be left alone (if no mods call for them I assume they should be safe)?"
   changed (LIKELY, by what the file holds). They are not "kinds ModTrap reads": the data rule that only a
   framework read in its source is listed as such stands (TL01§23).
 - ModTrap changes none of these files.
+
+## MT101
+
+**While nothing is going on, ModTrap's page asks nothing by the clock** · *2026-12-11 · The owner's word*
+
+**Owner's words.** "still getting micro stutters every 4-5 sec, what does modtrap needs to do every 4-5 sec?"
+
+**Settled** (DESIGN§57, WHY§170; the owner may overrule any of it):
+
+- **Nothing, from now on.** Until 0.3.91 the page made a round every 2.5 seconds, whatever went on: three
+  questions to ModTrap (the state, the job, the log), and what they said was compared with what the page
+  showed. The Updater tool's tab asked on a clock of its own, every 4 seconds. Both clocks are gone while
+  nothing is going on: one question waits at ModTrap until a round would be told something new, and the round
+  is made then.
+- **A round is also made when something is done on the page**: a press, a tick, a drop, Enter, a change the
+  page sends to ModTrap. So the page is never staler after the owner's own doing than it was.
+- **What goes is followed by the clock, as before**: a reading of the modlist, a dry run, a tool, a demaster, a
+  probe, a save being packed, an add being read. The round is then made every 0.8 seconds. So is what the page
+  itself carries out step by step (the demaster's chain with its tools in a row and its waits, an install or an
+  update that goes by itself, a transfer), every 2.5 seconds as before.
+- **Short stalls are counted.** A stall of 60 ms to 400 ms was too short for the page's count of stalls, and
+  the owner's logs said "no stall" between the readings of the modlist while the owner saw the stutter. The
+  page now counts them, with how far apart they come and what went on at each (nothing done on the page, a
+  scroll, a press, the page's round), and ModTrap says it in the log at most once in five minutes.
+- **Not established: that the round was the stutter.** In the browser ModTrap is tested in (Chromium) an idle
+  round costs a thousandth of a second and changes nothing on the page; the owner's browser is Firefox, and no
+  Firefox could be had where ModTrap is made. If the stutter stays, the next log says how often, how long and
+  with what going on, and the page's own weight is next (WHY§170).

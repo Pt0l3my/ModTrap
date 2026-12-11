@@ -192,6 +192,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 167 | 2026-12-11 | The mod's own patch was not loaded, so the merged patch seemed to have written its lines itself | FACT | #dryrun #demaster #conditions #loadorder |
 | 168 | 2026-12-11 | The mod's patch was a dependant no rule called a patch; and going on from a demaster that stopped short kept what it had made | FACT | #dryrun #demaster #conditions #page |
 | 169 | 2026-12-11 | Three settings files were left to the owner at the end of a demaster that went through | FACT | #steps #scanner #settings #tools |
+| 170 | 2026-12-11 | "Micro stutters every 4-5 sec": what the page did by the clock, and what could not be measured | FACT | #page #stutter #server #round |
 
 ## Entries
 
@@ -4721,3 +4722,61 @@ them; the addresses were read by a session that can), and the time the second pa
 - METHOD. The owner's judgement of a file is data ModTrap can keep without claiming to know the framework.
 - FACT (the log, the stutter). Firefox 162; since 0.3.86 the page tells a stall only in the round right after
   the modlist is read again, 0.4 to 0.5 s each ("its round: job"); in the quiet stretches it says "no stall".
+
+### 170. "Micro stutters every 4-5 sec": what the page did by the clock, and what could not be measured
+
+`2026-12-11` · FACT · `#page #stutter #server #round` · refs: MT101, WHY§159, WHY§164, WHY§169, DESIGN§57, MT64
+
+- The owner, on 0.3.91: "still getting micro stutters every 4-5 sec, what does modtrap needs to do every 4-5
+  sec?" No session file came with it. The earlier ones (Firefox 162, WHY§169) hold stalls of 0.4 s and more
+  only in the round after the modlist was read again.
+- FACT (the page's code). By the clock the page did this: its round every 2.5 s (0.8 s while something goes),
+  which asks ModTrap for the state, the job and the log, one after the other, and compares; on the Updater
+  tool's tab a question every 4 s; on the Updates tab one every 2 s while a scan, a fetch or a wait for a
+  download goes; a heartbeat every 100 ms that only reads the time. Nothing else.
+- FACT (Chromium, an invented list of 3,700 mods with a demaster in place). An idle round runs about 1 ms of
+  script in all (a sampling profile over 20 s, by function), makes no element and adds no listener on any of
+  sixteen tabs (counted for 10 s each), and writes nothing to the page (WHY§164). So in that browser the round
+  is not a stutter.
+- FACT (same). Each small answer took 43 to 49 ms on a connection that is kept: an answer's head and its body
+  were two writes, and the second waited for the browser's word on the first. LIKELY the same on Windows, with
+  a longer wait (its usual 200 ms; not measured). With `disable_nagle_algorithm` the same answers take 1 to
+  2 ms. This lengthened every round and every press by that much; it stalls nothing.
+- FACT (same). The page holds 141,335 elements, and 44,539 listeners on 33,339 of them: six on every row of
+  the mods' list, three on every row of the plugins' list, one on every row of the Updates list and of two
+  more columns.
+- NOT MEASURED: Firefox. The owner's browser is Firefox 162; where ModTrap is made there is none, and the
+  hosts a Firefox would be fetched from are not allowed there. What Firefox does with this page while it is
+  idle is therefore not known. SPECULATION, from how browsers of its kind work, no more: its own upkeep of
+  memory, which has to look over what a page holds (elements made by script, listeners), runs by a clock of
+  seconds and takes longer the more the page holds; or a PC short of memory, which makes a browser tidy up
+  every few seconds.
+- FACT. The page's count of stalls could not see the stutter: it counted a stall from 0.4 s, and "micro" is
+  below that. The logs' "no stall" between readings said only "none of 0.4 s".
+- METHOD. Where the cause cannot be measured, two things can still be done: take away everything the page
+  does by the clock, so that whatever of it stutters is gone; and make the page tell what is left, in numbers
+  that name the cause's side (the page's round, the owner's own doing, a scroll, or nothing at all).
+- DECIDED (MT101). The round by the clock is gone while nothing goes: one question waits at ModTrap, which
+  looks every 2 s at what a round would be told (the state without the page's own layout and the time it was
+  last kept, which the page's own keeping changes and which would wake it after every scroll; the job, the
+  newest log line, and the shown tab's regular question) and answers when it differs from the page's mark, or
+  after 25 s. The page's mark of being open (MT64) is kept by that question: 25 s is far inside the four
+  minutes of silence after which a page counts as gone.
+- FACT (the page's code). The page leans on its round in more than what it shows: the demaster's chain (the
+  install after the dry run, the tools in a row, the waits for MO2 or for the modlist), an install or an update
+  that goes by itself, and the tidying of settings files are each moved on one step by each round, some with no
+  word to ModTrap in between. A page that waited there would stand still in the middle of them.
+- DECIDED. Five guards. While any such thing of the page's own is under way, or ModTrap itself is still reading
+  or scanning, the round goes by the clock as before. After anything changed, one more round by the clock before
+  the page waits. A round after something done on the page, since some places of the page set a word
+  for "the next round" and trust it to come. A page's newer waiting question ends its older one, so that a
+  question the page gave up does not go on looking. A question answered at once twice running means something
+  changes with every look: the page then goes by the clock, 2.5 s, no faster than before.
+- FACT (Chromium, after the change). Thirty idle seconds on each of eight tabs: one question, the waiting one,
+  where there were about thirty-six. A new line in ModTrap's log wakes a round, as it should. The flows that
+  lean on the round were run again in the browser (a demaster stopped short and done anew, a queue of three
+  updates, a file judged and taken back, a transfer with its rescan, a separator deleted): each as before.
+- Next, if the log says the short stalls come with nothing done on the page: the page's weight. The listeners
+  can go from 44,539 to a few hundred (one per list, which finds the row pressed), and the lists' rows can be
+  built only where they are in view. Neither is done here: both change how the lists are worked, and it is not
+  yet known that they are the cause.

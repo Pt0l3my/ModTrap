@@ -90,6 +90,12 @@ class HeaderCache:
 # whichever modlist that one is for (MO01§9): with another modlist's MO2 open it would go to the wrong one (WHY§77).
 LAUNCHES_MO2 = frozenset(("/api/dryrun/start", "/api/records/start", "/api/toolcheck/start", "/api/tool/start", "/api/demaster/start",
                           "/api/probe/start", "/api/mo2/open"))
+# The page's one waiting question (MT101): how long it is held at most, how often ModTrap looks meanwhile, and what
+# else of the page's own regular questions it may cover (each only reads).
+WAIT_LONGEST = 25.0
+WAIT_LOOK = 2.0
+WAIT_ALSO_GET = frozenset(("/api/history", "/api/updater"))
+WAIT_ALSO_POST = frozenset(("/api/steps", "/api/add/status"))
 STALE_MO2_WAIT = 60.0                 # seconds a MO2 of ModTrap's own last run is given to go before a new run is refused
 STALE_MO2 = ("The MO2 that ModTrap started for its last run is still open, and MO2 would hand a new command to it. If it "
              "shows a message, press OK there; if xEdit or a tool it started is still open, close that. Then press again: "
@@ -190,6 +196,8 @@ class Api:
         self._mo2_seen: tuple[float, dict] = (0.0, {})
         self._mo2_ours = False                  # the MO2 that is running was started by ModTrap for a run (WHY§67)
         self._code_seen: tuple[float, dict | None] = (0.0, None)
+        self._no_wait = threading.Event()       # set when ModTrap closes: a page's waiting question is answered at once
+        self._waits: dict[str, object] = {}     # a page's mark -> its waiting question that stands (MT101)
         self.poll = 1.0
         self.store = sessions.Store()
         self.session: sessions.Session | None = None
@@ -360,6 +368,7 @@ class Api:
             self.job.stop()
         log.info("ModTrap is closing; the session is saved")
         self.save_log()
+        self._no_wait.set()
         return {"quit": True}, self.on_quit
 
     def in_hand(self) -> str:
@@ -582,12 +591,30 @@ class Api:
                 log.info("page: shown in %s; it has told of no stall so far%s", shown, " (told by %s)" % how if how else "")
             return {"noted": False}
         now = time.monotonic()
-        if now - getattr(self, "_slow_said", -60.0) < 30.0:
-            return {"noted": False}
-        self._slow_said = now
         frames, tab = num("frames", 100000), body.get("tab") if isinstance(body.get("tab"), str) and re.fullmatch(r"[a-z]{0,20}", body.get("tab")) else ""
-        if not frames:
-            return {"noted": False}
+        # The short stalls (WHY§170), 60 ms to 400 ms each: too short for the count below, long enough to be seen
+        # as a stutter. Said at most once in five minutes: how many, how long, how far apart, and when they came:
+        # with nothing done on the page (the browser's own work), while it was scrolled, after a press, in a round.
+        sm = body.get("small") if isinstance(body.get("small"), dict) else {}
+        noted = False
+
+        def of(k: str, most: int) -> int:
+            v = sm.get(k)
+            return max(0, min(most, int(v))) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
+        if of("n", 600) >= 4 and now - getattr(self, "_small_said", -600.0) >= 300.0:
+            self._small_said = now
+            n = of("n", 600)
+            when = [(of(k, 600), text) for k, text in (("idle", "with nothing done on the page (the browser's own work)"), ("scroll", "while it was scrolled"),
+                                                       ("press", "just after a press or a key"), ("round", "in the page's round"))]
+            log.info("page: %d short stall(s) in the last minute, %d ms each on average, the longest %d ms%s; %s; the page made %d round(s) in that minute; "
+                     "tab “%s”, %s element(s) on the page%s",
+                     n, of("total", 10 ** 7) // n, of("worst", 1000), ", about %.1f s apart" % (of("every", 10 ** 6) / 1000) if of("every", 10 ** 6) else "",
+                     ", ".join("%d %s" % x for x in when if x[0]) or "when they came was not told",
+                     of("rounds", 1000), tab, format(num("nodes", 10 ** 9), ","), "; %s" % shown if shown else "")
+            noted = True
+        if now - getattr(self, "_slow_said", -60.0) < 30.0 or not frames:
+            return {"noted": noted}
+        self._slow_said = now
         by = pairs("by", r"[A-Za-z0-9_ .:$<>-]{1,48}")
         big = pairs("big", r"/api/[a-z/]{1,40}")
         log.warn("page: its drawing stood still %d time(s) in the last minute, %.1f s in all, the longest %.1f s; tab “%s”, %s element(s) on the page%s%s%s",
@@ -596,6 +623,59 @@ class Api:
                  "; most of it in: " + ", ".join("%s (%d ms)" % x for x in by) if by else "",
                  "; answers of more than half a megabyte: " + ", ".join("%s (%s KB)" % (k, format(v, ",")) for k, v in big) if big else "")
         return {"noted": True}
+
+    def round_mark(self, also: list) -> str:
+        """A short mark of everything the page's round would be told now (MT101): the state, the job, the newest
+        line of the log, and the answers to `also`, the tab's own regular questions. Two equal marks say that a
+        round made now would show the page nothing it has not got."""
+        st = self.state()
+        # Where the page is scrolled to is the page's own word, and so is the time it was last kept (WHY§170): a
+        # page that keeps its own layout is told nothing new by that.
+        def own(x: object) -> object:
+            return {k: v for k, v in x.items() if k not in ("ui", "updated")} if isinstance(x, dict) else x
+        st["session"] = own(st.get("session"))
+        st["sessions"] = [own(x) for x in st.get("sessions") or []]
+        parts: list = [st, self.job_state(), logbook.lines_after(10 ** 15, limit=0)[1]]
+        for path, body in also:
+            try:
+                parts.append(self.get(path, {})[1] if body is None else self.post(path, body)[1])
+            except Exception as e:                 # what the page would be told too, and as steady as an answer
+                parts.append("refused: " + type(e).__name__ + " " + str(e)[:200])
+        text = json.dumps(parts, sort_keys=True, ensure_ascii=False, default=str)
+        return hashlib.blake2b(text.encode("utf-8", "surrogatepass"), digest_size=10).hexdigest()
+
+    def wait(self, body: dict, longest: float = WAIT_LONGEST, look: float = WAIT_LOOK) -> dict:
+        """The page's one waiting question (MT101): held until what a round would be told differs from the mark the
+        page has, or `longest` seconds have passed. While nothing is going on, the page asks nothing else by the
+        clock. It only reads, as the round's own questions do."""
+        mark = body.get("mark")
+        mark = mark if isinstance(mark, str) and len(mark) <= 64 else ""
+        also = []
+        got = body.get("also")
+        for x in (got if isinstance(got, list) else [])[:4]:
+            if not (isinstance(x, list) and len(x) == 2 and isinstance(x[0], str)):
+                raise Bad("that is not one of the page's regular questions")
+            if x[1] is None and x[0] in WAIT_ALSO_GET:
+                also.append((x[0], None))
+            elif isinstance(x[1], dict) and x[0] in WAIT_ALSO_POST:
+                also.append((x[0], x[1]))
+            else:
+                raise Bad("that is not one of the page's regular questions")
+        # A page has one waiting question at a time: a newer one of the same page ends the one before it, whose
+        # answer nobody reads any more.
+        page = body.get("page") if isinstance(body.get("page"), str) and re.fullmatch(r"[A-Za-z0-9_-]{6,40}", body.get("page")) else ""
+        mine = object()
+        if page:
+            if len(self._waits) > 64:
+                self._waits.clear()
+            self._waits[page] = mine
+        end = time.monotonic() + max(0.0, longest)
+        while True:
+            now = self.round_mark(also)
+            left = end - time.monotonic()
+            if now != mark or left <= 0 or self._no_wait.is_set() or (page and self._waits.get(page) is not mine):
+                return {"mark": now, "changed": now != mark}
+            self._no_wait.wait(min(look, left))
 
     def mod_folder(self, body: dict) -> dict:
         """Shows a mod's own folder in Windows' file manager (MT88). The page names the mod, never a path: the
@@ -3314,6 +3394,8 @@ class Api:
             return 200, self.mod_folder(body), None
         if path == "/api/page/slow":
             return 200, self.page_slow(body), None
+        if path == "/api/wait":
+            return 200, self.wait(body), None
         if path == "/api/transfer/open":
             return 200, self.transfer_open(body), None
         if path == "/api/transfer":

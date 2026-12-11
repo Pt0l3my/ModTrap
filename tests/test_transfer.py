@@ -266,6 +266,82 @@ class Transfer(unittest.TestCase):
         self.assertTrue(any("150,000 element(s) on the page; Firefox 140, told by the page's own heartbeat; most of it in: its round: state (2600 ms)" in x for x in lines), lines)
         self.assertFalse(any("someone" in x for x in lines))
 
+    def test_short_stalls_are_said_with_how_far_apart_and_what_went_on(self) -> None:
+        """WHY§170: a stall of 60 ms to 400 ms is seen as a stutter and was never counted. The page tells them with
+        when they came; ModTrap says it at most once in five minutes."""
+        logbook.clear()
+        small = {"n": 12, "total": 1560, "worst": 210, "every": 4900, "idle": 9, "scroll": 2, "press": 0, "round": 1, "rounds": 3}
+        got = self.api.post("/api/page/slow", {"frames": 0, "tab": "process", "nodes": 149000, "browser": "Firefox 162", "how": "beats", "small": small})[1]
+        self.assertEqual(got, {"noted": True})
+        text = " ".join(ln["text"] for ln in logbook.lines_after(0)[0])
+        self.assertIn("page: 12 short stall(s) in the last minute, 130 ms each on average, the longest 210 ms, about 4.9 s apart; "
+                      "9 with nothing done on the page (the browser's own work), 2 while it was scrolled, 1 in the page's round; "
+                      "the page made 3 round(s) in that minute; tab “process”, 149,000 element(s) on the page; Firefox 162", text)
+        self.assertNotIn("stood still", text)                 # no long stall was told
+        self.assertEqual(self.api.post("/api/page/slow", {"frames": 0, "small": small})[1], {"noted": False})      # not again within five minutes
+        self.assertEqual(self.api.post("/api/page/slow", {"frames": 0, "small": {"n": 3}})[1], {"noted": False})   # a few are no rhythm
+        logbook.clear()
+        self.api._small_said = -600.0
+        self.api.post("/api/page/slow", {"frames": 0, "tab": "C:\\Users\\someone", "small": {"n": "x", "idle": []}})
+        self.api.post("/api/page/slow", {"frames": 0, "tab": "mods", "small": {"n": 5, "total": 400, "worst": 99999, "idle": 77}})
+        lines = [ln["text"] for ln in logbook.lines_after(0)[0]]
+        self.assertEqual(len(lines), 1)
+        self.assertIn("5 short stall(s) in the last minute, 80 ms each on average, the longest 1000 ms; 77 with nothing done", lines[0])
+
+    def test_the_waiting_question_is_held_until_a_round_would_be_told_something_new(self) -> None:
+        """MT101: while nothing is going on the page asks nothing by the clock; one question waits here."""
+        import threading
+        import time
+        first = self.api.post("/api/wait", {"mark": "", "also": []})[1]
+        self.assertTrue(first["changed"])                     # a page without a mark is told at once
+        started = time.monotonic()
+        same = self.api.wait({"mark": first["mark"], "also": []}, longest=0.6, look=0.1)
+        self.assertEqual(same, {"mark": first["mark"], "changed": False})
+        self.assertGreaterEqual(time.monotonic() - started, 0.55)
+        # Where the page is scrolled to is the page's own word: it wakes no round.
+        self.assertIsNotNone(self.api.session)
+        self.api.post("/api/session/ui", {"ui": {"tab": "plugins"}})
+        self.api.session.updated = "2031-01-01T00:00:00"
+        self.assertEqual(self.api.round_mark([]), first["mark"])
+        # A new line in the log is something a round would be told: the question is answered well before its time.
+        got: list = []
+        t = threading.Thread(target=lambda: got.append(self.api.wait({"mark": first["mark"], "also": []}, longest=20.0, look=0.1)))
+        started = time.monotonic()
+        t.start()
+        time.sleep(0.3)
+        logbook.get("app").info("something happened")
+        t.join(5)
+        self.assertFalse(t.is_alive())
+        self.assertLess(time.monotonic() - started, 4)
+        self.assertTrue(got[0]["changed"])
+        self.assertNotEqual(got[0]["mark"], first["mark"])
+        # The shown tab's own regular questions are covered; nothing else may be asked through it.
+        with_history = self.api.wait({"mark": "", "also": [["/api/history", None], ["/api/steps", {"mods": []}]]}, longest=0)
+        self.assertNotEqual(with_history["mark"], got[0]["mark"])
+        for bad in ([["/api/quit", {}]], [["/api/demaster/start", {}]], [["/api/mods", None]], [["/api/history", {}]], ["/api/history"], [[1, None]]):
+            with self.subTest(bad), self.assertRaises(Bad):
+                self.api.wait({"mark": "", "also": bad}, longest=0)
+        # A page has one waiting question at a time: a newer one ends the one before it.
+        mark = self.api.round_mark([])
+        got.clear()
+        t = threading.Thread(target=lambda: got.append(self.api.wait({"mark": mark, "also": [], "page": "pagemark01"}, longest=20.0, look=0.1)))
+        started = time.monotonic()
+        t.start()
+        time.sleep(0.3)
+        self.assertEqual(self.api.wait({"mark": mark, "also": [], "page": "pagemark01"}, longest=0)["changed"], False)
+        t.join(5)
+        self.assertFalse(t.is_alive())
+        self.assertLess(time.monotonic() - started, 4)
+        self.assertEqual(got[0], {"mark": mark, "changed": False})
+        # ModTrap closing answers it at once.
+        got.clear()
+        t = threading.Thread(target=lambda: got.append(self.api.wait({"mark": mark, "also": []}, longest=20.0, look=5.0)))
+        t.start()
+        time.sleep(0.3)
+        self.api._no_wait.set()
+        t.join(5)
+        self.assertFalse(t.is_alive())
+
     def test_a_drive_without_room_refuses_before_the_first_file(self) -> None:
         from modtrap import addjob
         self.opened()

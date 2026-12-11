@@ -1786,3 +1786,40 @@ line that leaves the mod out, none that may hold), `judged.passed` is asked. Pas
 verdict "nothing to do: …" with the reason, `judged` true where it was the owner. Not passed: `can_judge`.
 Route `/api/steps/judged` (`file`: the path inside the mod, never one with `..`; `on`). The page:
 `judgedButton(it)` on the file's line.
+
+## 57. The page's round without a clock; short stalls; an answer sent at once (MT101, WHY§170)
+
+**The waiting question.** `Api.wait(body, longest=WAIT_LONGEST, look=WAIT_LOOK)`, route `POST /api/wait`:
+`{mark, also, page}` → `{mark, changed}`. `round_mark(also)` is a short hash of the state (its session without
+`ui`, its sessions without `updated`: the page's own layout, kept, is nothing new to it), the job's state, the
+log's newest number, and the answers to `also`: pairs of a path and a body, only
+`/api/history` and `/api/updater` (no body) and `/api/steps` and `/api/add/status` (their bodies), each of which
+only reads; anything else is refused. The question is answered when the mark differs from the page's, after
+`WAIT_LONGEST` (25 s), when ModTrap closes (`_no_wait`), or when the same page (`page`, its mark of MT64) has
+asked a newer one (`_waits`). Meanwhile ModTrap looks every `WAIT_LOOK` (2 s).
+
+**The page's loop.** `loop()`: a round (`tick()`), then: something going (`roundGoing()`: a reading, a job, a
+tool, a demaster, a probe, a save, an add being read) → again in 0.8 s; `roundAlso()` null or ModTrap not
+answering → again in 2.5 s. `roundAlso()` is null while `roundOwn()`: something the page itself carries out from
+one round to the next (the demaster's chain `dmChain` and its waits, the tools in a row, an install or an update
+that goes by itself, the settings tidied, a drop, a transfer), or ModTrap's own reading and scanning, which
+those wait for; and while steps are looked into, the tools are checked, or a row of installs is under way. Else,
+after one more round by the clock (`round.calm`: what a round sets going on the page is taken up by the next),
+`roundWait(also)`, held by an `AbortController`; `also` is worked out anew for each asking, for the tab shown
+then. `changed` → a round at once; time up and unchanged → the
+question is asked again, no round; no answer → 2.5 s, as before. `roundNudge()` ends the waiting question and
+makes a round 0.3 s later, and not within 1.5 s of the one before: called on a press, a tick, a drop, Enter, the
+page shown again, and after every write of the page's that is not one of the round's own (`ROUND_OWN`). A
+question answered at once twice running (`round.quick`) → the next round only after 2.5 s. The Updater tool's
+tab keeps a clock of its own only while an update goes (0.8 s); otherwise the round asks for it, and the
+waiting question covers it.
+
+**Short stalls.** `slowBeat(long)` runs in every browser: a beat 60 ms to 400 ms late is kept in `slow.small`
+with its time, and counted in `slow.when` under what went on: `round` (in a round or within 0.3 s after it),
+`press` (within 0.7 s after a press, a key, a change), `scroll` (within 0.4 s after a scroll), else `idle`.
+Once a minute, with four or more: `small: {n, total, worst, every, idle, scroll, press, round, rounds}` goes
+with `/api/page/slow` (`every`: the middle one of the gaps; `rounds`: the rounds made in that minute).
+`page_slow` writes one line at most every five minutes, in numbers only.
+
+**An answer sent at once.** `Handler.disable_nagle_algorithm = True`: an answer's head and body are two writes,
+and the second no longer waits for the browser's word on the first.

@@ -64,6 +64,16 @@ document.addEventListener("freeze", () => lastWord("asleep"));
 // ModTrap's worker in the browser: it keeps one small page, which offers to start ModTrap when it is not running.
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => { /* a browser that keeps none: its own error page shows instead */ });
 
+// The page's round (MT101, WHY§170). While nothing is going on, the page asks ModTrap nothing by the clock: one
+// question waits there until what a round would be told has changed, and the round is made then. A round is also
+// made when something was done on the page. `ROUND_OWN` are the round's own questions, which are no such doing.
+const round = { mark: "", stop: null, nudged: false, quick: 0, last: 0, calm: 0 };
+const ROUND_OWN = new Set(["/api/wait", "/api/steps", "/api/add", "/api/add/status", "/api/page/slow", "/api/transfer", "/api/session/ui"]);
+function roundNudge() {
+  round.nudged = true;
+  if (round.stop) round.stop.abort();
+}
+
 async function call(path, body) {
   const opt = { headers: { "X-ModTrap-Token": TOKEN, "X-ModTrap-Page": PAGE_MARK } };
   if (body !== undefined) {
@@ -73,6 +83,7 @@ async function call(path, body) {
   }
   const r = await fetch(path, opt);
   const data = await r.json().catch(() => ({}));
+  if (body !== undefined && !ROUND_OWN.has(path)) roundNudge();       // something was done: the round is not waited for
   if (r.status === 403 && data.error === "no token") {
     // Another start of ModTrap answers at this address now (WHY§68): this page belongs to the one that closed.
     let last = 0;
@@ -982,7 +993,7 @@ async function pollUpdater(now) {
   }
   state.updaterEnded = ended;
   renderUpdater();
-  if (d.going || state.tab === "updater") state.updaterTimer = setTimeout(pollUpdater, d.going ? 800 : 4000);
+  if (d.going) state.updaterTimer = setTimeout(pollUpdater, 800);        // while nothing goes, the round asks (MT101)
 }
 function renderUpdater() {
   const d = state.updater || { runs: [] };
@@ -7426,11 +7437,74 @@ async function tick() {
   slow.at = "";
 }
 
-function loop() {
-  if (state.quit) return;
-  const busy = state.status === "reading" || state.addLooking || state.recGoing || (state.save && state.save.state === "packing") || (state.demaster && state.demaster.state === "working") || (state.probe && state.probe.state === "working") || (state.tool && (state.tool.state === "starting" || state.tool.state === "running")) || (state.job && !["done", "failed", "stopped"].includes(state.job.state));
-  tick().finally(() => setTimeout(loop, busy ? 800 : 2500));
+// Is something going that the page follows step by step? Then the round is made by the clock.
+const roundGoing = () => !!(state.status === "reading" || state.addLooking || state.recGoing || (state.save && state.save.state === "packing") || (state.demaster && state.demaster.state === "working") || (state.probe && state.probe.state === "working") || (state.tool && (state.tool.state === "starting" || state.tool.state === "running")) || (state.job && !["done", "failed", "stopped"].includes(state.job.state)));
+// Something the page itself carries out from one round to the next: the demaster's chain and its waits, the tools
+// in a row, an install or an update that goes by itself, a transfer; and ModTrap's own reading and scanning, which
+// these wait for. They are moved on by the round, so the round is then made by the clock.
+const roundOwn = () => !!(state.dmChain || state.dmGoing || state.dmWait || state.toolsBusy || state.toolsNow || state.autoInstall || state.autoAdd || state.addBusy
+  || state.settingsTidying || (state.dropRun && state.dropRun.state === "going") || xfer.run || (state.status === "ready" && !settled()));
+// The shown tab's own regular questions, which the waiting question covers too; null when something is under way
+// that only the clock serves.
+function roundAlso() {
+  if (state.status !== "ready") return [];
+  const b = bulk();
+  if (roundOwn() || state.stepsLooking || CHECK_GOING((state.stepsData || {}).toolcheck) || b.run || b.items.some((x) => BULK_BUSY.has(x.state) || x.reject)) return null;
+  const also = [];
+  if (state.tab === "steps") also.push(["/api/steps", { mods: [...state.picked] }]);
+  if (state.tab === "history") also.push(["/api/history", null]);
+  if (state.tab === "updater") also.push(["/api/updater", null]);
+  const ids = b.items.filter((x) => x.id).map((x) => x.id);
+  if (state.tab === "bulk" && ids.length) also.push(["/api/add/status", { staged: ids }]);
+  return also;
 }
+// The waiting question: its answer when something has changed or its time is up, { nudged } when the page itself
+// ended it, null when ModTrap did not answer it.
+async function roundWait(also) {
+  const stop = new AbortController();
+  round.stop = stop;
+  try {
+    const r = await fetch("/api/wait", { method: "POST", signal: stop.signal, headers: { "X-ModTrap-Token": TOKEN, "X-ModTrap-Page": PAGE_MARK, "Content-Type": "application/json" },
+      body: JSON.stringify({ mark: round.mark, also: also, page: PAGE_MARK }) });
+    const d = r.ok ? await r.json() : null;
+    return d && typeof d.mark === "string" ? d : null;
+  } catch (e) {
+    return stop.signal.aborted ? { nudged: true } : null;
+  } finally { if (round.stop === stop) round.stop = null; }
+}
+async function loop() {
+  if (state.quit) return;
+  if (round.nudged) round.calm = 0;
+  round.nudged = false;
+  try { await tick(); } catch (e) { /* the next round */ }
+  slow.rounds++;
+  round.last = performance.now();
+  if (state.tab === "updater" && state.updater && !state.updater.going) pollUpdater();
+  if (roundGoing()) { round.calm = 0; setTimeout(loop, 800); return; }
+  const also = state.unanswered ? null : roundAlso();
+  if (!also) { round.calm = 0; setTimeout(loop, 2500); return; }
+  // After something changed or was done, one more round by the clock before the page waits: what a round sets
+  // going on the page is taken up by the next.
+  if (++round.calm < 2 && !round.nudged) { setTimeout(loop, 2500); return; }
+  for (;;) {
+    const began = performance.now();
+    const d = round.nudged ? { nudged: true } : await roundWait(roundAlso() || also);       // the tab shown now
+    if (state.quit) return;
+    if (!d) { setTimeout(loop, 2500); return; }               // ModTrap did not answer it: by the clock, as before
+    if (d.nudged) break;
+    round.mark = d.mark;
+    // Answered at once twice running: something changes with every look. The clock then, no faster than before.
+    round.quick = d.changed && performance.now() - began < 300 ? round.quick + 1 : 0;
+    if (d.changed) break;
+  }
+  round.calm = 0;
+  // After something done on the page: soon, and not right on the heels of the round before.
+  setTimeout(loop, round.nudged ? Math.max(300, 1500 - (performance.now() - round.last)) : round.quick >= 2 ? 2500 : 0);
+}
+// What is done on the page: a press, a tick, a drop, Enter. And a page that is shown again.
+for (const what of ["click", "change", "drop"]) document.addEventListener(what, roundNudge, { capture: true, passive: true });
+document.addEventListener("keydown", (ev) => { if (ev.key === "Enter") roundNudge(); }, { capture: true, passive: true });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) roundNudge(); });
 
 async function openFolder(folder, profile) {
   state.sticky = "";
@@ -8097,7 +8171,7 @@ paneWatch("log"); paneWatch("job-log");
 // ModTrap's side; the browser can tell it: each frame that took long, with the function it spent longest in, and
 // each answer of more than half a megabyte. Once a minute, what there was is sent, in numbers and ModTrap's own
 // names only, and the session's log then holds it for whoever is asked why the page stutters.
-const slow = { frames: 0, total: 0, worst: 0, by: {}, big: {}, at: "", how: "", said: false };
+const slow = { frames: 0, total: 0, worst: 0, by: {}, big: {}, at: "", how: "", said: false, rounds: 0, small: [], when: { idle: 0, scroll: 0, press: 0, round: 0 }, pressed: 0, scrolled: 0 };
 // Which browser shows the page, by family and main version only: what its makers' own advice turns on.
 function browserName() {
   const ua = navigator.userAgent || "";
@@ -8110,13 +8184,24 @@ function browserName() {
 // A stall told by a heartbeat (WHY§164): a timer due every 100 ms that comes late by 400 ms or more says the page's
 // own thread stood still for that long. Every browser has it; the browser's own telling of long frames, used
 // before, is only in some, and a browser without it said nothing at all. `slow.at` is what the round was at.
-function slowBeat() {
+// A beat that comes 60 ms to 400 ms late is a short stall (WHY§170): too short for the count above, long enough to
+// be seen as a stutter. Each is kept with its time, and with what went on then: the page's round, a press of the
+// owner's just before, a scroll, or nothing at all, which is then the browser's own work.
+function slowBeat(long) {
   let last = performance.now();
   document.addEventListener("visibilitychange", () => { last = performance.now(); });
+  for (const what of ["click", "change", "drop", "keydown", "input", "contextmenu"]) document.addEventListener(what, () => { slow.pressed = performance.now(); }, { capture: true, passive: true });
+  for (const what of ["wheel", "scroll"]) document.addEventListener(what, () => { slow.scrolled = performance.now(); }, { capture: true, passive: true });
   setInterval(() => {
     const now = performance.now(), late = now - last - 100;
     last = now;
-    if (late < 400 || document.hidden) return;
+    if (late < 60 || document.hidden) return;
+    if (late < 400) {
+      if (slow.small.length < 600) slow.small.push([Math.round(now), Math.round(late)]);
+      slow.when[slow.at || now - round.last < 300 ? "round" : now - slow.pressed < 700 ? "press" : now - slow.scrolled < 400 ? "scroll" : "idle"]++;
+      return;
+    }
+    if (!long) return;
     slow.frames++; slow.total += late; slow.worst = Math.max(slow.worst, late);
     const who = slow.at ? "its round: " + slow.at : "outside its round";
     slow.by[who] = (slow.by[who] || 0) + Math.round(late);
@@ -8125,7 +8210,7 @@ function slowBeat() {
 function slowWatch() {
   const kinds = typeof PerformanceObserver === "function" && PerformanceObserver.supportedEntryTypes || [];
   slow.how = kinds.includes("long-animation-frame") ? "frames" : "beats";
-  if (slow.how === "beats") slowBeat();
+  slowBeat(slow.how === "beats");
   setTimeout(() => { if (!slow.said && !state.quit) call("/api/page/slow", { hello: true, browser: browserName(), how: slow.how }).catch(() => {}); }, 90000);
   if (typeof PerformanceObserver !== "function") return;
   const frame = (e) => {
@@ -8135,7 +8220,7 @@ function slowWatch() {
     const who = sc ? String(sc.sourceFunctionName || sc.invoker || "a script").slice(0, 48) : "no script";
     slow.by[who] = (slow.by[who] || 0) + Math.round(e.duration);
   };
-  if (slow.how === "frames") { try { new PerformanceObserver((l) => l.getEntries().forEach(frame)).observe({ type: "long-animation-frame" }); } catch (e) { slow.how = "beats"; slowBeat(); } }
+  if (slow.how === "frames") { try { new PerformanceObserver((l) => l.getEntries().forEach(frame)).observe({ type: "long-animation-frame" }); } catch (e) { slow.how = "beats"; slowBeat(true); } }
   try {
     new PerformanceObserver((l) => {
       for (const e of l.getEntries()) {
@@ -8149,10 +8234,18 @@ function slowWatch() {
     }).observe({ type: "resource" });
   } catch (e) { /* not told by this browser */ }
   setInterval(() => {
-    if (!slow.frames || state.quit || document.hidden) return;
+    const small = slow.small, when = slow.when, rounds = slow.rounds;
+    slow.small = []; slow.when = { idle: 0, scroll: 0, press: 0, round: 0 }; slow.rounds = 0;
+    if ((!slow.frames && small.length < 4) || state.quit || document.hidden) return;
     const top = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => [k, v]);
     const body = { frames: slow.frames, total: Math.round(slow.total), worst: Math.round(slow.worst), by: top(slow.by), big: top(slow.big), tab: state.tab || "",
       nodes: document.getElementsByTagName("*").length, browser: browserName(), how: slow.how };
+    if (small.length) {
+      // The short stalls of this minute: how many, how long, how far apart (the middle one of the gaps), and
+      // when they came: with nothing done on the page, while it was scrolled, after a press, or in its round.
+      const gaps = small.slice(1).map((x, i) => x[0] - small[i][0]).sort((a, b) => a - b);
+      body.small = { n: small.length, total: small.reduce((t, x) => t + x[1], 0), worst: Math.max(...small.map((x) => x[1])), every: gaps.length ? gaps[gaps.length >> 1] : 0, idle: when.idle, scroll: when.scroll, press: when.press, round: when.round, rounds: rounds };
+    }
     slow.said = true;
     slow.frames = 0; slow.total = 0; slow.worst = 0; slow.by = {}; slow.big = {};
     call("/api/page/slow", body).catch(() => {});
