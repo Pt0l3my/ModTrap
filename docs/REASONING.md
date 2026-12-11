@@ -193,6 +193,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 168 | 2026-12-11 | The mod's patch was a dependant no rule called a patch; and going on from a demaster that stopped short kept what it had made | FACT | #dryrun #demaster #conditions #page |
 | 169 | 2026-12-11 | Three settings files were left to the owner at the end of a demaster that went through | FACT | #steps #scanner #settings #tools |
 | 170 | 2026-12-11 | "Micro stutters every 4-5 sec": what the page did by the clock, and what could not be measured | FACT | #page #stutter #server #round |
+| 171 | 2026-12-11 | "yes to both": two open questions answered in one line, one of them read | DECIDED | #decisions #mo2 #install #limits |
 
 ## Entries
 
@@ -4780,3 +4781,25 @@ them; the addresses were read by a session that can), and the time the second pa
   can go from 44,539 to a few hundred (one per list, which finds the row pressed), and the lists' rows can be
   built only where they are in view. Neither is done here: both change how the lists are worked, and it is not
   yet known that they are the cause.
+
+### 171. "yes to both": two open questions answered in one line, one of them read
+
+`2026-12-11` · DECIDED · `#decisions #mo2 #install #limits` · refs: MT92, MT102, MT97, MT88, MO01§9, MO01§17
+
+- The questions as put to the owner, at the end of the hand-over of 0.3.92: "MT92: should ModTrap turn off the
+  MO2 plugin that raises "Failed to run"? I recommend leaving it as is." and "254-plugin limit: should
+  installing a real mod at the limit also be only a warning, as the probe now is?" The owner quoted both and
+  wrote: "yes to both. just add to next patch items, don't build".
+- The second is plain: yes, a warning (MT102).
+- The first was badly put: a question and, in the same line, a recommendation of the opposite. "Yes" can answer
+  either. READ AS yes to the question, ModTrap turns the plugin off: the owner asked for both to be added to
+  the next patch, and "leave it as is" would be nothing to add; and the owner's first word on it was "Can you
+  not just prevent this error?" The reading is said to the owner with this record, to be put right before
+  anything is built.
+- Of the two ways MT92 names, B is taken (for ModTrap's own runs, and put back after each): it prevents the
+  message where ModTrap causes it and leaves the plugin working in the owner's own use of MO2, which C does
+  not. It writes MO2's settings file, so it goes by the same rules as the other writes there (MT71, MT14, MT15,
+  MT90): only while MO2 is closed, a copy kept first, each write in the History, and a setting of its own.
+- METHOD. A question to the owner carries the recommendation as its own answer ("Recommended: no"), never as a
+  second sentence that turns the question round.
+- Nothing is built: the owner's word was to add both to the next patch.

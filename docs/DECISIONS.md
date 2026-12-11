@@ -134,8 +134,10 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   asking; a demaster that stopped short is offered to be done anew). MT100 (a settings file of a kind ModTrap
   does not read is judged once by the owner, and not asked about again). MT101 (while nothing is going on, the
   page asks nothing by the clock; short stalls are counted).
-- **Open.** MT92 (should ModTrap turn off the MO2 plugin that raises "Failed to run" after every run; recommended:
-  no, the owner unticks it in MO2 if they do not use it). Followed meanwhile, for the owner to confirm: MT12 (no
+- **Queued for the next patch, not built yet.** MT92 (ModTrap switches the MO2 plugin that raises "Failed to
+  run" off for its own runs, and back afterwards; the owner's "yes", as read in WHY§171). MT102 (an install at
+  the game's limit of plugins is a warning, not a stop).
+- **Open.** None. Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
 
 ## MT1
@@ -2662,6 +2664,21 @@ message stay for good in 0.3.83 was ModTrap's own fault and is put right (WHY§1
 **Recommendation: A**, with the tick in MO2 if the owner does not use that plugin. B and C have ModTrap decide
 which of the owner's MO2 plugins run; B also writes MO2's settings twice for every run.
 
+**Note of 2026-12-11: answered, queued for the next patch, not built yet.** Asked "MT92: should ModTrap turn off
+the MO2 plugin that raises "Failed to run"? I recommend leaving it as is.", the owner: "yes to both. just add to
+next patch items, don't build". (The other of the two is MT102.) Read as: yes, ModTrap turns it off (WHY§171: to
+leave it as is would be nothing to add to a patch). If the owner meant "yes, leave it as is", this note is
+corrected and nothing is built. To go into the next version that is handed over, as B:
+
+- Before a program is started through MO2 for one of ModTrap's runs, ModTrap sets that MO2 plugin to "not
+  enabled" in MO2's settings file, and back to what it was once the run has ended and MO2 has gone. Only while
+  MO2 is closed (MT71), with a copy of the file kept first (MT14) and both writes in the History (MT15).
+- A ModTrap that was ended in between puts it back at its next start.
+- A setting of its own in Settings, on by default, says so in the owner's words and switches it off.
+- The plugin is known by what MO2's settings file and the plugin's own file say, never by a guess; where
+  ModTrap cannot tell which plugin raises the message, it changes nothing and A stands.
+- Closing the message after a run (A) stays, for a MO2 whose plugin could not be switched off.
+
 ## MT93
 
 **The transfer says what the open modlist holds now, has a Rescan, and waits rather than stops; a separator can be deleted** · *2026-12-07 · The owner's request*
@@ -2798,6 +2815,9 @@ have 258. Make room first".)
 - An install of a real mod is not changed by this: there the limit is what the game will meet, and "Install
   mods" still asks for room first.
 
+**Note of 2026-12-11.** The last point is overruled by the owner's word of the same day (MT102): an install at
+the limit is to be a warning too. Queued, not built yet.
+
 ## MT98
 
 **Every plugin of a ticked mod is read by the dry run, not only those a dependant names as a master** · *2026-12-11 · Under MT4 and MT17*
@@ -2900,3 +2920,23 @@ okay to be left alone (if no mods call for them I assume they should be safe)?"
   round costs a thousandth of a second and changes nothing on the page; the owner's browser is Firefox, and no
   Firefox could be had where ModTrap is made. If the stutter stays, the next log says how often, how long and
   with what going on, and the page's own weight is next (WHY§170).
+
+## MT102
+
+**An install at the game's limit of plugins: a warning, not a stop** · *2026-12-11 · The owner's word, queued for the next patch*
+
+**Owner's words.** Asked "254-plugin limit: should installing a real mod at the limit also be only a warning, as
+the probe now is?", the owner: "yes to both. just add to next patch items, don't build". (The other of the two
+is MT92.)
+
+**Queued, not built yet.** To go into the next version that is handed over:
+
+- Where the only thing against an install is room in the load order (the game loads at most 254 full plugins,
+  and with the mod the modlist would have more), "Install mods" no longer asks for room first. It says so, with
+  the two numbers, where it said "Make room first", and installs. The same for an update, a row of installs,
+  a drop on the list, and a transfer from another modlist: each goes through the same check.
+- The warning stays in sight after the install: the modlist then holds more full plugins than the game loads,
+  and that is the owner's to put right before the game is started (a plugin disabled, or made light). ModTrap
+  disables nothing for it.
+- Anything else a mod would lack (a master that is not there, a file it needs) still stops the install.
+- This overrules the third point of MT97, which left the install as it was.
