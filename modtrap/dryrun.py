@@ -177,6 +177,31 @@ def plan(m: model.Model, mod_names: list[str]) -> Plan:
                 raise Refused("%s needs %s, which no enabled mod provides: fix that in MO2 first (see the Health tab)"
                               % (r.name, name))
             stack.append(mr)
+    # Every plugin of the ticked mods is loaded, not only those a dependant names as a master (MT98, WHY§167). A
+    # patch of the mod's own that nothing depends on still overrides records, and a dependant that carries its
+    # version on (a merged patch does) can only be told to do so where xEdit has that patch loaded: without it
+    # the script saw "no other plugin has this" and left to the owner what was the mod's own patch all along.
+    # One whose masters cannot all be loaded is left out, and said; it never stops the dry run.
+    for r in sorted(trapped.values(), key=lambda x: x.position if x.position is not None else 1 << 30):
+        if fold(r.name) in need or r.path is None or r.position is None or r.unreadable:
+            continue
+        more: dict[str, model.PluginRow] = {}
+        stack, lacking = [r], ""
+        while stack and not lacking:
+            x = stack.pop()
+            if fold(x.name) in need or fold(x.name) in more:
+                continue
+            more[fold(x.name)] = x
+            for name in x.masters:
+                mr = m.plugins.get(fold(name))
+                if mr is None or mr.source is None:
+                    lacking = name
+                    break
+                stack.append(mr)
+        if lacking:
+            warnings.append("%s, a plugin of a ticked mod, is not read: it needs %s, which no enabled mod provides" % (r.name, lacking))
+            continue
+        need.update(more)
     order = [m.plugins[f] for f in m.order if f in need]
     exe = find_xedit_exe(inst)
     mo2 = inst.root / MO2_EXE

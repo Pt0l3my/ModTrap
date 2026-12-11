@@ -189,6 +189,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 164 | 2026-12-11 | The page rewrote its header every round with the text it already had; the stall watcher was silent in a browser without long-frame counts; a blocked demaster still ran the tools | FACT | #page #stutter #tools #demaster #updater |
 | 165 | 2026-12-11 | The 162 records were one condition, added by the merged patch itself; after a blocked install the page ran a tool from steps worked out before it, and opened MO2 | FACT | #dryrun #demaster #conditions #page #tools #mo2 #stutter |
 | 166 | 2026-12-11 | The probe was stopped by the game's plugin limit, which the probe never meets | FACT | #probe #demaster #loadorder |
+| 167 | 2026-12-11 | The mod's own patch was not loaded, so the merged patch seemed to have written its lines itself | FACT | #dryrun #demaster #conditions #loadorder |
 
 ## Entries
 
@@ -4632,3 +4633,34 @@ them; the addresses were read by a session that can), and the time the second pa
   limit set below what the list has; the probe passes, says so, and leaves the modlist as it was. Not checked:
   on the owner's PC, where MO2 is started with more than 254 full plugins ticked for the length of the probe.
   LIKELY harmless: MO2 warns of such a list and does not change it.
+
+### 167. The mod's own patch was not loaded, so the merged patch seemed to have written its lines itself
+
+`2026-12-11` · FACT · `#dryrun #demaster #conditions #loadorder` · refs: MT98, MT96, WHY§55, WHY§165, XE01§23
+
+- The owner, with a session file of 0.3.88 and the Steps tab showing MT96's two buttons: "what is it that modtrap
+  can't demaster??? … [a dialogue mod] was also part of [the late merged patch] and yet that could be demastered
+  without this warning. What is going on?"
+- FACT (the report; XE01§23's LIKELY is now FACT). The script's new line came through from a real xEdit: the
+  function stands as `Function=…`, the value as `Comparison Value=…`, and the number of "Type" is 0 for "equal".
+  The 162 conditions test one global of the romance mod: 160 lines of a rejection-dialogue mod are said only
+  where it is 1, two lines of another mod only where it is 0.
+- FACT (the log and the profile's lists in the session file). The dry run loaded "4 trapped plugin(s)". The
+  ticked mods give thirteen plugins. The romance mod's patch for that dialogue mod stands in the load order
+  right after the dialogue mod, active, and was not among the plugins xEdit loaded.
+- FACT (code). `dryrun.plan` loaded the dependants and every master under them. A plugin of a ticked mod that no
+  dependant names as a master was in neither set. The dialogue mod's patches (in a patch hub that is not
+  ticked) are dependants, were loaded, and gave the script what it needed to see "carried on": that is why that
+  mod went through. The romance mod's patch hub is ticked.
+- So WHY§165's reading, "the merged patch added it itself", was wrong: the script said "no other plugin has
+  this entry" of the plugins it was given, and the one that has it was not given. MT96's button would have
+  taken the condition out of each line; if the mod's patch replaced one of the dialogue mod's own conditions
+  with the mod's, that leaves the line short of a condition its own mod has. Putting the part back as the
+  dialogue mod has it (WHY§55's "carried on") is the right end, and comes by itself once the patch is loaded.
+- METHOD (MT98). Every plugin of a ticked mod that is in the load order is loaded, with its masters.
+- Checked here: on the owner's report, with the lines rewritten as the script would write them with the patch
+  loaded, two ways (the whole list is the patch's; only the entry is): both read "can be demastered", 201
+  actions, the first with 171 parts put back. A test of the plan. Not checked: the real run; the report of the
+  owner's next dry run shows it.
+- FACT (the log). The probe passed on the real MO2 with the list over the game's limit of plugins for its
+  length (MT97, WHY§166's "not checked").

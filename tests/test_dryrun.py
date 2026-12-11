@@ -189,6 +189,27 @@ class DryRunTests(unittest.TestCase):
         job.join(20)
         return job
 
+    def test_every_plugin_of_a_ticked_mod_is_loaded_not_only_the_ones_a_dependant_names(self):
+        """MT98, WHY§167: a patch of the mod's own that nothing depends on still holds the versions of records a
+        merged patch carries on. Not loaded, the script could not see that, and left to the owner what was the
+        mod's own patch. One whose master is not there is left out and said, and stops nothing."""
+        from modtrap import plugin
+        b = plugin.build
+        fx.write(self.root / "mods" / "Bramble" / "Bramble - Inn Patch.esp", b(("Skyrim.esm", "Bramble.esp", "Collection - Quill.esp")))
+        fx.write(self.root / "mods" / "Bramble" / "Bramble - Gone Patch.esp", b(("Skyrim.esm", "Bramble.esp", "Nowhere.esp")))
+        pdir = self.root / "profiles" / "Default"
+        for n in ("loadorder.txt", "plugins.txt"):
+            star = b"*" if n == "plugins.txt" else b""
+            (pdir / n).write_bytes((pdir / n).read_bytes() + star + b"Bramble - Inn Patch.esp\r\n" + b"Bramble - Gone Patch.esp\r\n")
+        m = model.build(instance.load(self.root))
+        before = dryrun.plan(self.m, ["Bramble"])
+        p = dryrun.plan(m, ["Bramble"])
+        self.assertEqual(before.trapped, ["Bramble.esp"])
+        self.assertEqual(p.trapped, ["Bramble.esp", "Bramble - Inn Patch.esp"])
+        self.assertEqual(p.dependants, before.dependants)                         # the mod's own patch is no dependant
+        self.assertEqual([n for n in p.load if n not in before.load], ["Collection - Quill.esp", "Bramble - Inn Patch.esp"])   # with the master it needs
+        self.assertIn("Bramble - Gone Patch.esp, a plugin of a ticked mod, is not read: it needs Nowhere.esp, which no enabled mod provides", p.warnings)
+
     def test_a_run_reads_reports_and_changes_nothing(self):
         before = self.snapshot()
         job = self.run_job()

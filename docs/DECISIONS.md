@@ -129,7 +129,7 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   mod that only repeats the mod's plugin is disabled with it). MT96 (a condition a patch added itself, which
   tests a thing of the mod: read by the script, taken out where that changes nothing, otherwise the owner's word
   by one press; MO2 is not opened and no tool is run while a plugin is left to the owner). MT97 (a modlist at
-  the game's limit of plugins still gets its probe).
+  the game's limit of plugins still gets its probe). MT98 (every plugin of a ticked mod is read by the dry run).
 - **Open.** MT92 (should ModTrap turn off the MO2 plugin that raises "Failed to run" after every run; recommended:
   no, the owner unticks it in MO2 if they do not use it). Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
@@ -2793,3 +2793,28 @@ have 258. Make room first".)
 - Anything else the test mods would lack still stops the probe.
 - An install of a real mod is not changed by this: there the limit is what the game will meet, and "Install
   mods" still asks for room first.
+
+## MT98
+
+**Every plugin of a ticked mod is read by the dry run, not only those a dependant names as a master** · *2026-12-11 · Under MT4 and MT17*
+
+**Owner's words.** "what is it that modtrap can't demaster??? as far as I know [a dialogue mod] was also part of
+[the late merged patch] and yet that could be demastered without this warning. What is going on? Also if I don't
+have [the romance mod's patch hub] selected, will that be still demastered if I select dependency like [the
+romance mod] or [its extension] to be demanstered?"
+
+**What was going on** (WHY§167). The dialogue mod's patch hub was not ticked: its patches were dependants, xEdit
+loaded them, and the script saw that the late merged patch only carries their versions on. The romance mod's
+patch hub was ticked: its patches became plugins of the mod itself, and of those ModTrap loaded only the ones a
+dependant names as a master. The patch whose lines the merged patch carries was not loaded, so the script found
+"no other plugin has this" and ModTrap took the mod's own patch for the merged patch's own doing.
+
+**Settled** (the owner may overrule any of it):
+
+- The dry run, and the demaster's own run, load every plugin of the ticked mods that is in the load order,
+  with the masters it needs. One that cannot be loaded (a master of it is not there, or its header cannot be
+  read) is left out, and the plan's warnings say so; it does not stop the dry run.
+- Ticking a mod's patch hub or leaving it unticked comes to the same: its plugins that need a ticked mod are
+  read either way; patches made only for the mod are switched off, a mod that holds nothing else is disabled
+  whole, and what a merged patch carries on from them is put back or taken out.
+- MT96 stands for a condition that truly is a dependant's own. Its button is the owner's word, as before.

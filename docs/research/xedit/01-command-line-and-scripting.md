@@ -343,3 +343,6 @@ All in `xEdit/JvI/xejviScriptAdapter.pas`:
 - **METHOD.** The script's line `K` (report format 7): for an entry of a list that needs a trapped plugin and
   has a `CTDA\Type`, the number of that Type and the entry's `Shape`. Inside a `try`: a condition that cannot be
   told is left out, and a dry run never fails for it. The scripts changed, so the probe runs again.
+- **Later, 2026-12-11.** The owner's next dry run brought the line from a real xEdit: `Function=GetGlobalValue;`,
+  `Comparison Value=1.000000;`, and 0 as the number of a "Type" that compares for equal. The two LIKELY above
+  are FACT for these (WHY§167).
