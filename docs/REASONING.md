@@ -187,6 +187,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 162 | 2026-12-07 | A run begun while the last run's MO2 still stood at its message was handed to that MO2, and given up on before xEdit showed | FACT | #mo2 #demaster #dryrun #process |
 | 163 | 2026-12-07 | "Already there" was what the page had fetched once; a transfer stopped at a refusal that only asked it to wait; the compiler step waited for a failed run | FACT | #transfer #page #tools #mo2 #modlist |
 | 164 | 2026-12-11 | The page rewrote its header every round with the text it already had; the stall watcher was silent in a browser without long-frame counts; a blocked demaster still ran the tools | FACT | #page #stutter #tools #demaster #updater |
+| 165 | 2026-12-11 | The 162 records were one condition, added by the merged patch itself; after a blocked install the page ran a tool from steps worked out before it, and opened MO2 | FACT | #dryrun #demaster #conditions #page #tools #mo2 #stutter |
 
 ## Entries
 
@@ -4576,3 +4577,39 @@ them; the addresses were read by a session that can), and the time the second pa
 - Checked: tests; in a browser, "Update all" from a separator and from picked mods, three updates one after
   another with a stand-in for the site; the heartbeat in a browser made to lack the other count. Not checked:
   the stall itself, which only shows on the owner's PC.
+
+### 165. The 162 records were one condition, added by the merged patch itself; after a blocked install the page ran a tool from steps worked out before it, and opened MO2
+
+`2026-12-11` · FACT · `#dryrun #demaster #conditions #page #tools #mo2 #stutter` · refs: MT96, MT95, MT4, XE01§23, WHY§55, WHY§164, DESIGN§54
+
+- The owner, with a session file of 0.3.86: "at this step in log, the demaster process opens MO2 and gets stuck.
+  is there something the user needs to do in MO2? why does modtrap open it at this step?"
+- FACT (the log). 13:46:06 the demaster was in place with one plugin left to the owner. 13:46:07 a tool was
+  started. 13:50:08 ModTrap noted that the tool ran with five of the demaster's mods still enabled, so that the
+  run does not count (MT95, working as written). 13:50:33 "MO2 was started for you".
+- Why the tool ran: the page's row of tools took the tool from the steps it had fetched before the install; in
+  those the demaster was not yet in place, so the tool's step was still "to do". Why MO2 opened: the owner's
+  setting opens MO2 once the row of tools has ended, and it had. Nothing was to be done in MO2; with MO2 open
+  ModTrap changes nothing in its lists (MT71), which reads as "stuck". METHOD: after an install the steps are
+  worked out anew before any tool is taken from them; with a plugin left to the owner the row starts nothing
+  and MO2 is not opened, and the page goes to the Steps tab, where the plugin is named.
+- FACT (the dry run's report, read here). The late merged patch needs the mod in 201 records. 23 are the mod's
+  own; 7 list entries and 9 parts are settled as before. 162 are lines of dialogue (160 of one mod, 2 of
+  another): in each, one entry of `Conditions`, the last, whose first parameter is one and the same form of the
+  romance mod. For every one the script says: no earlier plugin has the same list, none has the same entry, and
+  taking it out would not join the others differently. So the merged patch added it itself. What the condition
+  says (its function, how it compares) the report did not hold, and the plugin is not in a session file.
+- Rejected: taking every such entry out because "the mod is gone". A condition "is in the mod's faction",
+  taken out, makes a line meant for the mod's people said to everyone. The answer turns on what it says.
+- METHOD (MT96). The script tells it (XE01§23). ModTrap works out what the condition comes to where the mod's
+  thing does not exist, for the functions where that is plain, and takes it out only where that changes
+  nothing; the rest is one press of the owner's for each kind.
+- Checked here: the owner's own report, with the lines a new script would add, three ways (a faction not
+  joined; a faction joined; a global): the first reads "can be demastered" by itself, the others after the
+  owner's word, each with 201 actions for the patch. Tests; both flows in a browser with the stand-in xEdit.
+  Not checked: the script's new line in a real xEdit. It is inside a `try`; at worst it is absent, and the
+  plugin stays left to the owner as before.
+- FACT (the log, the stutter). The page is shown in Firefox 162, which has no count of long frames: the
+  heartbeat told. In about three hours of 0.3.86, four stalls, each one of 0.5 to 0.7 s, each in the round
+  right after the modlist was read again ("its round: job"). None between. LIKELY: the stall every few seconds
+  (WHY§164) is gone; the owner did not say. What is left costs half a second once after each reading.

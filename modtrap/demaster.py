@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import shutil
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -114,6 +115,16 @@ def plan(m: model.Model, dry: dict, mod_name: str = "") -> Plan:
             # Said in the plan, in so many words: a script loses what it pointed at (WHY§76).
             props = sum(1 for rec in f.get("items", []) for e in rec.get("elements", [])
                         if e.get("would") == "entry" and e.get("array") in dryrun.SCRIPT_ARRAYS)
+            conds = [e for rec in f.get("items", []) for e in rec.get("elements", []) if e.get("would") == "entry" and e.get("cond")]
+            if conds:
+                # Said in the plan (MT96): a condition that tests a thing of the mod goes, and why that is right.
+                by = Counter((dryrun.condition_words(e["cond"]), e.get("came")) for e in conds)
+                for (words, came), n in sorted(by.items(), key=lambda kv: -kv[1]):
+                    out.notes.append("%s: %d condition%s %s taken out: %s. %s" % (
+                        r.name, n, "" if n == 1 else "s", "is" if n == 1 else "are", words,
+                        "By your word: what they stood on is then said or done whenever its other conditions hold" if came == "decided" else
+                        "Without the mod it holds anyway, so nothing changes by it" if came == "always holds" else
+                        "It is one of several joined by “or” and cannot hold without the mod: the others decide, as they would"))
             if props:
                 out.notes.append("%s: %d script propert%s that point%s at the mod %s taken out of %s script%s. A script "
                                  "then finds nothing where the mod's thing was, as it would with the mod gone; it may "

@@ -1069,8 +1069,12 @@ class Changes:
                 "switch_off": pl.switch_off, "disable_mods": pl.disable_mods, "also_mods": pl.also_mods, "needs_you": pl.needs_you, "notes": pl.notes, "blocked": pl.blocked}
 
     def demaster_plan(self, body: dict) -> dict:
-        _m, _job, pl = self._dm_plan()
-        return self._plan_public(pl)
+        _m, job, pl = self._dm_plan()
+        out = self._plan_public(pl)
+        # What of the plugins left to the owner one press of theirs settles (MT96): the plan says so.
+        files = {fold(f["name"]): f for f in (job.public().get("result") or {}).get("files", [])}
+        out["can_decide"] = [n for n in pl.needs_you if any(not ch["taken"] for ch in (files.get(fold(n)) or {}).get("choices") or [])]
+        return out
 
     def demaster_start(self, body: dict) -> dict:
         api = self.api

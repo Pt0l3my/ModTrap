@@ -355,6 +355,15 @@ class PageTests(unittest.TestCase):
         self.assertIn('const done = await api("/api/list/uninstall", { mods: [name], sure: true });', self.js)
         self.assertIn('el("h2", { text: "Changes of the mod list" })', self.js)
         self.assertIn('const r = await api("/api/list/undo", { job: j.job });', self.js)
+        # MT96: a kind of condition left to the owner has one button where the plugin is named; after an install that
+        # leaves a plugin to the owner the row of tools starts nothing and MO2 is not opened (MT95, WHY§165).
+        self.assertIn('const got = await api("/api/dryrun/decide", { plugin, key: c.key, take: !c.taken });', self.js)
+        self.assertIn('const box = choiceBox(it.plugin, it.choices);', self.js)
+        self.assertIn('const box = f.reading === "patch only" ? null : choiceBox(f.name, f.choices);', self.js)
+        self.assertIn('state.stepsText = ""; state.stepsKey = "";              // the steps are worked out anew before any tool is taken from them', self.js)
+        self.assertIn('if (!queue && state.demaster && state.demaster.state === "installed" && ((state.demaster.check || {}).needs_you || []).length) {', self.js)
+        self.assertIn('if ((state.settings || {}).open_mo2_after && !held) call("/api/mo2/open", {})', self.js)
+        self.assertIn('if ((p.can_decide || []).length) {', self.js)
         # MT94: "Update all" for a separator of the Updater list and for the picked mods: the Updater's queue.
         self.assertIn('{ text: "Update all under it" + (out.length ? " (" + out.length + ")" : ""), off: !out.length || !canChange(),', self.js)
         self.assertIn('const got = await api("/api/updater/queue", { mods: names });', self.js)

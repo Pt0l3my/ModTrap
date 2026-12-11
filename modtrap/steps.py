@@ -507,6 +507,8 @@ def compile_steps(m: model.Model, mod_names: list[str], job: dict | None = None,
                 "verdict": v["reading"] if v else "", "own": v["own"] if v else None,
                 "entries": v["entries"] if v else None, "needs_you": v["needs_you"] if v else None,
                 "needs_words": dryrun.needs_words(v.get("needs_kinds") or []) if v and v.get("reading") == "needs you" else "",
+                # What the owner may decide (MT96): not for a patch that is switched off whole anyway.
+                "choices": (v.get("choices") or []) if v and v.get("reading") in ("needs you", "can be demastered") else [],
                 "tool_title": next((t for t, mod in inst.output_mods.items() if mod == r.source and t in binaries), ""),
                 "made_by": [e.tool + ("" if e.strong else " (probably)") for e in makers(r)],
                 "how": "; ".join(e.how for e in makers(r))}

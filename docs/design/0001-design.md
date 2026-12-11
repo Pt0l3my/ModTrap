@@ -1723,3 +1723,37 @@ log, `brief()` of the steps (`needs_words`) and the Dry run tab show.
 `demaster.Plan.also_mods`: enabled mods that hold a trapped plugin (the plugin's `source` or `also_in`), are
 not ticked, and hold no plugin besides trapped ones. Disabled with the ticked mods where the plan is not
 blocked, with a History event; part of the demaster's own check. A holder with other plugins gets a note.
+
+## 54. A condition read, decided, and summed anew (MT96, WHY§165, XE01§23)
+
+**The script.** `ReportCondition` (called for each entry `ReportEntries` reports): line `K`: file, record,
+list, the entry's place, the number of `CTDA\Type`, `Shape(entry)`. Report format 7.
+
+**Reading.** `dryrun.read_condition(native, shape)` → `{function, op, or, global, value}`.
+`holds_without(c, path)`: for a function in `_ABSENT` (what it gives where the thing does not exist), with a
+number to compare with and the mod's thing as `Parameter #1`: True or False; else None.
+
+**Sorting.** `parse_report` asks `resolve_part` for each part as before. For an element it has no answer for,
+`_settle_entry`: an entry directly in the part's list, with a `G` line, that does not break a group:
+- its source is a plugin that goes → `entry` (`came: added`);
+- it has a source that stays → left;
+- no source and a `K` line: `cond` is kept on the element. Joined by "and": holds anyway → `entry`
+  (`came: always holds`); else left, with `choice` and `choice_words`. Joined by "or": never holds → `entry`
+  (`came: never holds`); cannot be judged → left, with `choice`; always holds → left, no choice.
+`why` is kept on every element left.
+
+`sum_file(fd, decided)` derives everything a file comes to from its elements: each record's `would`, `own`,
+`entries`, `needs_you`, `needs_kinds`, `choices` (`{key, words, records, taken, signature, part}`) and
+`reading`. An element with a `choice` whose mark (`plugin, folded | key`) is in `decided` is `entry`
+(`came: decided`).
+
+**The owner's word.** `dryrun.decide(job_dir, data, plugin, key, take)`: `decisions.json` in the dry run's
+folder, the file summed anew, `result.json` and `job.json` rewritten. `Job.decide`, `PastJob.decide`. Route
+`/api/dryrun/decide` (`plugin`, `key`, `take`); refused while a demaster is in hand. `brief()` of the steps
+gives `choices` for a plugin that needs the owner or can be demastered; `Changes.demaster_plan` adds
+`can_decide`. `demaster.plan` writes a note for each kind of condition taken out, with by whose word.
+
+The page: `choiceBox(plugin, choices)` on the plugin's line of the Steps tab and on its card of the Dry run
+tab. `autoGo`, at a plan with `can_decide`, goes to the Steps tab. After an install the steps' keys are
+cleared before the row of tools reads them; with `check.needs_you` the row starts nothing and
+`/api/mo2/open` is not asked.

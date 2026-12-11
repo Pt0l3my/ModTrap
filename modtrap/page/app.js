@@ -329,7 +329,7 @@ const SETTING_TEXT = [
   ["auto_go", "After the dry run, go ahead without asking", "When the plan leaves nothing to you, the demaster goes on by itself: no “Go ahead” to press. If anything is left to you, or a plugin cannot be demastered, it still stops and asks. Off: it always shows the plan and waits."],
   ["follow", "Show the Process tab when a demaster starts", "“Demaster Selected” takes you to the Process tab, where each stage and task is shown as it happens."],
   ["close_mo2", "Close this modlist's MO2 without asking", "Some steps change MO2's lists and need MO2 closed (putting a demaster in place, Revert, adding a mod). On: ModTrap asks MO2 to close, as a click on its X does, without asking you first. It never ends MO2 by force. The one go closes MO2 for its last step either way: its plan says so."],
-  ["open_mo2_after", "Open MO2 again when a demaster is in place", "Starts this modlist's MO2 once the demaster is in place, so that you can look at the result."],
+  ["open_mo2_after", "Open MO2 again when a demaster is in place", "Starts this modlist's MO2 once the demaster is in place and its tools have run, so that you can look at the result. Nothing is to be done in MO2 for ModTrap; while it is open ModTrap changes nothing in its lists. Not opened while a plugin is still left to you."],
   ["retire_copies", "After a tool's run, retire ModTrap's copy of a plugin the tool made anew", "ModTrap keeps demastered copies in a mod of its own, above the originals. When a tool you start from ModTrap makes such a plugin anew without the mod, ModTrap's copy would hide the new one. On: ModTrap moves its copy into the job's folder by itself (kept, not deleted). Off: it tells you on the Selection tab and waits for the button."],
   ["auto_tools", "After the demaster, start the tools that are to run again, one after another", "Once the demaster is in place, ModTrap starts each tool its steps name (through MO2, as the step's own button does) as soon as the one before it has closed, and the tool's step is done once ModTrap has seen the tool write its output. You still work each tool yourself: press its own Run or Patch button, then close it. A tool that closes without writing anything stops the row. With “go ahead without asking” on as well, one press of “Demaster Selected” carries the whole demaster through to the play test."],
   ["tools_self", "Let a tool that can do so run and close by itself", "Some tools have switches of their own to do their work and close without being touched; ModTrap knows these from the tool's own source, tool by tool (so far: Pandora, which then builds for the mods ticked in it when it was last used). On: ModTrap starts such a tool with those switches, beside the arguments MO2 has for it, and the tool's step is done once it has written its output. Synthesis has no such switch, only its run button: ModTrap presses that button once Synthesis has it ready (never while it is greyed), and asks the window to close when Synthesis's own log says the run has finished; if the press does not start a run, Synthesis stays open and is yours. Off: every tool is started as MO2's Run button starts it, and is yours to work and close. A tool without such switches is always yours to work."],
@@ -576,6 +576,29 @@ function uninstallMods(names) {
       return true;
     } catch (e) { toast(e.message); return false; }
   });
+}
+// A kind of condition a dry run left to the owner in one plugin (MT96): what it says, and one button to have it
+// taken out with the rest of the demaster, or left as it is again. `choices` are the plugin's, from the dry run.
+function choiceBox(plugin, choices) {
+  if (!(choices || []).length) return null;
+  const rows = choices.map((c) => {
+    const b = el("button", { type: "button", class: c.taken ? "" : "primary", text: c.taken ? "Leave them as they are after all" : "Take this condition out of " + plural(c.records, "record"),
+      title: c.taken ? "The condition stays in these records, and the plugin stays left to you" : "With the rest of the demaster, on a copy: the original plugin is not changed, and Revert puts everything back" });
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      try {
+        const got = await api("/api/dryrun/decide", { plugin, key: c.key, take: !c.taken });
+        toast(c.taken ? "Left as they are." : got.reading === "can be demastered" ? "“" + plugin + "” can now be demastered with the rest: press “Demaster Selected”." : "Noted. “" + plugin + "” still has " + got.needs_you + " that need you.");
+      } catch (e) { toast(e.message); }
+      state.stepsText = ""; state.stepsKey = ""; state.jobSeen = ""; state.jobResultFor = ""; state.dmPlan = null; state.processText = "";
+      tick();
+    });
+    return el("li", {}, el("b", { text: plural(c.records, c.signature + " record") + (c.part ? ", in “" + c.part + "”" : "") + ": " }), "this plugin added the condition ", el("span", { class: "mono", text: c.words }), ". ",
+      c.taken ? el("span", { class: "tag good", text: "taken out, by your word" }) : null, " ", b);
+  });
+  return el("div", { class: "look fixbox" },
+    el("p", {}, el("b", { text: "Yours to decide: " }), "a condition that tests a thing of the mod cannot stay in the plugin once the mod is gone. Taken out, what it stood on (a line of dialogue, an effect, a perk) is said or done whenever its other conditions hold, as if the mod's test had passed. If these were meant only for the mod, they will then show without it; leave them, and the plugin stays yours to edit in xEdit."),
+    el("ul", {}, ...rows));
 }
 // "Update all" (MT94): the mods among these with a newer file out are put in the Updater's queue, which begins their
 // updates one after another and shows each on the Updater tool. `rows` are rows of the Updater list.
@@ -2196,7 +2219,14 @@ function demasterChain() {
       demasterCall("/api/demaster/install", { close_mo2: true }, "In place. ModTrap is reading the modlist again.", true).then(() => {
         if (BEING_READ.test(state.dmError || "")) { state.dmError = ""; state.dmChain = "install"; renderDemaster(true); return; }
         const set = state.settings || {}, placed = state.demaster && state.demaster.state === "installed";
-        if (placed && set.auto_tools) { state.dmChain = "tools"; state.toolsQueue = null; state.toolsTried = {}; state.toolsAgain = {}; state.toolsNow = ""; toast("In place. The tools that are to run again are started one after another."); }
+        const left = placed ? ((state.demaster.check || {}).needs_you || []) : [];
+        state.stepsText = ""; state.stepsKey = "";              // the steps are worked out anew before any tool is taken from them
+        if (placed && left.length) {
+          // The mod stays enabled until that plugin no longer needs it (MT4): no tool is run, MO2 is not opened (MT95, WHY§165).
+          toast("In place, with " + plural(left.length, "plugin") + " left to you (" + left.slice(0, 3).join(", ") + "): the mod stays enabled until then, so the tools are not run yet. The Steps tab says what is yours to decide.");
+          goTab("steps");
+        }
+        else if (placed && set.auto_tools) { state.dmChain = "tools"; state.toolsQueue = null; state.toolsTried = {}; state.toolsAgain = {}; state.toolsNow = ""; toast("In place. The tools that are to run again are started one after another."); }
         else if (placed && set.open_mo2_after) call("/api/mo2/open", {}).catch((e) => toast(e.message));
       });
     }
@@ -2222,7 +2252,17 @@ async function planGoAhead() {
 function autoGo() {
   const p = state.dmPlan, set = state.settings || {};
   if (!p || !set.auto_go || state.dmChain === "wait") return;
-  if ((p.needs_you || []).length || p.blocked) { toast("The plan leaves something to you, so ModTrap asks before going on."); return; }
+  if ((p.needs_you || []).length || p.blocked) {
+    if ((p.can_decide || []).length) {
+      // One press of the owner's settles it (MT96): the Steps tab has the button, right where the plugin is named.
+      toast("“" + p.can_decide[0] + "”" + (p.can_decide.length > 1 ? " and " + (p.can_decide.length - 1) + " more hold" : " holds") + " conditions that are yours to decide: one press on the Steps tab, then “Demaster Selected” again.");
+      state.stepsText = ""; state.stepsKey = "";
+      goTab("steps");
+      return;
+    }
+    toast("The plan leaves something to you, so ModTrap asks before going on.");
+    return;
+  }
   toast("Nothing in the plan is left to you: going ahead, as set in Settings.");
   planGoAhead();
 }
@@ -2263,6 +2303,13 @@ function toolsInARow() {
   }
   const queue = state.toolsQueue;
   if (!settled() || (!queue && (!d || state.stepsLooking || state.stepsKey === ""))) return;   // the steps are being worked out again
+  // A demaster that left a plugin to the owner keeps the mod enabled: the row starts no tool (MT95). The owner's own
+  // "Run the tools again" (a queue) is theirs.
+  if (!queue && state.demaster && state.demaster.state === "installed" && ((state.demaster.check || {}).needs_you || []).length) {
+    state.dmChain = ""; state.toolsQueue = null;
+    toast("The tools wait until the mod is disabled: a plugin was left to you, and a tool run now would build the mod into its output again.");
+    return;
+  }
   const queued = queue ? queue.find((x) => !state.toolsTried["again:" + x]) : "";
   const next = queue ? (queued ? { key: "again:" + queued, items: [{ tool: queued }] } : null)
     : d.steps.find((st) => st.key.startsWith("tool:") && st.state === "to do" && !st.manual &&
@@ -2272,7 +2319,7 @@ function toolsInARow() {
     const held = !queue && d.steps.some((st) => st.key.startsWith("tool:") && st.state === "waiting" && !st.manual);
     toast(queue ? "Every tool you chose has had its run." : held ? "The tools wait until the mod is disabled: a plugin was left to you, and a tool run now would build the mod into its output again. The Steps tab says which plugin."
       : "Every tool that was to run again has had its run. What is left is yours: the Process tab's last box.");
-    if ((state.settings || {}).open_mo2_after) call("/api/mo2/open", {}).catch((e) => toast(e.message));
+    if ((state.settings || {}).open_mo2_after && !held) call("/api/mo2/open", {}).catch((e) => toast(e.message));
     return;
   }
   const title = next.items.find((i) => i.tool).tool;
@@ -2400,7 +2447,7 @@ function renderDemaster(force) {
     el("dt", { text: "Switched off" }), el("dd", { text: p.switch_off.length ? p.switch_off.join(", ") + "  (patches made only for the mod: deactivated, not changed)" : "none" }),
     ...((p.disable_mods || []).length ? [el("dt", { text: "Disabled too" }), el("dd", { text: p.disable_mods.join(", ") + "  (mods that are patches for the mod: disabled whole, never removed)" })] : []),
     ...((p.also_mods || []).length ? [el("dt", { text: p.blocked ? "Would be disabled with them" : "Disabled with them" }), el("dd", { text: p.also_mods.join(", ") + "  (each gives another copy of a plugin of the mod and no other plugin: left enabled, its copy would keep the plugin in the game)" })] : []),
-    el("dt", { text: "Left to you" }), el("dd", { class: p.needs_you.length ? "would-needs" : "", text: p.needs_you.length ? p.needs_you.join(", ") : "none" }),
+    el("dt", { text: "Left to you" }), el("dd", { class: p.needs_you.length ? "would-needs" : "", text: p.needs_you.length ? p.needs_you.join(", ") + ((p.can_decide || []).length ? "  (yours to decide with one press, on the Steps tab: then this plan is made anew)" : "") : "none" }),
     el("dt", { text: "New mod" }), el("dd", { text: "“" + p.mod_name + "”, with the highest priority: it holds the demastered copies; the originals stay untouched in their own mods" }));
   if (state.dmPlan) {
     const p = state.dmPlan;
@@ -5335,6 +5382,8 @@ async function jobResult(key, box) {
         el("p", { text: f.records + " records; " + f.needing + " need the trapped mod: " + f.own + " of its own records, " +
           plural(f.entries, "list entry", "list entries") + ", " + plural(f.parts || 0, "part") + " carried on from the mod, " +
           f.needs_you + " that need you." + (f.reading === "needs you" && (f.needs_kinds || []).length ? " What needs you: " + f.needs_kinds.map((k) => k.records + " " + k.signature + (k.part ? " in “" + k.part + "”" : "") + " (" + k.why + ")").join("; ") + "." : "") }));
+      const box = f.reading === "patch only" ? null : choiceBox(f.name, f.choices);
+      if (box) card.append(box);
       if (f.item_count) {
         const list = el("ul");
         const det = el("details", {}, el("summary", { text: "Show the " + plural(f.item_count, "record") }), list);
@@ -5511,6 +5560,8 @@ function stepItem(it) {
     if (it.verdict) li.append(el("span", { class: "tag " + (it.verdict === "needs you" ? "warn" : "good"), text: it.verdict }),
       el("span", { class: "dim", text: "  " + it.own + " of the mod's own records, " + it.entries + " list entries, " + it.needs_you + " that need you" }));
     if (it.needs_words) li.append(el("div", { class: "dim small", text: "What needs you in it: " + it.needs_words + "." }));
+    const box = choiceBox(it.plugin, it.choices);
+    if (box) li.append(box);
     return li;
   }
   const li = el("li", {}, modLink(it.mod), it.priority == null ? null : el("span", { class: "dim", text: "  priority " + it.priority }),

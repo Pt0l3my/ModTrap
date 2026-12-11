@@ -527,6 +527,25 @@ class Api:
                 pass
         return sessions.modlist_key(self.folder or "."), added
 
+    def dryrun_decide(self, body: dict) -> dict:
+        """The owner's word on a kind of condition the dry run left to them in one dependant (MT96): taken out with
+        the rest, or left as it is again. Only ModTrap's own reading of the report changes; no plugin does."""
+        plugin_name, key, take = body.get("plugin"), body.get("key"), body.get("take")
+        if not isinstance(plugin_name, str) or not isinstance(key, str) or not isinstance(take, bool) or not 0 < len(plugin_name) <= 300 or not 0 < len(key) <= 300:
+            raise Bad("what to decide did not arrive")
+        job = self.job
+        if job is None or getattr(job, "state", "") != "done":
+            raise Bad("there is no finished dry run to decide for")
+        if self.changes is not None and self.changes.dm_state in ("working", "verified"):
+            raise Bad("a demaster is in hand; decide before “Demaster Selected”, or after it has ended")
+        try:
+            got = job.decide(plugin_name, key, take)
+        except dryrun.Refused as e:
+            raise Bad(str(e)) from None
+        with self._lock:
+            self._lists.pop("job", None)
+        return got
+
     def page_slow(self, body: dict) -> dict:
         """What the page tells of its own stalls (WHY§159): written to the log, in numbers and ModTrap's own names
         only, at most twice a minute. It changes nothing."""
@@ -3257,6 +3276,8 @@ class Api:
             return 200, self.locate(body), None
         if path == "/api/dryrun/plan":
             return 200, self.dry_plan(body), None
+        if path == "/api/dryrun/decide":
+            return 200, self.dryrun_decide(body), None
         if path == "/api/dryrun/start":
             return 200, self.dry_start(body), None
         if path == "/api/browse":

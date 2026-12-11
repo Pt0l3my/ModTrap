@@ -126,9 +126,10 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   list before a tool's first start).
 - **2026-12-11.** MT94 ("Update all" for a separator's mods or the picked mods: one after another in the Updater
   tool). MT95 (a demaster that leaves a plugin to the owner holds the tools back and says what needs the owner; a
-  mod that only repeats the mod's plugin is disabled with it).
-- **Open.** MT95's last point (what ModTrap does by itself about the records a merged patch holds on its own:
-  waits for the dry run's report). MT92 (should ModTrap turn off the MO2 plugin that raises "Failed to run" after every run; recommended:
+  mod that only repeats the mod's plugin is disabled with it). MT96 (a condition a patch added itself, which
+  tests a thing of the mod: read by the script, taken out where that changes nothing, otherwise the owner's word
+  by one press; MO2 is not opened and no tool is run while a plugin is left to the owner).
+- **Open.** MT92 (should ModTrap turn off the MO2 plugin that raises "Failed to run" after every run; recommended:
   no, the owner unticks it in MO2 if they do not use it). Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
 
@@ -2739,3 +2740,38 @@ to disable relevant mods on its own once demaster is done."
   Dry run tab, as counts by kind of record, part of the record, and the reason ModTrap does not decide it.
 - **Open: what ModTrap does about such records by itself.** MT4 grows by what real reports show. The report of
   this dry run was not sent with the pictures; the rule is extended once it is read (asked for in chat).
+
+**Note, 2026-12-11.** The report came the same day. The open point is settled as MT96.
+
+## MT96
+
+**A condition a patch added itself, which tests a thing of the mod: read, taken out where that changes nothing, and otherwise the owner's word by one press** · *2026-12-11 · Under MT4 and MT17; MT95's open point*
+
+**Owner's words.** As MT95 ("what's the best solution for this? Modtrap has to disable relevant mods on its own
+once demaster is done."), and with the session file that showed the stop: "at this step in log, the demaster
+process opens MO2 and gets stuck. is there something the user needs to do in MO2? why does modtrap open it at
+this step?"
+
+**What the report showed** (WHY§165). The 162 records are lines of dialogue of two other mods. To each, the
+list's late merged patch added one condition, the last of the line's conditions, joined by "and", that tests
+one and the same thing of the romance mod. No other plugin holds that entry. The script did not tell what the
+condition says.
+
+**Settled** (DESIGN§54, XE01§23; the owner may overrule any of it):
+
+- **The script tells what such a condition says**: its function, how it compares, and with what.
+- **Where the answer is plain, ModTrap decides.** For a function that asks whether someone is, has or is in the
+  mod's thing (a faction, a keyword, a perk, a spell, a quest's stage and the like), the answer without the mod
+  is "no", and the condition then holds always or never.
+  - It holds anyway, and is joined by "and": taken out. Nothing changes by it.
+  - It can never hold, and is one of several joined by "or" (not the last of them): taken out. The others
+    decide, as they would.
+- **Where it is not, it is the owner's word, by one press.** A condition that can never hold without the mod
+  (the line would never be said), or one whose function has no plain answer without the mod (a value kept in a
+  global or a script): the Steps tab and the Dry run tab name it, count its records, and have one button for
+  each kind, "Take this condition out of N records". Taken out, the line is said whenever its other conditions
+  hold. The word is kept with the dry run, shown in the plan, and can be taken back before the demaster.
+- **Never by a button**: a condition that ends a group joined by "or" (taking it out would join the group to
+  what follows), and anything that is not a condition.
+- **MO2 is not opened, and no tool is run, while a plugin is left to the owner** (MT95). The setting "Open MO2
+  again when a demaster is in place" says that nothing is to be done in MO2.

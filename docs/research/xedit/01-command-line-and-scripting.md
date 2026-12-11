@@ -325,3 +325,21 @@ All in `xEdit/JvI/xejviScriptAdapter.pas`:
   Every "stake" in a cell that a dialogue mod and a follower mod were said to have was this (TL01§15, WHY§77).
 - **METHOD.** When the scripts put an element into comparable text (`Shape`, in both scripts), a part named
   `Unused` is left out. Nothing else changes; the scripts changed, so the probe runs again.
+
+## 23. A condition, as xEdit shows it, and what the script tells of it (2026-12-11)
+
+- **FACT (the owner's dry run, 2026-12-11).** A condition of a line of dialogue is reached by the path
+  `INFO \ Conditions \ Condition \ CTDA - CTDA \ Parameter #1`. The list `Conditions` is an `etSubRecordArray`;
+  an entry `Condition` is an `etSubRecordStruct` with one element; `CTDA - CTDA` is an `etSubRecord` with a
+  struct of ten elements; `Parameter #1` is an `etValue` whose value is a union.
+- **FACT (ModTrap's own script, in use since WHY§55).** `ElementByPath(entry, 'CTDA\Type')` reaches the
+  condition's "Type", and the lowest bit of its number says that the condition is joined to the next by "or".
+- **LIKELY (the game's file format as it is publicly described; not read in xEdit's source).** The upper three
+  bits of that number say how the condition compares: 0 equal, 1 not equal, 2 greater, 3 greater or equal,
+  4 less, 5 less or equal. The bit worth four says that it compares with a global, not a number.
+- **LIKELY (to be seen in the first real report).** In the text the script's `Shape` makes of a condition, its
+  function stands as `Function=…;` and the value it compares with as `Comparison Value…=…;`. Where either is
+  not found, ModTrap reads no function, decides nothing by itself, and says so.
+- **METHOD.** The script's line `K` (report format 7): for an entry of a list that needs a trapped plugin and
+  has a `CTDA\Type`, the number of that Type and the entry's `Shape`. Inside a `try`: a condition that cannot be
+  told is left out, and a dry run never fails for it. The scripts changed, so the probe runs again.
