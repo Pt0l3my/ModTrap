@@ -186,7 +186,11 @@ class Adding(unittest.TestCase):
             rep = self.one("Thistle")
         finally:
             adding.FULL_SLOTS = old
-        self.assertTrue(any(i["tag"] == "no room" for i in self.step(rep, "needs")["items"]))
+        # MT102, the owner's "yes": at the game's limit the install is warned about, not stopped.
+        needs = self.step(rep, "needs")
+        self.assertEqual((needs["state"], [(i["tag"], i["cls"]) for i in needs["items"]]), ("done", [("over the limit", "warn")]))
+        self.assertIn("The game loads at most 8 full plugins; with this mod the modlist would have 9. A warning only: it is installed all the same.", needs["items"][0]["text"])
+        self.assertIn("goes over the game's limit", needs["note"])
 
     # --- shared files ---------------------------------------------------------------------------------------------
 

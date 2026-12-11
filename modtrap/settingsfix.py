@@ -12,12 +12,18 @@ a thing out means, it offers to do it; where it cannot, the line stays the owner
     line        a line of a file ModTrap does not read the layout of. It is taken out whole, on the owner's word
                 only, never by itself: what the line is for is not known.
 
+    pieces      in Tailor's saved outfits (TL01§27): the pieces of one outfit that come from the plugin, where the outfit
+                keeps a piece of another plugin. Tailor passes such a piece over as it is, so taking it out changes
+                nothing in the game. An outfit made only of the plugin's pieces is left as it is: its number is
+                named in Tailor's other files.
+
 Nothing here opens or writes a file: `plan` works on text, `apply` gives the new text. A file is written by
 `changes.Changes.settings_fix`, with a copy kept first.
 """
 
 from __future__ import annotations
 
+import json
 import re
 
 HEADER = re.compile(r"\[\s*(.+?)\s*\]\s*(?:[;#].*)?")
@@ -102,8 +108,83 @@ def plan(text: str, lows: list[str], layout: str, wheres: dict[int, str], is_jso
     return out
 
 
+def _tailor_text(tree: object, like: str) -> str:
+    """Tailor's saved outfits as Tailor itself writes them (TL01§27): two spaces to a level, nothing escaped that
+    need not be, with the line ends and the last line end of `like`."""
+    body = json.dumps(tree, indent=2, ensure_ascii=False)
+    crlf = "\r\n" in like
+    end = like[len(like.rstrip("\r\n")):]
+    return (body.replace("\n", "\r\n") if crlf else body) + end
+
+
+def tailor_tree(text: str) -> dict | None:
+    """The file as a tree, where it is laid out exactly as Tailor writes it, so that ModTrap can write it back the
+    same but for what it takes out. None for anything else: such a file is read, never written."""
+    try:
+        tree = json.loads(text)
+    except ValueError:
+        return None
+    if not isinstance(tree, dict) or not isinstance(tree.get("outfits"), list):
+        return None
+    if "\r\n" in text and "\n" in text.replace("\r\n", ""):
+        return None                                      # line ends of two kinds
+    return tree if _tailor_text(tree, text) == text else None
+
+
+def tailor_pieces(outfit: object, lows: list[str]) -> tuple[list, list] | None:
+    """One saved outfit's pieces: those that come from one of these plugins, and the others. None where it is not
+    an outfit with a list of pieces."""
+    items = outfit.get("items") if isinstance(outfit, dict) else None
+    if not isinstance(items, list):
+        return None
+    mine = [i for i in items if isinstance(i, dict) and isinstance(i.get("plugin"), str) and i["plugin"].strip().lower() in lows]
+    return mine, [i for i in items if not any(i is x for x in mine)]
+
+
+def tailor_plan(text: str, lows: list[str]) -> list[dict]:
+    """The edits ModTrap can make to Tailor's saved outfits: for each outfit that keeps a piece of another plugin,
+    its pieces from these plugins are taken out (TL01§27). One edit to an outfit, by the outfit's own number."""
+    tree = tailor_tree(text)
+    if tree is None:
+        return []
+    out: list[dict] = []
+    seen: set[int] = set()
+    for o in tree["outfits"]:
+        got = tailor_pieces(o, lows)
+        oid = o.get("id") if isinstance(o, dict) else None
+        if isinstance(oid, bool) or not isinstance(oid, int):
+            continue
+        first = oid not in seen
+        seen.add(oid)
+        if got is None or not got[0] or not got[1] or not first or len(out) >= EDITS:
+            continue
+        out.append({"kind": "pieces", "n": 0, "to": 0, "sure": True, "outfit": oid, "plugins": sorted(lows),
+                    "what": "the saved outfit “%s”: %d piece(s) that come from the mod are taken out of it; its %d other piece(s) stay. "
+                            "Tailor passes over a piece whose plugin is not loaded, so nothing changes in the game" % (
+                                str(o.get("name", ""))[:80], len(got[0]), len(got[1]))})
+    return out
+
+
+def _tailor_apply(text: str, edits: list[dict]) -> str:
+    tree = tailor_tree(text)
+    if tree is None:
+        return text
+    by_id = {e["outfit"]: [str(x).lower() for x in e.get("plugins", [])] for e in edits}
+    for o in tree["outfits"]:
+        oid = o.get("id") if isinstance(o, dict) else None
+        if isinstance(oid, bool) or not isinstance(oid, int) or oid not in by_id:
+            continue
+        got = tailor_pieces(o, by_id.pop(oid))             # the first outfit of that number, as planned
+        if got is not None and got[0] and got[1]:
+            o["items"] = got[1]
+    return _tailor_text(tree, text)
+
+
 def apply(text: str, edits: list[dict]) -> str:
     """The text with these edits made. Line ends are kept as they are."""
+    pieces = [e for e in edits if e["kind"] == "pieces"]
+    if pieces:
+        return _tailor_apply(text, pieces)               # a file of Tailor's has no other kind of edit
     lines = text.splitlines(keepends=True)
     gone: set[int] = set()
     for e in edits:
@@ -116,4 +197,4 @@ def apply(text: str, edits: list[dict]) -> str:
     return "".join(ln for i, ln in enumerate(lines, 1) if i not in gone)
 
 
-__all__ = ["apply", "decode", "plan", "without_exclusion"]
+__all__ = ["apply", "decode", "plan", "tailor_pieces", "tailor_plan", "tailor_tree", "without_exclusion"]

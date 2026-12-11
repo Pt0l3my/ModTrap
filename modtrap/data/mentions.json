@@ -27,6 +27,14 @@
    "label": "…_FLM.ini"
   },
   {
+   "pattern": "(^|/)SKSE/Plugins/Tailor/outfits\\.json$",
+   "framework": "Tailor",
+   "layout": "tailor",
+   "source": "TL01§27",
+   "dll": "Tailor.dll",
+   "label": "Tailor's saved outfits (SKSE/Plugins/Tailor/outfits.json)"
+  },
+  {
    "pattern": "(^|/)(OpenAnimationReplacer|DynamicAnimationReplacer)/(.+/)?(config\\.json|user\\.json|_conditions\\.txt)$",
    "framework": "Open Animation Replacer",
    "layout": "conditions",

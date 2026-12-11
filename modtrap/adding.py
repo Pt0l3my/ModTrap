@@ -880,18 +880,24 @@ def compile_steps(m: model.Model, rep: dict, auto: bool = False) -> list[dict]:
     for which, word in (("full", "full"), ("light", "light")):
         s = rep["slots"][which]
         if s["after"] > s["limit"]:
-            needs.append({"text": "The game loads at most %d %s plugins; with %s the modlist would have %d. Make room "
-                                  "first (a plugin flagged light does not use a full place)." % (
-                                      s["limit"], word, "these mods" if several else "this mod", s["after"]),
-                          "tag": "no room", "cls": "bad"})
+            # A warning, not a stop (MT102): the limit is the game's, met when the game is started, and what to
+            # switch off or flag light for it is the owner's to choose, before or after the install.
+            needs.append({"text": "The game loads at most %d %s plugins; with %s the modlist would have %d. A warning only: "
+                                  "%s installed all the same. Before the game is started, make room: disable a plugin "
+                                  "you do not need, or flag one light (a plugin flagged light does not use a full place)." % (
+                                      s["limit"], word, "these mods" if several else "this mod", s["after"],
+                                      "they are" if several else "it is"),
+                          "tag": "over the limit", "cls": "warn", "warning": True})
+    lacks = [i for i in needs if not i.get("warning")]
     step("needs", "you", "Get what %s" % ("the mods need" if several else "the mod needs"),
          "A plugin loads only when every master it names is there and active. Sorting this out before the mod is "
          "enabled keeps MO2's warning triangle away.",
-         "to do" if needs else "done", needs,
-         note="" if needs else "Every master is in the modlist and active, and there is room in the load order.")
+         "to do" if lacks else "done", needs,
+         note="" if lacks else "Every master is in the modlist and active. The load order goes over the game's limit: a warning, said above."
+         if needs else "Every master is in the modlist and active, and there is room in the load order.")
 
     if rep.get("update"):
-        _update_steps(m, rep, step, doer, auto, bool(needs or unpacked))
+        _update_steps(m, rep, step, doer, auto, bool(lacks or unpacked))
         for i, st in enumerate(out):
             st["n"] = i + 1
         return out
@@ -908,7 +914,7 @@ def compile_steps(m: model.Model, rep: dict, auto: bool = False) -> list[dict]:
          "Last: after every ordinary mod in MO2's list (so it wins the files it shares with them), and before what the "
          "modlist's tools made, which stays last and is made again by the tools. That is where MO2 itself puts a new "
          "mod; “Manual placement” puts it anywhere else.",
-         "done" if not off else "waiting" if needs or unpacked else "to do", items,
+         "done" if not off else "waiting" if lacks or unpacked else "to do", items,
          note=("The modlist keeps its outputs under the heading “%s”: the mod goes right before that heading, and "
                "the %d mod(s) under it, with whatever the list keeps after them, stay after it." % (
                    place["heading"].replace("_separator", ""), len(place["outputs"]))) if place.get("heading") else
@@ -944,7 +950,7 @@ def compile_steps(m: model.Model, rep: dict, auto: bool = False) -> list[dict]:
              "MO2: Plugins tab, tick the plugin and drag it to its place." + (
                  " “Install mod”, above, does this too." if auto else
                  " Started with --allow-changes, ModTrap does this itself (“Install mod”)."),
-             "done" if not inactive else "waiting" if off or needs else "to do", items)
+             "done" if not inactive else "waiting" if off or lacks else "to do", items)
 
     # 4. What it overwrites, and what overwrites it: told, not asked (MT53).
     told, total_w, total_l = [], 0, 0

@@ -231,8 +231,7 @@ class Probe:
         # limit must not be kept from its demaster by the probe's four plugins (MT97): noted, not refused.
         over = ""
         needs = next((st for st in rep.get("steps", []) if st["key"] == "needs"), None)
-        if needs is not None and needs["state"] != "done" and needs["items"] and all(i.get("tag") == "no room" for i in needs["items"]):
-            needs["state"] = "done"
+        if needs is not None and needs["state"] == "done" and any(i.get("tag") == "over the limit" for i in needs["items"]):
             over = ("; the load order is at the game's limit, and the test plugins go over it for as long as the probe "
                     "takes: no matter, the game is not started with them")
             log.info("the probe: the modlist is at the game's limit of plugins, and the probe's own go over it while it runs. "

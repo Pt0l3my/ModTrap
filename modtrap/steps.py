@@ -354,13 +354,114 @@ def _conditions_named(text: str, lows: list[str], is_json: bool, kind: dict) -> 
     return {n: worst for n in hit}
 
 
+# What a line that names a plugin can be and is left to the owner: the rest a framework deals with by itself.
+OPEN_WHERE = ("leaves out", "", "may hold", "worn", "worn?")
+TAILOR_IDS = ("outfitId", "adventuringId", "townId", "homeId", "sleepId", "swimmingId", "warmId")
+TAILOR_RANDOM = ("adventuringRandom", "townRandom", "homeRandom", "sleepRandom", "swimmingRandom", "warmRandom")
+
+
+def _json_beside(path: Path | None) -> object:
+    """A file of Tailor's beside its saved outfits, as a tree; None where there is none; False where it is there
+    and could not be read."""
+    if path is None:
+        return None
+    try:
+        with open(path, "rb") as f:
+            raw = f.read(census.SETTINGS_BYTES + 1)
+        return json.loads(raw.decode("utf-8-sig")) if len(raw) <= census.SETTINGS_BYTES else False
+    except (OSError, ValueError):
+        return False
+
+
+def _tailor_given(beside, lows: list[str]) -> dict | None:
+    """Which of Tailor's saved outfits its own files give to an NPC (TL01§27): {the outfit's number: the NPCs, as
+    words}; None where that could not be read. A row for an NPC of one of these plugins does not count: it sleeps
+    with its plugin. An outfit in one of the lists NPCs draw from at random counts, with no NPC named."""
+    tree = _json_beside(beside("assignments.json"))
+    if tree is None:
+        return {}                                       # no such file: nobody was given an outfit
+    rows = tree.get("assignments") if isinstance(tree, dict) else None
+    if not isinstance(rows, list):
+        return None
+    given: dict = {}
+    draws = False
+    for r in rows:
+        if not isinstance(r, dict) or str(r.get("actorPlugin", "")).strip().lower() in lows:
+            continue
+        who = "%s of %s" % (str(r.get("actorFormId", "?"))[:12], str(r.get("actorPlugin", "?"))[:80])
+        for k in TAILOR_IDS:
+            v = r.get(k)
+            if isinstance(v, int) and not isinstance(v, bool) and v > 0 and who not in given.setdefault(v, []):
+                given[v].append(who)
+        draws = draws or any(r.get(k) is True for k in TAILOR_RANDOM)
+    if draws:
+        lib = _json_beside(beside("library.json"))
+        if lib is not None:
+            cats = lib.get("categories") if isinstance(lib, dict) else None
+            if not isinstance(cats, list):
+                return None
+            for c in cats:
+                for v in (c.get("outfitIds") if isinstance(c, dict) and isinstance(c.get("outfitIds"), list) else []):
+                    if isinstance(v, int) and not isinstance(v, bool):
+                        given.setdefault(v, [])
+    return given
+
+
+def _tailor_named(text: str, lows: list[str], beside) -> tuple[dict[int, str], dict[int, str], str]:
+    """For Tailor's saved outfits (TL01§27): each line that names one of these plugins, with "piece" (a piece of an
+    outfit that keeps other pieces: Tailor passes it over), "all pieces" (every piece of the outfit is the
+    plugin's, and no NPC is given the outfit), "worn" (the same, and an NPC is given it: that NPC is dressed in an
+    outfit with nothing in it), "worn?" (the same, and who is given it could not be read), or "" where the file
+    is not laid out as Tailor's. With them, for each line, which outfit it belongs to; and a word on the whole.
+    `beside(name)` gives the copy in force of another file of Tailor's folder, or None."""
+    hit = [n for n, line in enumerate(text.splitlines(), 1) if any(p in line.lower() for p in lows)]
+    try:
+        tree = json.loads(text)
+    except ValueError:
+        tree = None
+    outfits = tree.get("outfits") if isinstance(tree, dict) else None
+    if not isinstance(outfits, list):
+        return {n: "" for n in hit}, {}, ""
+    given = None
+    found: list[tuple[str, str]] = []
+    whole = some = 0
+    for o in outfits:
+        got = settingsfix.tailor_pieces(o, lows)
+        if got is None or not got[0]:
+            continue
+        name = "the saved outfit “%s”" % str(o.get("name", ""))[:80]
+        if got[1]:
+            where, about = "piece", "%s, which keeps %d other piece(s)" % (name, len(got[1]))
+            some += 1
+        else:
+            if given is None:
+                given = _tailor_given(beside, lows) if beside is not None else None
+                given = False if given is None else given
+            who = given.get(o.get("id")) if given is not False else None
+            where = "worn?" if given is False else "worn" if who is not None else "all pieces"
+            about = name + (", given to " + (", ".join(who[:4]) + (" and %d more" % (len(who) - 4) if len(who) > 4 else "") if who else
+                                             "NPCs who draw their outfit at random") if where == "worn" else "")
+            whole += 1
+        found += [(where, about)] * len(got[0])
+    if not found:
+        return {n: "" for n in hit}, {}, ""              # named somewhere that is not a piece of an outfit
+    word = "; ".join(x for x in (
+        "%d outfit(s) lose a piece and keep the rest" % some if some else "",
+        "%d outfit(s) are left with no piece" % whole if whole else "") if x)
+    if len(found) == len(hit):
+        return {n: w for n, (w, _) in zip(hit, found)}, {n: a for n, (_, a) in zip(hit, found)}, word
+    worst = next(w for w in ("worn?", "worn", "all pieces", "piece") if any(f[0] == w for f in found))
+    return {n: worst for n in hit}, {}, word
+
+
 def read_mention(path: Path, mod_name: str, rel: str, plugin_names: list[str], installed: set[str] | None = None,
-                 folder: bool = False) -> dict | None:
+                 folder: bool = False, beside=None) -> dict | None:
     """One settings file that names one of these plugins: the lines that do, and, where the file is of a kind
     ModTrap reads (`census.kind_of`, by its path inside the mod and the frameworks installed), where in the line
     (`where_named`). None when only lines that are switched off name one. A file that the scanner read and that
     cannot be opened now is given all the same, as one to look at. `folder`: it is a folder named after the
-    plugin, where a framework reads that name (TL01§26). {"mod", "file", "names", "kind", "lines": [{"n", "text",
+    plugin, where a framework reads that name (TL01§26). `beside(name)`: the copy in force of another file of the
+    same folder, for a framework that keeps several (TL01§27); by default the file next to this one. {"mod", "file", "names", "kind", "lines": [{"n", "text",
     "where"}], "count", "leaves_out", "unread", "path"}; a line's "n" is 0 where there is no line to point to."""
     lows = [n.lower() for n in plugin_names]
     kind = census.kind_of(rel + ("/config.json" if folder else ""), installed)
@@ -393,6 +494,13 @@ def read_mention(path: Path, mod_name: str, rel: str, plugin_names: list[str], i
     lines, count, leaves_out, unread = [], 0, 0, 0
     by_line: dict[int, str] = {}
     by_structure = _conditions_named(text, lows, path.name.lower().endswith(".json"), kind) if layout == "conditions" else None
+    about: dict[int, str] = {}
+    word = ""
+    if layout == "tailor":
+        if beside is None:
+            def beside(name: str) -> Path | None:
+                return path.with_name(name) if path.with_name(name).is_file() else None
+        by_structure, about, word = _tailor_named(text, lows, beside)
     for n, line in enumerate(text.splitlines(), 1):
         low = line.lower()
         hit = [p for p in lows if p in low]
@@ -407,16 +515,20 @@ def read_mention(path: Path, mod_name: str, rel: str, plugin_names: list[str], i
             continue                                    # a line that is switched off says nothing
         count += 1
         leaves_out += where == "leaves out"
-        unread += where in ("", "may hold")
+        unread += where in OPEN_WHERE and where != "leaves out"
         by_line[n] = where
         if len(lines) < MENTION_LINES:
-            lines.append({"n": n, "text": line.strip()[:MENTION_LINE], "where": where})
+            lines.append({"n": n, "text": line.strip()[:MENTION_LINE], "where": where, **({"about": about[n]} if about.get(n) else {})})
     if not count:
         return None                                     # named only in lines that are switched off
     # What ModTrap could take out of the file once the mod is gone (MT91): planned from the same reading.
-    fixes = settingsfix.plan(text, lows, layout, by_line, path.name.lower().endswith(".json")) if settingsfix.decode(raw) is not None else []
+    fixes: list[dict] = []
+    got = settingsfix.decode(raw)
+    if got is not None:
+        # Planned on the text as it would be written back: the same reading, with the file's own line ends.
+        fixes = settingsfix.tailor_plan(got[0], lows) if layout == "tailor" else settingsfix.plan(text, lows, layout, by_line, path.name.lower().endswith(".json"))
     return {"mod": mod_name, "file": rel, "names": found, "kind": label, "lines": lines,
-            "count": count, "leaves_out": leaves_out, "unread": unread, "path": str(path), "fixes": fixes}
+            "count": count, "leaves_out": leaves_out, "unread": unread, "path": str(path), "fixes": fixes, "word": word}
 
 
 def mentions(inst: Instance, plugin_names: list[str], skip: set[str], scanned: dict | None = None) -> tuple[list[dict], bool]:
@@ -431,7 +543,9 @@ def mentions(inst: Instance, plugin_names: list[str], skip: set[str], scanned: d
     for e in scanned["entries"]:
         if fold(e["mod"]) in skip or not (wanted & e["names"]):
             continue
-        got = read_mention(e["path"], e["mod"], e["rel"], plugin_names, scanned.get("installed"), bool(e.get("folder")))
+        folder_of = str(e["rel"]).rpartition("/")[0]
+        got = read_mention(e["path"], e["mod"], e["rel"], plugin_names, scanned.get("installed"), bool(e.get("folder")),
+                           beside=lambda name, folder_of=folder_of: census.winning(inst, (folder_of + "/" if folder_of else "") + name))
         if got is not None:
             out.append(got)
             log.info("scanner: %s: %s names %s: %d line(s)%s%s", e["mod"], got["file"], ", ".join(got["names"]), got["count"],
@@ -968,6 +1082,10 @@ def compile_steps(m: model.Model, mod_names: list[str], job: dict | None = None,
                  "condition": "a condition about one of the mod's things, for when an animation is used: without the mod the thing is not there, so the condition does not hold (or, where it is turned round, always holds), as for anyone who never had it",
                  "may hold": "a condition about one of the mod's things that can hold once the thing is gone, so the animation it is for may be used where it was not meant",
                  "leaves out": "the line leaves the mod's things out of something meant for everything else",
+                 "piece": "a piece of an outfit saved in Tailor comes from the mod: Tailor passes over a piece whose plugin is not loaded, and the outfit keeps its other pieces",
+                 "all pieces": "every piece of this outfit saved in Tailor comes from the mod: Tailor passes each over, so the outfit is left with nothing in it. Tailor's own files give it to no NPC, and the player keeps what they wear when no piece of an outfit is loaded",
+                 "worn": "every piece of this outfit saved in Tailor comes from the mod, and Tailor's own files give the outfit to an NPC: Tailor passes each piece over, so that NPC is dressed in an outfit with nothing in it",
+                 "worn?": "every piece of this outfit saved in Tailor comes from the mod, so the outfit is left with nothing in it; whether an NPC is given it could not be read from Tailor's other files",
                  "": "ModTrap has not read how this kind of file is used"}
         TODO = {"leaves out": "Open the file in a text editor and go to this line. The part that begins with - and names the "
                               "plugin is the exclusion. To be sure the line goes on working for everything else, take that part "
@@ -977,6 +1095,10 @@ def compile_steps(m: model.Model, mod_names: list[str], job: dict | None = None,
                             "enchantment of the mod you took out. If the animations of that folder were only for the mod, "
                             "switch the folder's entry off in the animation replacer's own menu in the game, or disable the "
                             "mod the file belongs to; if they are for more than the mod, take the condition out of the file.",
+                "worn": "In the game, open Tailor on that NPC and give them another outfit, or press Reset there for their own "
+                        "clothes. The file itself needs no change: the outfit can stay in it, empty.",
+                "worn?": "In the game, look at the NPCs you dressed with Tailor: one who was given this outfit now wears "
+                         "nothing of it. Give them another outfit in Tailor, or press Reset there. The file itself needs no change.",
                 "": "Open the file in a text editor and go to this line. See what the line is for, by the page of the mod "
                     "the file belongs to; a line that only does something for the mod you took out can stay as it is."}
 
@@ -987,7 +1109,9 @@ def compile_steps(m: model.Model, mod_names: list[str], job: dict | None = None,
             # the demaster, what the file still says of the mod is what the tool wrote with the mod there.
             maker = next((t for t, mod in inst.output_mods.items() if fold(mod) == fold(x["mod"])), "") if tools_run is not None else ""
             waits = maker if maker and open_lines and maker not in tools_run else ""
-            fixes = [e for e in (x.get("fixes") or [])] if auto and all_off and open_lines and not waits else []
+            # What ModTrap can take out is offered where something is left to the owner, and for a file of Tailor's
+            # also where nothing is: a piece Tailor passes over is the mod's leftover all the same (MT103).
+            fixes = [e for e in (x.get("fixes") or [])] if auto and all_off and not waits and (open_lines or any(e.get("kind") == "pieces" for e in (x.get("fixes") or []))) else []
             fix = {"sure": sum(1 for e in fixes if e["sure"]), "unsure": sum(1 for e in fixes if not e["sure"]),
                    "what": [e["what"] for e in fixes[:12]] + (["… and %d more" % (len(fixes) - 12)] if len(fixes) > 12 else [])} if fixes else None
             if waits:
@@ -995,7 +1119,7 @@ def compile_steps(m: model.Model, mod_names: list[str], job: dict | None = None,
             # A file of a kind ModTrap does not read, which the owner has judged once, or which ModTrap's data
             # passes for a stated reason (MT100): not asked about again. Only where every open line is of that
             # kind: a line a framework's own rules leave to the owner stays the owner's.
-            unread_only = bool(open_lines) and not x.get("leaves_out", 0) and all(ln["where"] == "" for ln in lines if ln["where"] in ("leaves out", "", "may hold"))
+            unread_only = bool(open_lines) and not x.get("leaves_out", 0) and all(ln["where"] == "" for ln in lines if ln["where"] in OPEN_WHERE)
             passed = judged.passed(x["file"], census.passed_kinds(), judged_files) if (unread_only or not open_lines) else None
             can_judge = unread_only and passed is None
             if passed is not None and unread_only:
@@ -1008,11 +1132,13 @@ def compile_steps(m: model.Model, mod_names: list[str], job: dict | None = None,
             return {"mod": x["mod"], "file": x["file"], "names": x["names"], "kind": x.get("kind", ""),
                     "count": x.get("count", len(lines)), "open": open_lines, "path": x.get("path", "") if open_lines or fix else "",
                     "verdict": ("“%s” makes this file: it is written anew at its run" % waits) if waits else
-                               ("%d line(s) to look at" % open_lines) if open_lines else said_passed or "nothing to do",
+                               ("%d line(s) to look at" % open_lines) if open_lines else said_passed or
+                               ("nothing to do (%s; Tailor passes such a piece over)" % x["word"] if x.get("word") else "nothing to do"),
                     "waits": waits, "fix": fix, "can_judge": can_judge, "judged": bool(passed is not None and passed["by"] == "you"),
                     # What is left to the owner is said in full, not folded away: the line, what it means, what to do.
-                    "look": [] if waits or passed is not None else [{"n": ln["n"], "text": ln["text"], "means": WHERE.get(ln["where"], ln["where"]),
-                              "todo": TODO.get(ln["where"], "")} for ln in lines if ln["where"] in ("leaves out", "", "may hold")],
+                    "look": [] if waits or passed is not None else [{"n": ln["n"], "text": ln["text"],
+                              "means": (ln["about"] + ": " if ln.get("about") else "") + WHERE.get(ln["where"], ln["where"]),
+                              "todo": TODO.get(ln["where"], "")} for ln in lines if ln["where"] in OPEN_WHERE],
                     "evidence": {"summary": "%s: %d line(s) name the plugin%s" % (
                         x["file"], x.get("count", len(lines)), (" (" + x["kind"] + ")") if x.get("kind") else ""),
                         "lines": [("line %d · " % ln["n"] if ln["n"] else "") + "%s · %s" % (WHERE.get(ln["where"], ln["where"]), ln["text"]) for ln in lines]

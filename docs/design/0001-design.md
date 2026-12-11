@@ -1823,3 +1823,33 @@ with `/api/page/slow` (`every`: the middle one of the gaps; `rounds`: the rounds
 
 **An answer sent at once.** `Handler.disable_nagle_algorithm = True`: an answer's head and body are two writes,
 and the second no longer waits for the browser's word on the first.
+
+## 58. Tailor's saved outfits read; an install at the limit warns; MO2's log kept (MT103, MT102, MT92, WHY§172)
+
+**Tailor (TL01§27).** `mentions.json` has a kind for `SKSE/Plugins/Tailor/outfits.json`, layout `tailor`.
+`steps._tailor_named(text, lows, beside)` reads the file's tree and gives each line that names a ticked plugin
+one of: `piece` (a piece of an outfit that keeps others), `all pieces` (every piece of the outfit is the mod's,
+and nobody is given it), `worn` (the same, and Tailor's files give it to an NPC), `worn?` (the same, and who is
+given it could not be read); `""` where the file is not laid out as Tailor's. `_tailor_given` reads
+`assignments.json` (rows of NPCs not of the mod's own plugins: the outfit numbers they name) and, where a row
+draws at random, `library.json` (every number in a list). `beside(name)` is the copy in force of a file of the
+same folder: `census.winning(inst, rel)`, Overwrite first, then the enabled mods from the highest priority.
+`OPEN_WHERE` are the readings left to the owner: `worn` and `worn?` among them, with the outfit and the NPC in
+the line's meaning and what to do in the game.
+
+**The edit.** `settingsfix.tailor_plan(text, lows)`: one edit of kind `pieces` for each outfit that has pieces of
+the mod and keeps others, by the outfit's number; `sure`. Only where `tailor_tree(text)` holds: the text, read
+as a tree and written back two spaces to a level with its own line ends, is the same text. `apply` takes the
+pieces out of the tree and writes it back so. In the step it is offered, and done by the setting of MT91, also
+where no line of the file is left to the owner.
+
+**The limit (MT102).** `adding.compile_steps`: a need for room is `{"tag": "over the limit", "cls": "warn",
+"warning": True}` and does not hold the step back (`lacks` are the needs that do). `loadcheck`: over the limit is
+a warning, not a question. `Api._over_limit(m)`: a note in the state's `notes` while more plugins are active
+than the game loads, counted once for a reading of the modlist. The probe's own note of MT97 is said where the
+step carries that warning.
+
+**MO2's log (MT92, MO01§18).** `winauto.on_message_closed`: told when `close_message` closed a message.
+`Api.mo2_message_closed(image)`: for MO2, at most once in 20 s, the last 96 KB of `<instance>/logs/
+mo_interface.log` are written to the session's `tool-logs/MO2/mo_interface-<time>.log`, which a saved session
+takes with it. Only read.

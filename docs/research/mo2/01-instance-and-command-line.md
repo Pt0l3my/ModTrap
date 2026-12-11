@@ -254,3 +254,17 @@ Read at `4ba22f0`; facts only, nothing copied.
   as libraries. A plugin written in Python is loaded through another plugin and is not asked for there.
 - So: with that plugin unticked in MO2's Settings, MO2 raises no "Failed to run" after a run by command. The
   plugin then does nothing in the owner's own use of MO2 either, until it is ticked again.
+
+## 18. MO2's own log, and what the message after a run says (2026-12-11)
+
+- **FACT (`src/commandline.cpp:789-806` at commit `4ba22f0`).** The message a `run` ends with reads "Failed to run
+  '…'. The logs might have more information." and, where an error was raised, the error's own words after it.
+  It names the program that was run, not the plugin of MO2's that raised the error.
+- **FACT (`src/shared/appconfig.inc:10` and `:14`; `src/loglist.cpp:394-397`; `src/instancemanager.cpp:453`).**
+  MO2 writes its log to `mo_interface.log` in the folder `logs` of the instance's own folder, the one that
+  holds its settings file.
+- **FACT (the owner's PC, earlier sessions).** The message is a window of MO2's own drawing: its words cannot be
+  read from another program, only its caption (§9, WHY§54).
+- NOT READ: how a plugin's error is written to that log, and whether the plugin is named in it. METHOD: ModTrap
+  keeps the last part of that log with the session whenever it has closed such a message (MT92); the next
+  session's file shows it.

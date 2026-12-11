@@ -1,10 +1,17 @@
 """What ModTrap can take out of a settings file that names a plugin of a mod that was taken out (MT91)."""
 
+import json
 import unittest
 
 from modtrap import settingsfix as fix
 
 LOWS = ["bramble.esp"]
+
+
+def outfits(*rows, indent=2) -> str:
+    """Tailor's saved outfits as Tailor writes them (TL01§27): rows of (id, name, [(formId, name, plugin), ...])."""
+    return json.dumps({"nextId": 9, "outfits": [{"id": i, "items": [{"formId": f, "name": n, "plugin": p} for f, n, p in items], "name": name, "sex": 0}
+                                                 for i, name, items in rows], "version": 1}, indent=indent, ensure_ascii=False)
 
 
 class Planning(unittest.TestCase):
@@ -52,6 +59,33 @@ class Planning(unittest.TestCase):
                 text, got = fix.decode(raw)
                 self.assertEqual((got, text.encode(got)), (codec, raw))
         self.assertIsNone(fix.decode(b"[Bramble.esp]\n\x81\x8d\n"))                     # bytes no text of these kinds has
+
+    def test_the_mods_pieces_go_out_of_a_saved_outfit_that_keeps_others_and_an_outfit_of_the_mods_alone_stays(self) -> None:
+        """MT103, TL01§27: Tailor passes over a piece whose plugin is not loaded. Taking such a piece out changes
+        nothing in the game; an outfit made only of the mod's pieces is left, since its number is named elsewhere."""
+        text = outfits((1, "Bramble day", [(2049, "Gown", "Bramble.esp"), (2050, "Shoes", "bramble.ESP")]),
+                       (2, "Mixed é", [(77, "Hat", "Other.esp"), (2051, "Cloak", "Bramble.esp"), (78, "Boots", "Other.esp"), (2052, "Belt", "Bramble.esp")]),
+                       (3, "Plain", [(79, "Ring", "Other.esp")]))
+        for ends in ("\n", "\r\n"):
+            with self.subTest(ends=ends):
+                src = text.replace("\n", ends) + ends
+                got = fix.tailor_plan(src, LOWS)
+                self.assertEqual([(e["kind"], e["outfit"], e["sure"]) for e in got], [("pieces", 2, True)])
+                self.assertIn("the saved outfit “Mixed é”: 2 piece(s) that come from the mod are taken out of it; its 2 other piece(s) stay", got[0]["what"])
+                new = fix.apply(src, got)
+                want = outfits((1, "Bramble day", [(2049, "Gown", "Bramble.esp"), (2050, "Shoes", "bramble.ESP")]),
+                               (2, "Mixed é", [(77, "Hat", "Other.esp"), (78, "Boots", "Other.esp")]), (3, "Plain", [(79, "Ring", "Other.esp")]))
+                self.assertEqual(new, want.replace("\n", ends) + ends)
+                self.assertEqual(fix.tailor_plan(new, LOWS), [])                  # nothing more to take out
+        # A file that is not laid out exactly as Tailor writes it is read, never written.
+        for other in (outfits((2, "Mixed", [(77, "Hat", "Other.esp"), (2051, "Cloak", "Bramble.esp")]), indent=4),
+                      json.dumps(json.loads(text)), text.replace("\n", "\r\n", 3), "{not json", '{"outfits": 3}', "[]"):
+            with self.subTest(other=other[:30]):
+                self.assertEqual(fix.tailor_plan(other, LOWS), [])
+        # Two outfits of one number: only the first is ModTrap's to touch.
+        twice = outfits((2, "A", [(1, "x", "Other.esp"), (2, "y", "Bramble.esp")]), (2, "B", [(3, "x", "Other.esp"), (4, "y", "Bramble.esp")]))
+        new = json.loads(fix.apply(twice, fix.tailor_plan(twice, LOWS)))
+        self.assertEqual([len(o["items"]) for o in new["outfits"]], [1, 2])
 
 
 if __name__ == "__main__":

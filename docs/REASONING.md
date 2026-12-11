@@ -194,6 +194,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 169 | 2026-12-11 | Three settings files were left to the owner at the end of a demaster that went through | FACT | #steps #scanner #settings #tools |
 | 170 | 2026-12-11 | "Micro stutters every 4-5 sec": what the page did by the clock, and what could not be measured | FACT | #page #stutter #server #round |
 | 171 | 2026-12-11 | "yes to both": two open questions answered in one line, one of them read | DECIDED | #decisions #mo2 #install #limits |
+| 172 | 2026-12-11 | Eight lines of an outfit framework's file were left to the owner; the stutter after 0.3.92; the queued items built | FACT | #steps #scanner #settings #page #stutter #mo2 #install |
 
 ## Entries
 
@@ -4803,3 +4804,42 @@ them; the addresses were read by a session that can), and the time the second pa
 - METHOD. A question to the owner carries the recommendation as its own answer ("Recommended: no"), never as a
   second sentence that turns the question round.
 - Nothing is built: the owner's word was to add both to the next patch.
+
+### 172. Eight lines of an outfit framework's file were left to the owner; the stutter after 0.3.92; the queued items built
+
+`2026-12-11` · FACT · `#steps #scanner #settings #page #stutter #mo2 #install` · refs: MT103, MT102, MT92, MT100, MT91, TL01§27, MO01§18, WHY§170, WHY§171, DESIGN§58
+
+- FACT (the session file, 0.3.92). The demaster of four mods went through again: probe passed over the limit,
+  dry run, install, both tools. Left to the owner: one settings file, `outfits.json` of Tailor in the modlist's
+  own settings mod, eight lines naming [an outfit plugin of one of the mods], "a kind ModTrap does not read
+  line by line". The owner's button of MT100 was there; the owner asked instead whether ModTrap could know.
+- FACT (TL01§27, the framework's source). Each line is a piece of a saved outfit, and Tailor passes over a
+  piece whose plugin is not loaded. By the lines' numbers and the file's layout (five lines to a piece): the
+  first outfit has two pieces, both the mod's; the second begins with six of the mod's. LIKELY made only of
+  them too; what follows line 52 is not in the picture.
+- FACT (same source). An NPC given an outfit none of whose pieces is loaded gets an outfit with nothing in it;
+  the player keeps what they wear. Whether an NPC is given one of these two is in a file ModTrap had not
+  read. So "not an issue" is right for the file and the game's working, and open for one thing only: who wears
+  those outfits. ModTrap now reads that too, and says it or says there is nobody.
+- METHOD. A file of a kind ModTrap does not read stays the owner's until the framework's source is read; then
+  it becomes data and a reader (TL01§23's rule). The owner's word of MT100 would have closed this file for
+  good without anyone knowing about the NPC.
+- DECIDED (MT103). What is taken out: only pieces of an outfit that keeps others, where the result is what
+  Tailor does anyway. Not a whole outfit: its number stays named elsewhere, unread. The edit is made on the
+  file's tree and written back as Tailor writes it, and offered only where the file, read and written back
+  unchanged, gives the same bytes.
+- FACT (the log, the stutter). In about half an hour of 0.3.92, Firefox 162: one line of short stalls, during
+  the demaster ("4 short stall(s) in the last minute, 103 ms each on average, the longest 147 ms, about 4.2 s
+  apart; 3 with nothing done on the page (the browser's own work), 1 in the page's round; the page made 49
+  round(s) in that minute"). No such line in the quiet stretches: fewer than four short stalls in any other
+  minute that was told. The owner did not speak of the stutter this time. LIKELY much less than before; the
+  three stalls with nothing done on the page, 4 s apart, are the browser's own, as WHY§170 guessed, and are
+  left as they are until the owner says they are seen.
+- DECIDED (MT102, built). An install at the game's limit of plugins warns and goes on: the need is a warning in
+  the step, the check before a change warns without asking, and a modlist over the limit says so on the page
+  for as long as it is.
+- DECIDED (MT92, first step only). The switch needs the plugin's own name, and nothing ModTrap can see names
+  it: the message's words cannot be read from outside MO2, and they name the program that was run. MO2's own
+  log may name it (MO01§18, not read how). ModTrap keeps the last part of that log with the session whenever
+  it closes the message; the switch is built once a session's file shows which plugin it is and how the log
+  names it. Built blind, it would have to guess which of the owner's MO2 plugins to switch off.

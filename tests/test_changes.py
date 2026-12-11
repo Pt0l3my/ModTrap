@@ -888,6 +888,41 @@ class DemasterThroughThePage(unittest.TestCase):
         self.assertEqual((sorted(x.rsplit("/", 1)[-1] for x in rev["settings"]), [x.rsplit("/", 1)[-1] for x in rev["settings_left"]]),
                          (["Invented.ini", "Quill_KID.ini"], ["QuillOther.ini"]))
 
+    def test_the_mods_pieces_are_taken_out_of_tailors_saved_outfits_with_the_demaster(self) -> None:
+        """MT103, the owner: "such logic can be added to modtrap to know it can be ignored or removed (removed as part
+        of demaster)?" A piece Tailor passes over is offered to be taken out though nothing in the file is left to the
+        owner; an outfit made only of the mod's pieces stays as it is."""
+        from tests.test_settingsfix import outfits
+        ch = self.api.changes
+        f = self.root / "mods" / "Quill" / "SKSE" / "Plugins" / "Tailor" / "outfits.json"
+        before = (outfits((1, "Bramble day", [(2049, "Gown", "Bramble.esp")]), (2, "Mixed", [(77, "Hat", "Other.esp"), (2051, "Cloak", "Bramble.esp")])) + "\r\n").replace("\n", "\r\n").replace("\r\r", "\r").encode("utf-8")
+        fx.write(f, before)
+        self.api.open(str(self.root), wait=True)
+        mods = ["Bramble"]
+
+        def item() -> dict:
+            st = next(x for x in self.steps_of(mods)["steps"] if x["key"] == "mentions")
+            return next((i for i in st["items"] if i["file"].endswith("outfits.json")), {})
+        self.dry_run()
+        self.assertEqual((item()["open"], item()["fix"]), (0, None))                    # the mod is still there: nothing is offered
+        self.api.post("/api/demaster/start", {})
+        self.worked()
+        self.api.post("/api/demaster/install", {})
+        self.ready()
+        it = item()
+        self.assertEqual((it["open"], it["fix"]["sure"], it["fix"]["unsure"], bool(it["path"])), (0, 1, 0, True))
+        self.assertIn("the saved outfit “Mixed”: 1 piece(s) that come from the mod are taken out of it; its 1 other piece(s) stay", it["fix"]["what"][0])
+        got = self.api.post("/api/steps/settings/fix", {"mods": mods, "path": str(f)})[1]
+        self.assertEqual(len(got["edits"]), 1)
+        after = (outfits((1, "Bramble day", [(2049, "Gown", "Bramble.esp")]), (2, "Mixed", [(77, "Hat", "Other.esp")])) + "\r\n").replace("\n", "\r\n").replace("\r\r", "\r").encode("utf-8")
+        self.assertEqual(f.read_bytes(), after)
+        it = item()                                                                      # the outfit of the mod's alone still names it, and stays
+        self.assertEqual((it["open"], it["fix"], it["count"]), (0, None, 1))
+        self.assertEqual([e["file"].rsplit("/", 1)[-1] for e in history_of(self.api) if e["kind"] == "settings file changed"], ["outfits.json"])
+        self.api.post("/api/demaster/revert", {"job": ch._placed().name})
+        self.ready()
+        self.assertEqual(f.read_bytes(), before)
+
     def test_a_mo2_of_modtraps_last_run_is_seen_out_before_anything_new_is_started_through_mo2(self) -> None:
         """WHY§162, the owner: "now it fails to close xedit and this error becomes persistent". The demaster's run was
         begun while the dry run's MO2 still stood at its message; MO2 handed the command to that one."""

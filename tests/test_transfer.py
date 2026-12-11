@@ -342,6 +342,48 @@ class Transfer(unittest.TestCase):
         t.join(5)
         self.assertFalse(t.is_alive())
 
+    def test_mo2s_own_log_is_kept_with_the_session_when_its_message_was_closed(self) -> None:
+        """MT92: the message MO2 stops at after a run cannot be read from outside MO2, and it does not say which of
+        MO2's plugins failed. MO2's own log is kept with the session, so that the session's file says it."""
+        from modtrap import winauto
+        logbook.clear()
+        self.assertEqual(winauto.on_message_closed, [self.api.mo2_message_closed])
+        self.api.mo2_message_closed("ModOrganizer.exe")                      # no log of MO2's there: said, nothing kept
+        keep = self.api.store.dir(self.api.session.id) / "tool-logs" / "MO2"
+        self.assertFalse(keep.exists())
+        self.assertIn("could not be read", logbook.lines_after(0)[0][-1]["text"])
+        src = self.root / "logs" / "mo_interface.log"
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_bytes(b"x" * 200000 + b"\r\n[E] an invented plugin failed after the run\r\n")
+        before = src.read_bytes()
+        self.api._mo2_said_at = 0.0
+        self.api.mo2_message_closed("xEdit.exe")                             # another program's message: not MO2's log
+        self.assertFalse(keep.exists())
+        self.api.mo2_message_closed("modorganizer.EXE")
+        self.api.mo2_message_closed("ModOrganizer.exe")                      # the same message, closed again: kept once
+        kept = sorted(keep.iterdir())
+        self.assertEqual(len(kept), 1)
+        self.assertTrue(kept[0].name.startswith("mo_interface-") and kept[0].name.endswith(".log"))
+        got = kept[0].read_bytes()
+        self.assertEqual((len(got), got.endswith(b"an invented plugin failed after the run\r\n")), (96 * 1024, True))
+        self.assertEqual(src.read_bytes(), before)                           # only read
+        self.assertIn("is kept with the session (tool-logs/MO2/" + kept[0].name, logbook.lines_after(0)[0][-1]["text"])
+
+    def test_a_modlist_over_the_games_limit_of_plugins_says_so_while_it_is(self) -> None:
+        """MT102: an install at the limit is a warning, and the warning stays in sight until room is made."""
+        from modtrap import adding
+        self.assertEqual([n for n in self.api.state()["notes"] if "the game loads" in n], [])
+        kept = adding.FULL_SLOTS
+        adding.FULL_SLOTS = 3
+        try:
+            self.api._limit_seen = None
+            notes = [n for n in self.api.state()["notes"] if "the game loads" in n]
+        finally:
+            adding.FULL_SLOTS = kept
+            self.api._limit_seen = None
+        self.assertEqual(len(notes), 1)
+        self.assertRegex(notes[0], r"^\d+ full plugins are active, and the game loads 3 at most: make room before the game is started")
+
     def test_a_drive_without_room_refuses_before_the_first_file(self) -> None:
         from modtrap import addjob
         self.opened()

@@ -638,3 +638,39 @@ What `evaluate` reads. None of these files is to hand here; each line says what 
   the findings' levels (WHY§130).
 - **Not known.** Whether every older-format mesh shows in this way (the stream version alone); how a plugin for
   both game versions that names neither mark would be told. Such a file gets no finding.
+
+## 27. Tailor's saved outfits, and a piece whose plugin is not loaded (2026-12-11)
+
+Read in the public source of Tailor, an outfit and wig manager that works inside the game: the repository
+`Tailor` of its author on GitHub, `main` at `d03c0b3` (2026-12-10); GPL-3.0-or-later with its own exceptions
+(`LICENSE`, `LICENSING.md`). Facts only, nothing copied. The version a modlist carries may differ.
+
+- **FACT (`src/outfit/OutfitStore.cpp:30-35`, `:152-174`; `src/outfit/ArmorItemJson.h:9-18`).** The outfits a
+  player saves are kept in `Data/SKSE/Plugins/Tailor/outfits.json`: `version`, `nextId`, and `outfits`, a list.
+  An outfit has `id`, `name`, `sex` and `items`; a piece of it has `formId` (a number), `plugin` (the file name
+  of the plugin the armour comes from), `name`, and sometimes `crafted`. The file is written with two spaces to
+  a level (`json.dump(2)`), as text (`src/persistence/JsonFile.h:20-30`: line ends of Windows there).
+- **FACT (`OutfitStore.cpp:37-150`).** Reading the file looks nothing up in the game: a piece whose plugin is
+  not loaded does not fail the reading, and does not stop the file from being saved again. Only a row that
+  cannot be read as an outfit does.
+- **FACT (`src/outfit/ArmorItem.h:25-29`, `src/persistence/AssignmentIdentity.h:36-47`).** A piece is turned
+  into the game's armour by the plugin's name and the number, each time it is needed; where the plugin is not
+  loaded there is no armour.
+- **FACT (`src/outfit/OutfitManager.cpp:1013-1021`).** When an outfit is put on an NPC, each piece is looked up
+  and one that gives no armour is left out without a word; the outfit goes on with the pieces that are left.
+- **FACT (`OutfitManager.cpp:949-979`).** The NPC then gets an outfit of the game's own kind holding those
+  pieces. Nothing there asks whether any piece was left: an outfit none of whose pieces is loaded goes on as an
+  outfit with nothing in it. LIKELY: that NPC stands undressed. Not tried in the game.
+- **FACT (`src/outfit/OutfitManagerPlayer.cpp:150-156`).** For the player it is otherwise: where no piece of
+  the outfit is loaded, "the player keeps what they wear", and it is written to Tailor's log.
+- **FACT (`src/outfit/OutfitAssignments.cpp:62-67`, `:96-104`, `:234-248`).** Who is given which outfit is in
+  `assignments.json` beside it: a row for an NPC, by `actorFormId` and `actorPlugin`, with `outfitId` and, for
+  the places an NPC can be in, `adventuringId`, `townId`, `homeId`, `sleepId`, `swimmingId`, `warmId`, each an
+  outfit's `id`; and `…Random` marks, for an NPC who draws an outfit from a list. The lists are in
+  `library.json`: `categories`, each with `outfitIds` (`src/outfit/OutfitLibrary.cpp:108-137`). The player's
+  own row is kept with each saved game, not in this file (`OutfitAssignments.cpp:115-116`).
+- **FACT (`AssignmentIdentity.h:51-63`).** A row for an NPC whose plugin is not loaded is kept as it is and does
+  nothing.
+- **FACT (its build file `xmake.lua`, and `README.md:264`).** The program is `Tailor.dll`.
+- NOT READ: what Tailor does with the number of an outfit that is no longer in `outfits.json` where
+  `assignments.json` or `library.json` still names it. So ModTrap takes no whole outfit out of the file.

@@ -16,7 +16,7 @@ Sources are read only, never built or run, each cloned in its own folder outside
 | MO05 | [MO2's plugin groups: the plugin manager extension and its `plugingroups.txt`](mo2/05-plugin-groups.md) | `github.com/Exit-9B/modorganizer-bsplugins`, `main` at `5c535d7` (2024-02-15); GPL-3.0 by its `LICENSE`; and the owner's own file, as a session's pack had it |
 | XE01 | [xEdit: the command line and scripting](xedit/01-command-line-and-scripting.md) | `github.com/TES5Edit/TES5Edit`, tag `xedit-4.1.5f` at `f5c00f3` (2024-04-27); MPL-2.0 by its `LICENSE.txt` |
 | XE02 | [The plugin file header](xedit/02-plugin-header.md) | the same xEdit source: its record definitions |
-| TL01 | [How patching tools name and mark their output](tools/01-outputs.md) | the repositories of Wrye Bash, Synthesis and ParallaxGen, each at a named commit |
+| TL01 | [How patching tools name and mark their output](tools/01-outputs.md) | the repositories of Wrye Bash, Synthesis and ParallaxGen, and of the frameworks whose settings files ModTrap reads (§23 to §27), each at a named commit |
 
 XE01 is supplemented by the source of the script engine xEdit uses, JVCL's interpreter (`github.com/project-jedi/jvcl`
 at `b045b99`, MPL 1.1, `jvcl/run/JvInterpreter*.pas`): see WHY§34.

@@ -134,9 +134,11 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   asking; a demaster that stopped short is offered to be done anew). MT100 (a settings file of a kind ModTrap
   does not read is judged once by the owner, and not asked about again). MT101 (while nothing is going on, the
   page asks nothing by the clock; short stalls are counted).
-- **Queued for the next patch, not built yet.** MT92 (ModTrap switches the MO2 plugin that raises "Failed to
-  run" off for its own runs, and back afterwards; the owner's "yes", as read in WHY§171). MT102 (an install at
-  the game's limit of plugins is a warning, not a stop).
+  MT102 (an install at the game's limit of plugins is a warning, not a stop). MT103 (Tailor's saved outfits are
+  read; the mod's pieces can go out with the demaster).
+- **Begun, not finished.** MT92 (ModTrap switches the MO2 plugin that raises "Failed to run" off for its own
+  runs, and back afterwards; the owner's "yes", as read in WHY§171): 0.3.93 keeps MO2's own log when the message
+  is closed, to learn which plugin it is; the switch follows.
 - **Open.** None. Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
 
@@ -2679,6 +2681,11 @@ corrected and nothing is built. To go into the next version that is handed over,
   ModTrap cannot tell which plugin raises the message, it changes nothing and A stands.
 - Closing the message after a run (A) stays, for a MO2 whose plugin could not be switched off.
 
+**Note of 2026-12-11, 0.3.93: the first step only.** Which plugin it is cannot be told yet: the message's words
+cannot be read from outside MO2, and they name the program that was run (MO01§18). ModTrap now keeps the last
+part of MO2's own log with the session whenever it has closed the message (DESIGN§58). The switch is built when
+a session's file has shown which plugin fails and how MO2's log names it; until then A stands.
+
 ## MT93
 
 **The transfer says what the open modlist holds now, has a Rescan, and waits rather than stops; a separator can be deleted** · *2026-12-07 · The owner's request*
@@ -2940,3 +2947,37 @@ is MT92.)
   disables nothing for it.
 - Anything else a mod would lack (a master that is not there, a file it needs) still stops the install.
 - This overrules the third point of MT97, which left the install as it was.
+
+**Note of 2026-12-11: built in 0.3.93** (DESIGN§58). The warning that stays is a line among the modlist's notes
+at the top of the page, for as long as more plugins are active than the game loads.
+
+## MT103
+
+**Tailor's saved outfits are read by ModTrap; the mod's pieces can go out with the demaster** · *2026-12-11 · The owner's request*
+
+**Owner's words.** "done another demaster test, and it seemed to go through well, but still getting settings to
+be looked at and judged warning for some plugins, can you confirm that those are not an issue and that such
+logic can be added to modtrap to know it can be ignored or removed (removed as part of demaster)?" (The picture:
+the step "Look at 1 settings file(s) with lines only you can judge", with eight lines `"plugin": …` of an
+outfit framework's `outfits.json` in the modlist's own settings mod, each naming [an outfit plugin of one of the
+mods taken out].)
+
+**Settled** (TL01§27, DESIGN§58, WHY§172; the owner may overrule any of it):
+
+- **Confirmed, by the framework's own source.** The file is Tailor's list of saved outfits; each of the eight
+  lines is one piece of an outfit. Tailor passes over a piece whose plugin is not loaded: no error, nothing
+  broken, the file stays readable. So the lines are no fault of the demaster and can stay.
+- **One thing is the owner's to know.** An outfit made only of the mod's pieces is left with nothing in it. An
+  NPC whom Tailor's own files give that outfit is then dressed in an outfit with nothing in it; the player
+  keeps what they wear. ModTrap reads Tailor's other two files for it and says which outfit and which NPC.
+  Only that case is left to the owner, with what to do in the game (another outfit, or Reset, in Tailor).
+- **ModTrap reads the file from now on**, as it reads a distributor's: a piece of an outfit that keeps other
+  pieces, an outfit left empty that nobody is given, an outfit left empty that an NPC is given. The first two
+  are "nothing to do", with the reason.
+- **Removed with the demaster**, under the setting that already takes out of settings files what was only there
+  for the mod (MT91), or on the file's own button: the mod's pieces of an outfit that keeps other pieces. With
+  a copy kept first and the demaster's Revert, as for every such edit. Only where the file is laid out exactly
+  as Tailor writes it, so that ModTrap writes it back the same but for those pieces.
+- **Not removed: an outfit made only of the mod's pieces.** Its number is named in Tailor's other files, and
+  what Tailor does with a number whose outfit is gone was not read. It stays, empty; Tailor passes its pieces
+  over.

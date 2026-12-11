@@ -92,6 +92,7 @@ LAUNCHES_MO2 = frozenset(("/api/dryrun/start", "/api/records/start", "/api/toolc
                           "/api/probe/start", "/api/mo2/open"))
 # The page's one waiting question (MT101): how long it is held at most, how often ModTrap looks meanwhile, and what
 # else of the page's own regular questions it may cover (each only reads).
+MO2_LOG_KEPT = 96 * 1024               # the last part of MO2's own log kept after a message of its was closed (MT92)
 WAIT_LONGEST = 25.0
 WAIT_LOOK = 2.0
 WAIT_ALSO_GET = frozenset(("/api/history", "/api/updater"))
@@ -211,6 +212,8 @@ class Api:
         self.closer = dryrun.close_program     # asks xEdit to close after a script (XE01§11); replaced in tests
         self.opener = _open_folder              # shows a folder in Windows' file manager (MT88); replaced in tests
         self.dismiss = dryrun.winauto.close_message   # closes a message MO2 stops at after a run (MO01§9); replaced in tests
+        self._mo2_said_at = 0.0                 # when MO2's own log was last kept for a message closed (MT92)
+        dryrun.winauto.on_message_closed[:] = [self.mo2_message_closed]
         self.direct_launcher = dryrun.launch   # starts a program by itself, outside MO2 (WHY§90); replaced in tests
         self.button_presser = toolrun.press_button      # presses a tool's own run button (WHY§93); replaced in tests
         self.press_times = (toolrun.PRESS_AFTER, toolrun.PRESS_EVERY, toolrun.PRESS_LIMIT, toolrun.PRESS_AGAIN, toolrun.CLOSE_AFTER)
@@ -3117,12 +3120,56 @@ class Api:
                 "plugins": sum(r.position is not None for r in rows), "plugins_active": sum(r.active for r in rows),
                 "unreadable": sum(bool(r.unreadable) and r.source is not None for r in rows),
                 "tools": self._tools(inst),
-                "notes": [logbook.mask(n) for n in inst.notes],
+                "notes": [logbook.mask(n) for n in inst.notes] + self._over_limit(m),
                 "issues": [{"plugin": i.plugin, "master": i.master, "what": i.what} for i in m.issues[:500]],
                 "issue_count": len(m.issues),
                 "scan": self.listscan_brief(m),
             })
         return out
+
+    def mo2_message_closed(self, image: str = "") -> None:
+        """MO2's own log, as it stands when ModTrap has closed the message MO2 stops at after a run (MT92, MO01§18).
+        The message cannot be read from outside MO2, and it does not say which of MO2's plugins failed; MO2's log
+        may. Its last part is kept with the session, once for a message, so that the session's file has it. Only
+        read: nothing of MO2's is changed. Never raises."""
+        try:
+            m, s = self.model, self.session
+            now = time.monotonic()
+            if m is None or s is None or (image and image.casefold() != dryrun.MO2_EXE.casefold()) or now - self._mo2_said_at < 20.0:
+                return
+            self._mo2_said_at = now
+            src = m.instance.root / "logs" / "mo_interface.log"
+            with open(src, "rb") as f:
+                f.seek(0, os.SEEK_END)
+                size = f.tell()
+                f.seek(max(0, size - MO2_LOG_KEPT))
+                raw = f.read(MO2_LOG_KEPT)
+            name = "mo_interface-%s.log" % time.strftime("%Y%m%d-%H%M%S")
+            keep = self.store.dir(s.id) / "tool-logs" / "MO2"
+            keep.mkdir(parents=True, exist_ok=True)
+            paths.write_atomic(keep / name, raw)
+            log.info("MO2's own log, as it stood when its message was closed, is kept with the session (tool-logs/MO2/%s, its last %d KB): "
+                     "it is where MO2 says which of its plugins failed", name, max(1, len(raw) // 1024))
+        except OSError as e:
+            log.info("MO2's own log could not be read after its message was closed: %s", logbook.why(e))
+        except Exception:
+            pass
+
+    def _over_limit(self, m: model.Model) -> list[str]:
+        """A modlist with more active plugins than the game loads says so for as long as it has them (MT102): an
+        install at the limit is a warning, and the warning stays in sight until room is made. Counted once for
+        each reading of the modlist."""
+        kept = self.__dict__.get("_limit_seen")
+        if kept is None or kept[0] is not m:
+            rows = [r for r in m.plugins.values() if r.active and r.source is not None and r.position is not None]
+            light = sum(1 for r in rows if adding.is_light(r.kind))
+            said = []
+            for n, most, word in ((len(rows) - light, adding.FULL_SLOTS, "full"), (light, adding.LIGHT_SLOTS, "light")):
+                if n > most:
+                    said.append("%d %s plugins are active, and the game loads %d at most: make room before the game is started "
+                                "(disable a plugin you do not need, or flag one light)." % (n, word, most))
+            kept = self._limit_seen = (m, said)
+        return list(kept[1])
 
     def settings(self) -> dict:
         kept = paths.load_settings().get("options")
