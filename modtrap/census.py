@@ -62,10 +62,16 @@ def data() -> dict:
                      "places": [str(x["folder"]) for x in got.get("places", []) if isinstance(x, dict) and x.get("folder")],
                      "trees": [{"under": str(x["under"]), "folders": [str(n).lower() for n in x["folders"]], "shown": [str(n) for n in x["folders"]],
                                 "plugin_folders": [str(n).lower() for n in x.get("plugin_folders", [])]}
-                               for x in got.get("trees", []) if isinstance(x, dict) and x.get("under") and x.get("folders")]}
+                               for x in got.get("trees", []) if isinstance(x, dict) and x.get("under") and x.get("folders")],
+                     "passed": [x for x in got.get("passed", []) if isinstance(x, dict) and x.get("pattern")]}
         except (OSError, ValueError, KeyError, TypeError):
-            _data = {"kinds": [], "places": ["SKSE/Plugins"], "trees": []}
+            _data = {"kinds": [], "places": ["SKSE/Plugins"], "trees": [], "passed": []}
     return _data
+
+
+def passed_kinds() -> list[dict]:
+    """The files that name a plugin and are not left to the owner, each with why and on what that rests (MT100)."""
+    return data().get("passed", [])
 
 
 def kind_of(rel: str, installed: set[str] | None = None) -> dict | None:

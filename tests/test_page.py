@@ -355,6 +355,9 @@ class PageTests(unittest.TestCase):
         self.assertIn('const done = await api("/api/list/uninstall", { mods: [name], sure: true });', self.js)
         self.assertIn('el("h2", { text: "Changes of the mod list" })', self.js)
         self.assertIn('const r = await api("/api/list/undo", { job: j.job });', self.js)
+        # MT100: a settings file of a kind ModTrap does not read is judged once, by a button on its own line.
+        self.assertIn('it.can_judge || it.judged ? judgedButton(it) : null,', self.js)
+        self.assertIn('await api("/api/steps/judged", { file: it.file, on: !it.judged });', self.js)
         # MT99: the owner's standing word is a setting, and what it took out is said without a button.
         self.assertIn('["conditions_out", "Take conditions that test the mod out",', self.js)
         self.assertIn('if (choices.every((c) => c.standing)) return el("div", { class: "look fixbox" },', self.js)

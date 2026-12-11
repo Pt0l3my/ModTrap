@@ -16,7 +16,7 @@ import re
 import time
 from pathlib import Path
 
-from . import census, dryrun, logbook, model, plugin, settingsfix, toolmade, tools
+from . import census, dryrun, judged, logbook, model, plugin, settingsfix, toolmade, tools
 from .instance import GAME, OVERWRITE, Instance, Mod, fold
 
 log = logbook.get("steps")
@@ -444,7 +444,8 @@ def mentions(inst: Instance, plugin_names: list[str], skip: set[str], scanned: d
 
 def compile_steps(m: model.Model, mod_names: list[str], job: dict | None = None, deep: dict | None = None,
                   auto: bool = False, going: bool = False, tools_run: dict | None = None, self_run: bool = True,
-                  checked: dict | None = None, left: dict | None = None, placed: bool = False) -> dict:
+                  checked: dict | None = None, left: dict | None = None, placed: bool = False,
+                  judged_files: dict | None = None) -> dict:
     """The steps for taking `mod_names` out. `job` is the dry run's public state for the same mods, if there is
     one; `deep` is what `look_deeper` found (it takes seconds on a large list, so it is worked out once). `auto`
     says that ModTrap may change the modlist (it was started with the switch): the steps that "Demaster Selected"
@@ -456,7 +457,8 @@ def compile_steps(m: model.Model, mod_names: list[str], job: dict | None = None,
     at a plugin that is still the same file, its verdict stands in place of the one from reading bytes. `left` names
     the tools whose step the owner chose to leave until the tool's next run ({tool: when}, MT24). `placed` says
     that a demaster is in place: a tool's run then waits until the ticked mods are disabled, and a run made while
-    one was still enabled (noted `with_mod`) does not count (MT95)."""
+    one was still enabled (noted `with_mod`) does not count (MT95). `judged_files` are the settings files the owner
+    has looked at and found nothing to do in (`judged.load`, MT100)."""
     inst = m.instance
     mods = [x for x in (inst.mod(n) for n in mod_names) if x is not None and x.kind == "mod"]
     trapped = sorted({p for x in mods for p in x.plugins}, key=fold)            # by file, enabled or not
@@ -990,13 +992,26 @@ def compile_steps(m: model.Model, mod_names: list[str], job: dict | None = None,
                    "what": [e["what"] for e in fixes[:12]] + (["… and %d more" % (len(fixes) - 12)] if len(fixes) > 12 else [])} if fixes else None
             if waits:
                 open_lines = 0
+            # A file of a kind ModTrap does not read, which the owner has judged once, or which ModTrap's data
+            # passes for a stated reason (MT100): not asked about again. Only where every open line is of that
+            # kind: a line a framework's own rules leave to the owner stays the owner's.
+            unread_only = bool(open_lines) and not x.get("leaves_out", 0) and all(ln["where"] == "" for ln in lines if ln["where"] in ("leaves out", "", "may hold"))
+            passed = judged.passed(x["file"], census.passed_kinds(), judged_files) if (unread_only or not open_lines) else None
+            can_judge = unread_only and passed is None
+            if passed is not None and unread_only:
+                open_lines, fix = 0, None
+            else:
+                passed = passed if passed is not None and passed["by"] == "you" else None
+            said_passed = ("" if passed is None else
+                           "nothing to do: you looked at this file on %s" % passed["when"].replace("T", " ")[:16] if passed["by"] == "you" else
+                           "nothing to do: " + passed["why"])
             return {"mod": x["mod"], "file": x["file"], "names": x["names"], "kind": x.get("kind", ""),
                     "count": x.get("count", len(lines)), "open": open_lines, "path": x.get("path", "") if open_lines or fix else "",
                     "verdict": ("“%s” makes this file: it is written anew at its run" % waits) if waits else
-                               ("%d line(s) to look at" % open_lines) if open_lines else "nothing to do",
-                    "waits": waits, "fix": fix,
+                               ("%d line(s) to look at" % open_lines) if open_lines else said_passed or "nothing to do",
+                    "waits": waits, "fix": fix, "can_judge": can_judge, "judged": bool(passed is not None and passed["by"] == "you"),
                     # What is left to the owner is said in full, not folded away: the line, what it means, what to do.
-                    "look": [] if waits else [{"n": ln["n"], "text": ln["text"], "means": WHERE.get(ln["where"], ln["where"]),
+                    "look": [] if waits or passed is not None else [{"n": ln["n"], "text": ln["text"], "means": WHERE.get(ln["where"], ln["where"]),
                               "todo": TODO.get(ln["where"], "")} for ln in lines if ln["where"] in ("leaves out", "", "may hold")],
                     "evidence": {"summary": "%s: %d line(s) name the plugin%s" % (
                         x["file"], x.get("count", len(lines)), (" (" + x["kind"] + ")") if x.get("kind") else ""),
@@ -1004,6 +1019,7 @@ def compile_steps(m: model.Model, mod_names: list[str], job: dict | None = None,
                         + (["… and %d more line(s)" % (x["count"] - len(lines))] if x.get("count", 0) > len(lines) else [])}}
 
         items = sorted((said(x) for x in named), key=lambda i: (not i["open"], fold(i["mod"]), fold(i["file"])))
+        n_passed = sum(1 for i in items if i["verdict"].startswith("nothing to do: "))
         to_look = [i for i in items if i["open"]]
         cut_note = short or (" The search was cut short; there may be more files." if deep.get("mentions_cut") else "")
         if to_look or deep.get("mentions_cut"):
@@ -1035,7 +1051,11 @@ def compile_steps(m: model.Model, mod_names: list[str], job: dict | None = None,
                  "in %d file(s). Each gives something of the mod's, reaches only the mod's things, or is written to "
                  "depend on the mod being there or not. The frameworks these files are written for deal with such a "
                  "line by themselves once the mod is gone (they note it in their own log), and nothing else they do "
-                 "changes. The evidence under each file says which line is which." % (sum(i["count"] for i in items), len(items)),
+                 "changes. The evidence under each file says which line is which.%s" % (
+                     sum(i["count"] for i in items), len(items),
+                     (" %d of the files %s of a kind ModTrap does not read line by line: %s, and not asked about again." % (
+                         n_passed, "is" if n_passed == 1 else "are", "its line says why nothing is to be done" if n_passed == 1 else "each says why nothing is to be done"))
+                     if n_passed else ""),
                  "done", items)
 
     # 8. The health check, and playing.

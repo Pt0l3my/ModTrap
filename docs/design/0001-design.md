@@ -1774,3 +1774,15 @@ The page: `choiceBox` shows a standing choice without a button. `demasterGo`, be
 `state.demaster.jobs` that is `installed`, whose mods are all among the waiting ones and not all among its
 `disabled`, is offered once (`state.dmKeep`) to be reverted (`/api/demaster/revert`), after which the one go
 waits for the modlist and goes on.
+
+## 56. A settings file judged by the owner, or passed by data (MT100, WHY§169)
+
+`judged.py`: `judged.json` in ModTrap's home, `{"files": {path inside the mod, folded: {"file", "when"}}}`;
+`load`, `put(rel, on)`, `passed(rel, known, files)` → `{"by": "you", "when"}`, `{"by": "data", "why", "source"}`
+or None. `mentions.json` has `passed`: `{pattern, label, why, source}`, read by `census.passed_kinds()`.
+
+`compile_steps(..., judged_files)`, in `said(x)`: where every open line of the file is of an unread kind (no
+line that leaves the mod out, none that may hold), `judged.passed` is asked. Passed: `open` 0, no `look`, the
+verdict "nothing to do: …" with the reason, `judged` true where it was the owner. Not passed: `can_judge`.
+Route `/api/steps/judged` (`file`: the path inside the mod, never one with `..`; `on`). The page:
+`judgedButton(it)` on the file's line.

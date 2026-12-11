@@ -23,6 +23,7 @@ from . import (NAME, VERSION, adding, browse, dryrun, fomod, instance, locate, l
                savelog, sessions, steps, toolrun, tools, unpack)
 from . import console, downloads, dupes, evaluate, loadcheck, modcols, modweb, plugingroups, process, toolcheck, selfupdate, startlink, tabback, updater, updating, version
 from . import updates as updates_mod
+from . import judged
 from .server import Bad
 
 
@@ -527,6 +528,17 @@ class Api:
             except Exception:
                 pass
         return sessions.modlist_key(self.folder or "."), added
+
+    def steps_judged(self, body: dict) -> dict:
+        """The owner has looked at a settings file ModTrap does not read line by line and found nothing to do, or takes
+        that back (MT100). Kept by the file's path inside its mod, in ModTrap's own home: it holds for every later
+        demaster. No file of the modlist is touched."""
+        rel, on = body.get("file"), body.get("on")
+        if not isinstance(rel, str) or not isinstance(on, bool) or not 0 < len(rel) <= 600 or ".." in rel.replace("\\", "/").split("/"):
+            raise Bad("which file was not said")
+        files = judged.put(rel, on)
+        log.info("settings files: “%s” is %s", rel, "judged by the owner: nothing to do, now and in later demasters" if on else "to be looked at again: the owner took their word back")
+        return {"judged": len(files)}
 
     def dryrun_decide(self, body: dict) -> dict:
         """The owner's word on a kind of condition the dry run left to them in one dependant (MT96): taken out with
@@ -1985,6 +1997,7 @@ class Api:
                                   going=self.changes is not None and self.changes.dm_state in ("working", "verified"),
                                   tools_run=self.changes.tools_run() if self.changes is not None else None,
                                   placed=self.changes is not None and self.changes._placed() is not None,
+                                  judged_files=judged.load(),
                                   self_run=self.settings().get("tools_self") is not False,
                                   checked=self._checked_for(mods) if mods else None, left=self._tools_left(mods) if mods else None)
         out["looking"] = bool(mods) and deep is None
@@ -3277,6 +3290,8 @@ class Api:
             return 200, self.locate(body), None
         if path == "/api/dryrun/plan":
             return 200, self.dry_plan(body), None
+        if path == "/api/steps/judged":
+            return 200, self.steps_judged(body), None
         if path == "/api/dryrun/decide":
             return 200, self.dryrun_decide(body), None
         if path == "/api/dryrun/start":

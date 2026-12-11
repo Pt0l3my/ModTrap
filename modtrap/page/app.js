@@ -5561,6 +5561,19 @@ async function settingsTidyAuto(d) {
   if (n) { toast("ModTrap took out of " + plural(n, "settings file") + " what was only there for the mod, as set in Settings. Revert puts it back."); state.stepsText = ""; state.stepsKey = ""; state.historyText = ""; pollSteps(true); }
 }
 
+// A settings file of a kind ModTrap does not read line by line (MT100): looked at once by the owner, and not asked
+// about again, in this demaster or a later one. The word is kept by the file's path inside its mod.
+function judgedButton(it) {
+  const b = el("button", { type: "button", text: it.judged ? "Ask me about this file again" : "Nothing to do in this file, now and in later demasters",
+    title: it.judged ? "ModTrap lists this file's lines again whenever it names a plugin of a mod you take out" : "You have looked: ModTrap does not ask about a file of this path again, in any demaster. It can be taken back here." });
+  b.addEventListener("click", async () => {
+    b.disabled = true;
+    try { await api("/api/steps/judged", { file: it.file, on: !it.judged }); toast(it.judged ? "ModTrap will ask about it again." : "Noted: not asked about again."); } catch (e) { toast(e.message); }
+    state.stepsText = ""; state.stepsKey = ""; state.processText = "";
+    pollSteps(true);
+  });
+  return el("p", { class: "judged" }, b);
+}
 function stepItem(it) {
   if (it.details) return el("li", { class: "plain" }, evidenceFold(it.details));
   if (it.text) return el("li", {}, it.text, ...(it.evidence || []).map(evidenceFold));
@@ -5577,6 +5590,7 @@ function stepItem(it) {
         el("p", { class: "dim", text: "What it means: " + ln.means + "." }),
         ln.todo ? el("p", { text: "What to do: " + ln.todo }) : null))) : null,
     it.fix ? settingsFixBox(it) : null,
+    it.can_judge || it.judged ? judgedButton(it) : null,
     it.evidence ? evidenceFold(it.evidence) : null);
   if (it.master) return el("li", {}, pluginLink(it.plugin), " needs ", el("span", { class: "mono", text: it.master }),
     el("span", { class: "tag " + (it.what === "missing" ? "bad" : "warn"), text: it.what === "missing" ? "missing" : "not active" }));

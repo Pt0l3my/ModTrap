@@ -269,7 +269,49 @@ class StepsTests(unittest.TestCase):
         self.assertIn("take that part out", kid["look"][0]["todo"])
         self.assertEqual((st["items"][2]["path"], st["items"][2]["look"]), ("", []))               # nothing to look up where nothing is left
         self.assertNotIn("a comment", " ".join(st["items"][0]["evidence"]["lines"]))             # a line switched off is not shown
-        del m0
+        # MT100: a file of a kind ModTrap does not read can be judged once by the owner, and is then not asked about
+        # again; a line a framework's own rules leave to the owner has no such button.
+        self.assertEqual([(i["file"].rsplit("/", 1)[-1], i["can_judge"], i["judged"]) for i in st["items"]],
+                         [("Quill_KID.ini", False, False), ("QuillSettings.json", True, False), ("Quill_DISTR.ini", False, False)])
+        from modtrap import judged
+        files = {judged.key("SKSE/Plugins/QuillSettings.json"): {"file": "SKSE/Plugins/QuillSettings.json", "when": "2026-01-02T03:04:05"}}
+        st = {x["key"]: x for x in steps.compile_steps(m, ["Bramble"], dry_done("Bramble"), deep, auto=True, tools_run={}, judged_files=files)["steps"]}["mentions"]
+        self.assertIn("Look at 1 settings file(s)", st["title"])
+        mine = next(i for i in st["items"] if i["file"].endswith("QuillSettings.json"))
+        self.assertEqual((mine["open"], mine["judged"], mine["can_judge"], mine["look"], mine["verdict"]),
+                         (0, True, False, [], "nothing to do: you looked at this file on 2026-01-02 03:04"))
+        # What ModTrap's data passes, with why and on what that rests: the same, without a word of the owner's.
+        fx.write(self.root / "mods" / "Quill" / "SKSE" / "Plugins" / "SkyrimNet" / "voice_blocklist" / "index.json", b'["plugin:bramble.esp"]')
+        fx.write(self.root / "mods" / "Quill" / "ParallaxGen_Diff.json", b'{"meshes\\\\actors\\\\bramble.esp\\\\0001.nif": {}}')
+        m2 = self.build()
+        deep2 = steps.look_deeper(m2, ["Bramble"])
+        st = {x["key"]: x for x in steps.compile_steps(m2, ["Bramble"], dry_done("Bramble"), deep2, auto=True, tools_run={}, judged_files=files)["steps"]}["mentions"]
+        got = {i["file"].rsplit("/", 1)[-1]: i for i in st["items"]}
+        self.assertEqual((got["index.json"]["open"], got["index.json"]["can_judge"], got["index.json"]["judged"]), (0, False, False))
+        self.assertIn("nothing to do: an entry “plugin:…” of this list only holds back a voice sample", got["index.json"]["verdict"])
+        self.assertIn("nothing to do: the tool's own list of the models it changed", got["ParallaxGen_Diff.json"]["verdict"])
+        self.assertIn("Look at 1 settings file(s)", st["title"])                                  # the line that leaves the mod out stays
+        del m0, m2
+
+    def test_the_owners_word_on_a_settings_file_is_kept_in_modtraps_home(self):
+        """MT100: by the file's path inside its mod, whatever the mod or the modlist; taken back the same way."""
+        from modtrap import census, judged
+        self.assertEqual(judged.load(), {})
+        judged.put("SKSE\\Plugins\\Tailor\\outfits.json", True)
+        self.assertEqual(list(judged.load()), ["skse/plugins/tailor/outfits.json"])
+        self.assertEqual(judged.passed("skse/plugins/TAILOR/Outfits.json", [], judged.load())["by"], "you")
+        self.assertIsNone(judged.passed("SKSE/Plugins/Other/outfits.json", [], judged.load()))
+        self.assertEqual(judged.passed("SKSE/Plugins/SkyrimNet/voice_blocklist/index.json", census.passed_kinds(), {})["by"], "data")
+        judged.put("SKSE/Plugins/Tailor/outfits.json", False)
+        self.assertEqual(judged.load(), {})
+        # The page's route: the file's path inside its mod, never a path of the PC.
+        a = api.Api()
+        self.assertEqual(a.post("/api/steps/judged", {"file": "SKSE/Plugins/Tailor/outfits.json", "on": True})[1], {"judged": 1})
+        self.assertEqual(list(judged.load()), ["skse/plugins/tailor/outfits.json"])
+        for bad in ({"file": "../outside.json", "on": True}, {"file": "", "on": True}, {"file": "x.json"}):
+            with self.assertRaises(api.Bad):
+                a.post("/api/steps/judged", bad)
+        self.assertEqual(a.post("/api/steps/judged", {"file": "SKSE/Plugins/Tailor/outfits.json", "on": False})[1], {"judged": 0})
 
     def test_the_modlist_itself_shows_the_steps_done(self):
         b = plugin.build

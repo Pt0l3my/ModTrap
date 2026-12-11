@@ -191,6 +191,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 166 | 2026-12-11 | The probe was stopped by the game's plugin limit, which the probe never meets | FACT | #probe #demaster #loadorder |
 | 167 | 2026-12-11 | The mod's own patch was not loaded, so the merged patch seemed to have written its lines itself | FACT | #dryrun #demaster #conditions #loadorder |
 | 168 | 2026-12-11 | The mod's patch was a dependant no rule called a patch; and going on from a demaster that stopped short kept what it had made | FACT | #dryrun #demaster #conditions #page |
+| 169 | 2026-12-11 | Three settings files were left to the owner at the end of a demaster that went through | FACT | #steps #scanner #settings #tools |
 
 ## Entries
 
@@ -4694,3 +4695,29 @@ them; the addresses were read by a session that can), and the time the second pa
 - Checked: tests; the owner's report under the new rules (nothing left to the owner, with the setting on and
   off); in a browser, a demaster that stops short with the setting off, then "Demaster Selected" with it on:
   asked, taken out, done anew, the mod disabled, one mod of ModTrap's.
+
+### 169. Three settings files were left to the owner at the end of a demaster that went through
+
+`2026-12-11` · FACT · `#steps #scanner #settings #tools` · refs: MT100, MT99, MT91, TL01§23, WHY§95, WHY§168, DESIGN§56
+
+- FACT (the session file, 0.3.90). The demaster went through: the stopped one was taken out and the whole done
+  anew, six mods disabled, fifteen patches deactivated, the mod's patch for the dialogue mod among them
+  ("patch only"), eight plugins demastered, both tools run. Nothing was left to the owner in a plugin. MT98 and
+  MT99 hold on the owner's PC.
+- The owner then asked about the step's three settings files, of kinds ModTrap does not read line by line.
+- A voice blocklist of an AI-dialogue framework, one line, "plugin:" and the dialogue mod's plugin. The owner:
+  "just a simple block for voice sample to be used in case [the mod] is loaded and active". DECIDED by that
+  word: passed, in data.
+- A model tool's file at the top of its output mod: three lines, each the path of a face model under a folder
+  named after one of the mods' plugins, as the key of what was changed in it. LIKELY: the tool's own list of
+  what it changed. The game reads no such file; a model under a plugin's own folder is asked for only by that
+  plugin's records, which are gone. Not read in the tool's source (a search of the web gave nothing on the
+  file): passed in data with that label.
+- An outfit framework's list of outfits, in the modlist's own settings mod: eight lines `"plugin": …` naming
+  one plugin of the mods, five lines apart. LIKELY: eight things of one saved outfit, each named by plugin and
+  number. SPECULATION: such a framework looks each thing up by plugin and number and passes over what it does
+  not find. Not read in its source, and nothing found on it: not passed by ModTrap. It is the owner's to judge,
+  and the owner's judgement is now kept (MT100).
+- METHOD. The owner's judgement of a file is data ModTrap can keep without claiming to know the framework.
+- FACT (the log, the stutter). Firefox 162; since 0.3.86 the page tells a stall only in the round right after
+  the modlist is read again, 0.4 to 0.5 s each ("its round: job"); in the quiet stretches it says "no stall".

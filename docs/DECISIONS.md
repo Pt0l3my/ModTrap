@@ -131,7 +131,8 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   by one press; MO2 is not opened and no tool is run while a plugin is left to the owner). MT97 (a modlist at
   the game's limit of plugins still gets its probe). MT98 (every plugin of a ticked mod is read by the dry run).
   MT99 (a patch for the mod by what it holds is switched off; conditions that test the mod are taken out with no
-  asking; a demaster that stopped short is offered to be done anew).
+  asking; a demaster that stopped short is offered to be done anew). MT100 (a settings file of a kind ModTrap
+  does not read is judged once by the owner, and not asked about again).
 - **Open.** MT92 (should ModTrap turn off the MO2 plugin that raises "Failed to run" after every run; recommended:
   no, the owner unticks it in MO2 if they do not use it). Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
@@ -2845,3 +2846,28 @@ should demaster everything related to dependency mods, and if needed, remove con
 - **A demaster that stopped short.** Where "Demaster Selected" is pressed and a demaster of the same mods is in
   place with its mods still enabled, ModTrap asks once: take it out and do the whole anew (every plugin is
   then made by the rules as they are now), or keep it and demaster only what is left.
+
+## MT100
+
+**A settings file of a kind ModTrap does not read: judged once by the owner, and not asked about again** · *2026-12-11 · The owner's word*
+
+**Owner's words.** "looks like the demaster went through this time, but in the end it doesn't know how to handle
+a few references, can you take a look? I can tell you that the one from [an AI-dialogue framework] is just a
+simple block for voice sample to be used in case [the dialogue mod] is loaded and active, so you can ignore that
+kind of warning from [that framework]. but what about the rest? are they going to be used by the game or they are
+okay to be left alone (if no mods call for them I assume they should be safe)?"
+
+**Settled** (DESIGN§56, WHY§169; the owner may overrule any of it):
+
+- **The owner's word is kept.** A file whose every open line is of a kind ModTrap has not read the use of has
+  one button on its own line of the step: "Nothing to do in this file, now and in later demasters". The word is
+  kept in ModTrap's own home by the file's path inside its mod, so it holds for any mod and any modlist, and
+  can be taken back in the same place. The file stays listed, with its evidence, as "nothing to do: you looked
+  at this file on …".
+- **Not for a line a framework's own rules leave to the owner** (a line that leaves the mod's things out, a
+  condition that may hold): those keep their own words and their own way.
+- **Two kinds are passed by ModTrap's data**, each with why and on what it rests, shown in the file's verdict:
+  the voice blocklist of the owner's words (the owner's word), and a model tool's own list of the models it
+  changed (LIKELY, by what the file holds). They are not "kinds ModTrap reads": the data rule that only a
+  framework read in its source is listed as such stands (TL01§23).
+- ModTrap changes none of these files.
