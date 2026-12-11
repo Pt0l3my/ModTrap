@@ -300,7 +300,7 @@ class DemasterThroughThePage(unittest.TestCase):
 
     def test_the_owners_settings_are_kept_and_only_known_ones(self) -> None:
         self.assertEqual(self.api.state()["settings"], {"auto_go": False, "close_mo2": False, "open_mo2_after": False,
-                                                        "follow": True, "script_props": True, "retire_copies": True,
+                                                        "follow": True, "script_props": True, "conditions_out": True, "retire_copies": True,
                                                         "auto_tools": False, "tools_self": True, "tool_versions": True, "tool_prebuild": True, "mo2_leave_alone": True, "tidy_lists": True, "settings_tidy": False,
                                                     "updates_at_launch": True, "updates_go": False, "update_removes_old": False, "site_window": False, "site_window_closes": True, "downloads_move": True, "stay_on_tab": True, "manual_placement": False, "install_on_drop": True, "mod_pictures": True, "console_window": False, "quit_with_page": True, "start_from_page": True, "ask_name": True})
         self.assertTrue(self.api.post("/api/settings", {"name": "auto_go", "value": True})[1]["auto_go"])

@@ -355,6 +355,9 @@ class PageTests(unittest.TestCase):
         self.assertIn('const done = await api("/api/list/uninstall", { mods: [name], sure: true });', self.js)
         self.assertIn('el("h2", { text: "Changes of the mod list" })', self.js)
         self.assertIn('const r = await api("/api/list/undo", { job: j.job });', self.js)
+        # MT99: the owner's standing word is a setting, and what it took out is said without a button.
+        self.assertIn('["conditions_out", "Take conditions that test the mod out",', self.js)
+        self.assertIn('if (choices.every((c) => c.standing)) return el("div", { class: "look fixbox" },', self.js)
         # MT96: a kind of condition left to the owner has one button where the plugin is named; after an install that
         # leaves a plugin to the owner the row of tools starts nothing and MO2 is not opened (MT95, WHY§165).
         self.assertIn('const got = await api("/api/dryrun/decide", { plugin, key: c.key, take: !c.taken });', self.js)

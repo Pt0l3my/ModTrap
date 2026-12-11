@@ -351,6 +351,7 @@ const SETTING_TEXT = [
   ["settings_tidy", "After a demaster, take out of other mods' settings files what was only there for the mod", "Settings files of other mods can name a plugin of the mod you took out. Most such lines need nothing done. Two kinds ModTrap can deal with itself: a section headed by the plugin's name (it goes, with the lines under it), and the part of a distributor's line that leaves the mod's things out (that part goes, the rest of the line stays). On: ModTrap does both by itself once the demaster is in place. Off: the Steps tab offers a button for each file. Either way a copy of the file as it was is kept with the demaster, its Revert puts the file back, and the History has it. A file a tool makes (in its output mod) is left to the tool's next run; a file in the game's own folder is never changed; a line ModTrap does not know the meaning of is taken out only when you press its button."],
   ["tidy_lists", "Before a tool is started, take plugins without a file off MO2's plugin lists", "When a mod is disabled, its plugins stay named in MO2's two plugin lists until MO2 next writes them, and a MO2 started for one run does not always get to. A tool that reads the list (Synthesis does) then refuses to run: “Load order had mods that were missing”. With this on, ModTrap takes those lines off both lists before it starts a tool, as MO2 itself does: only with MO2 closed, as one change in the History with its Undo. Nothing else in the lists is touched."],
   ["mo2_leave_alone", "Have MO2 leave alone the compiler that crashes inside it", "MO2 hooks every program a tool starts, so that it sees the modlist's files. Synthesis starts the C# compiler to build its patchers; the compiler reads nothing of the modlist, and on some PCs it crashes when hooked. MO2 has its own list of programs it leaves alone (Settings, Workarounds, Executables Blacklist). On: before Synthesis is started, ModTrap adds the compiler (csc.exe and VBCSCompiler.dll) to that list in MO2's settings file if it is not on it, with MO2 closed and a copy of the file kept with the session: before the first start too, so that the first run in a modlist new to this PC does not fail for it. Off: ModTrap changes nothing, and says so when Synthesis's own log shows the compiler crashing."],
+  ["conditions_out", "Take conditions that test the mod out", "A plugin that stays can hold a condition that tests a thing of the mod: a line of dialogue said only while a value of the mod is set, an effect only for the mod's people. On: such a condition is taken out with the demaster, where that can be done without joining the other conditions differently; what it stood on is then said or done whenever its other conditions hold, and the plan names every kind taken out. Off: where ModTrap cannot show that nothing changes by it, the plugin is left to you, with a button for each kind. Takes effect at the next dry run."],
   ["script_props", "Take script properties that point at the mod out", "A script on another plugin's record can point at a record of the mod. On: that property is taken out, as a list entry is; the script then finds nothing there. Off: such a plugin is left to you, and the mod stays enabled until you have dealt with it. Takes effect at the next dry run."],
 ];
 function renderSettings() {
@@ -582,6 +583,8 @@ function uninstallMods(names) {
 function choiceBox(plugin, choices) {
   if (!(choices || []).length) return null;
   const rows = choices.map((c) => {
+    if (c.standing) return el("li", {}, el("b", { text: plural(c.records, c.signature + " record") + (c.part ? ", in “" + c.part + "”" : "") + ": " }), "this plugin added the condition ", el("span", { class: "mono", text: c.words }), ". ",
+      el("span", { class: "tag good", text: "taken out with the demaster, as your setting says" }));
     const b = el("button", { type: "button", class: c.taken ? "" : "primary", text: c.taken ? "Leave them as they are after all" : "Take this condition out of " + plural(c.records, "record"),
       title: c.taken ? "The condition stays in these records, and the plugin stays left to you" : "With the rest of the demaster, on a copy: the original plugin is not changed, and Revert puts everything back" });
     b.addEventListener("click", async () => {
@@ -596,6 +599,9 @@ function choiceBox(plugin, choices) {
     return el("li", {}, el("b", { text: plural(c.records, c.signature + " record") + (c.part ? ", in “" + c.part + "”" : "") + ": " }), "this plugin added the condition ", el("span", { class: "mono", text: c.words }), ". ",
       c.taken ? el("span", { class: "tag good", text: "taken out, by your word" }) : null, " ", b);
   });
+  if (choices.every((c) => c.standing)) return el("div", { class: "look fixbox" },
+    el("p", {}, el("b", { text: "Conditions that test the mod: " }), "taken out with the demaster, as your setting says (Settings, “Take conditions that test the mod out”). What they stood on is then said or done whenever its other conditions hold."),
+    el("ul", {}, ...rows));
   return el("div", { class: "look fixbox" },
     el("p", {}, el("b", { text: "Yours to decide: " }), "a condition that tests a thing of the mod cannot stay in the plugin once the mod is gone. Taken out, what it stood on (a line of dialogue, an effect, a perk) is said or done whenever its other conditions hold, as if the mod's test had passed. If these were meant only for the mod, they will then show without it; leave them, and the plugin stays yours to edit in xEdit."),
     el("ul", {}, ...rows));
@@ -2140,6 +2146,27 @@ async function demasterGo() {
   // ModTrap reads the modlist again after a probe, a Revert or a Rescan. Until it has, nothing can start: the one
   // go waits for it instead of giving up (WHY§71).
   if (!settled()) { waitForModlist(); return; }
+  // A demaster of these mods that stopped short is in place (it left a plugin to the owner, so its mods stayed
+  // enabled): going on from it would keep the plugins it made as they were made then. Asked once (MT99): take it
+  // out and do the whole anew, by the rules as they are now.
+  const waiting = libWaiting();
+  const halted = ((state.demaster || {}).jobs || []).find((x) => x.state === "installed" && x.job !== state.dmKeep && (x.mods || []).length
+    && x.mods.every((m) => waiting.includes(m)) && x.mods.some((m) => !(x.disabled || []).includes(m)));
+  if (halted) {
+    const ok = await modalBox("A demaster of " + (halted.mods.length === 1 ? "this mod" : "these mods") + " is in place that stopped short: “" + halted.mod_name + "”, with " + plural((halted.plugins || []).length, "plugin") +
+      ", and the mod" + (halted.mods.length === 1 ? "" : "s") + " still enabled.\n\nTake it out again and do the whole demaster anew? Every plugin is then made by ModTrap as it is now, in one go. Its Revert puts the modlist back as it was before it, and nothing is lost.\n\nOr keep it, and demaster only what is still left.",
+      { yes: "Take it out and start anew", no: "Keep it and add to it", wide: true });
+    if (ok) {
+      try { toast(revertSaid(await api("/api/demaster/revert", { job: halted.job }))); }
+      catch (e) { state.dmError = e.message; goTab("selection"); renderDemaster(true); return; }
+      state.dmPlan = null; state.historyText = "";
+      state.gen = (state.gen || 0) + 1;
+      await tick();
+      waitThen("modlist", demasterGo, true);                           // the modlist is read again, then the one go goes on
+      return;
+    }
+    state.dmKeep = halted.job;
+  }
   const job = state.job;
   const dryDone = job && job.state === "done" && !job.past && !job.stale && sameMods(job.plan.trapped_mods, libWaiting());
   goTab("selection");

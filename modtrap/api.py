@@ -105,6 +105,7 @@ SETTINGS = {
     "open_mo2_after": False,   # start MO2 again once a demaster is in place
     "follow": True,            # show the Process tab when a demaster starts
     "script_props": True,      # take script properties that point at the mod out (MT4); off: they are left to the owner
+    "conditions_out": True,    # take a condition that tests a thing of the mod out of a plugin that stays (MT99); off: asked, by a button (MT96)
     "retire_copies": True,     # after a tool's run, take ModTrap's own copy of a plugin the tool made anew out of the way
     "auto_tools": False,       # after the demaster, start the tools that are to run again, one after another
     "tools_self": True,        # a tool with switches of its own to work and close by itself is started with them (WHY§84)

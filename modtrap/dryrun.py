@@ -337,6 +337,7 @@ def read_chain(text: str) -> dict:
 
 
 PARTNERS = 2        # a patch for the mod: at most this many masters besides the game's own and the trapped ones
+ALL_FOR_MIN = 4     # and, where its name does not say so, at least this many records, nine in ten of which need the mod
 
 
 def _squash(text: str) -> str:
@@ -481,10 +482,11 @@ def _settle_entry(file: str, form: str, e: dict, parts: dict, entries: dict, con
                                  "" if first else " (the mod's thing is not the first the function is asked about)")
 
 
-def sum_file(fd: dict, decided: Iterable[str] = ()) -> None:
+def sum_file(fd: dict, decided: Iterable[str] = (), standing: bool = False) -> None:
     """What a dependant comes to, from what would be done with each of its elements: each record's verdict, the
     counts, what needs the owner by kind, and the reading. `decided` are the owner's words (MT96): "plugin, folded |
-    choice" for each kind of condition the owner had taken out. Called again when the owner decides."""
+    choice" for each kind of condition the owner had taken out. `standing` is the owner's standing word (MT99, a
+    setting): every such condition is taken out, with no asking. Called again when the owner decides."""
     took = set(decided)
     mine = fold(fd["name"]) + "|"
     fd["own"] = fd["entries"] = fd["needs_you"] = 0
@@ -502,10 +504,12 @@ def sum_file(fd: dict, decided: Iterable[str] = ()) -> None:
                 continue
             if mine + key in took:
                 e["would"], e["came"] = "entry", "decided"
-            elif e.get("came") == "decided":
+            elif standing:
+                e["would"], e["came"] = "entry", "standing"
+            elif e.get("came") in ("decided", "standing"):
                 e["would"], e["came"] = "needs you", ""
-            c = choices.setdefault(key, {"key": key, "words": e.get("choice_words", ""), "records": 0, "taken": mine + key in took,
-                                         "signature": rec["signature"], "part": e["part"]})
+            c = choices.setdefault(key, {"key": key, "words": e.get("choice_words", ""), "records": 0, "taken": standing or mine + key in took,
+                                         "standing": standing and mine + key not in took, "signature": rec["signature"], "part": e["part"]})
             if key not in seen:
                 seen.add(key)
                 c["records"] += 1
@@ -534,6 +538,8 @@ def sum_file(fd: dict, decided: Iterable[str] = ()) -> None:
         fd["reading"] = "not finished"
     elif fd.get("made_for"):
         fd["reading"], fd["why"] = "patch only", "named for the mod"     # a patch for the mod: switch it off (MT6)
+    elif fd.get("all_for"):
+        fd["reading"], fd["why"] = "patch only", "nearly all of it needs the mod"     # a patch by what it holds (MT99)
     elif fd["needs_you"]:
         fd["reading"] = "needs you"
     elif fd["records"] and fd["own"] >= fd["records"]:
@@ -568,7 +574,7 @@ def decide(job_dir: Path, data: dict, plugin: str, key: str, take: bool) -> dict
     mark = fold(fd["name"]) + "|" + key
     (decided.add if take else decided.discard)(mark)
     paths.write_atomic(job_dir / DECIDED, (json.dumps(sorted(decided), indent=1) + "\n").encode("utf-8"))
-    sum_file(fd, decided)
+    sum_file(fd, decided, bool(result.get("conditions_out")))
     paths.write_atomic(job_dir / "result.json", (json.dumps(result, indent=1) + "\n").encode("utf-8"))
     paths.write_atomic(job_dir / "job.json", (json.dumps({k: v for k, v in data.items() if k != "past"}, indent=1) + "\n").encode("utf-8"))
     log.info("%s: by the owner's word, the condition %s %s in %d record(s); the plugin now reads: %s", fd["name"], choice["words"],
@@ -625,7 +631,8 @@ def resolve_part(key: tuple[str, str, str], hard: list[dict], parts: dict, entri
 
 
 def parse_report(text: str, trapped: Iterable[str] = (), trapped_mods: Iterable[str] = (),
-                 primary: Iterable[str] = (), script_props: bool = True, decided: Iterable[str] = ()) -> dict:
+                 primary: Iterable[str] = (), script_props: bool = True, decided: Iterable[str] = (),
+                 conditions_out: bool = False) -> dict:
     """The script's report as the page shows it: per dependant, what needs a trapped plugin and what ModTrap would
     do about each (MT4): "record" (the dependant's copy of a trapped plugin's own record: taken out), "entry" (an
     entry of a list that is safe to shorten: taken out), "needs you" (anything else).
@@ -704,10 +711,16 @@ def parse_report(text: str, trapped: Iterable[str] = (), trapped_mods: Iterable[
         elif kind == "X" and len(f) >= 2:
             out["end"], out["reason"] = f[1], f[2] if len(f) > 2 else ""
     sources = {fold(x) for x in trapped} | {fold(n) for n in files}
+    out["conditions_out"] = bool(conditions_out)
     for fd in files.values():
         partners = [x for x in fd["masters"] if fold(x) not in game]
         fd["made_for"] = bool(trapped) and len(partners) <= PARTNERS and named_for(fd["name"], trapped, trapped_mods)
-    gone = {fold(x) for x in trapped} | {fold(n) for n, fd in files.items() if fd["made_for"]}
+        # A patch for the mod by what it holds (MT99): few masters besides the mod, and nearly every record in it
+        # needs the mod. Whatever it is called, it has no purpose without the mod: it is switched off like one
+        # named for the mod, and what a later plugin carries on from it is put back (it is among those that go).
+        fd["all_for"] = bool(trapped) and not fd["made_for"] and len(partners) <= PARTNERS and fd["done"] \
+            and fd["records"] >= ALL_FOR_MIN and fd["needing"] * 10 >= fd["records"] * 9
+    gone = {fold(x) for x in trapped} | {fold(n) for n, fd in files.items() if fd["made_for"] or fd["all_for"]}
     settled: dict = {}
     for fd in out["files"]:                             # in load order: a later dependant may carry an earlier one on
         fd["parts"] = 0
@@ -734,7 +747,7 @@ def parse_report(text: str, trapped: Iterable[str] = (), trapped_mods: Iterable[
                         _settle_entry(fd["name"], rec["form"], e, parts, entries, conds, sources)
                 if answer and answer[0] != "entries":
                     fd["parts"] += 1
-        sum_file(fd, decided)
+        sum_file(fd, decided, bool(conditions_out))
     return out
 
 
@@ -1023,7 +1036,8 @@ class Job:
         self.state = "checking"
         options = paths.load_settings().get("options")
         self.result = parse_report(_read(report), p.trapped, p.trapped_mods, self.model.instance.primary,
-                                   script_props=not (isinstance(options, dict) and options.get("script_props") is False))
+                                   script_props=not (isinstance(options, dict) and options.get("script_props") is False),
+                                   conditions_out=not (isinstance(options, dict) and options.get("conditions_out") is False))
         board.settle("dry", "close")
         board.mark("dry", "close", process.GOING)
         close_xedit(image, self._running, self._closer, self._poll, mo2_was_running=mo2_was_running)   # XE01§11
@@ -1078,7 +1092,7 @@ class Job:
             if came:
                 log.info("    conditions that test a thing of the mod, taken out: %s", ", ".join(
                     "%d %s" % (n, {"always holds": "that hold anyway without the mod", "never holds": "among others joined by “or”, that cannot hold without it",
-                                   "decided": "by your word"}.get(k, k)) for k, n in came.items()))
+                                   "decided": "by your word", "standing": "as your setting says"}.get(k, k)) for k, n in came.items()))
 
 
 def _read(path: Path) -> str:

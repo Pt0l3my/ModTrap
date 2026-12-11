@@ -1757,3 +1757,20 @@ The page: `choiceBox(plugin, choices)` on the plugin's line of the Steps tab and
 tab. `autoGo`, at a plan with `can_decide`, goes to the Steps tab. After an install the steps' keys are
 cleared before the row of tools reads them; with `check.needs_you` the row starts nothing and
 `/api/mo2/open` is not asked.
+
+## 55. A patch by what it holds; the standing word on conditions; a stopped demaster done anew (MT99, WHY§168)
+
+`parse_report`: `fd["all_for"]` for a file that is not `made_for`, was read to its end, has at most `PARTNERS`
+masters besides the game's and the trapped ones, at least `ALL_FOR_MIN` records, and `needing * 10 >= records *
+9`. Such a file is among `gone` before any part is resolved, and reads "patch only" with `why` "nearly all of
+it needs the mod".
+
+`parse_report(..., conditions_out)` (the setting `conditions_out`, on unless set off; kept in the result as
+`conditions_out`): `sum_file(fd, decided, standing)` makes every element with a `choice` an `entry`
+(`came: standing`), and its choice `taken` and `standing`. `decide` sums with the result's own value.
+`demaster.plan` notes each kind with "As your setting says".
+
+The page: `choiceBox` shows a standing choice without a button. `demasterGo`, before the dry run: a job of
+`state.demaster.jobs` that is `installed`, whose mods are all among the waiting ones and not all among its
+`disabled`, is offered once (`state.dmKeep`) to be reverted (`/api/demaster/revert`), after which the one go
+waits for the modlist and goes on.

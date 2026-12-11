@@ -190,6 +190,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 165 | 2026-12-11 | The 162 records were one condition, added by the merged patch itself; after a blocked install the page ran a tool from steps worked out before it, and opened MO2 | FACT | #dryrun #demaster #conditions #page #tools #mo2 #stutter |
 | 166 | 2026-12-11 | The probe was stopped by the game's plugin limit, which the probe never meets | FACT | #probe #demaster #loadorder |
 | 167 | 2026-12-11 | The mod's own patch was not loaded, so the merged patch seemed to have written its lines itself | FACT | #dryrun #demaster #conditions #loadorder |
+| 168 | 2026-12-11 | The mod's patch was a dependant no rule called a patch; and going on from a demaster that stopped short kept what it had made | FACT | #dryrun #demaster #conditions #page |
 
 ## Entries
 
@@ -4664,3 +4665,32 @@ them; the addresses were read by a session that can), and the time the second pa
   owner's next dry run shows it.
 - FACT (the log). The probe passed on the real MO2 with the list over the game's limit of plugins for its
   length (MT97, WHY§166's "not checked").
+
+### 168. The mod's patch was a dependant no rule called a patch; and going on from a demaster that stopped short kept what it had made
+
+`2026-12-11` · FACT · `#dryrun #demaster #conditions #page` · refs: MT99, MT98, MT96, MT6, WHY§52, WHY§55, WHY§167, DESIGN§55
+
+- The owner, with a session file of 0.3.89 and the patch hub now unticked: the words of MT99.
+- FACT (the report). MT98 holds: the dry run loaded eight plugins of the ticked mods, and the late merged patch
+  now reads "can be demastered". Its 160 lines carry the romance mod's patch: for each, the same `Conditions` as
+  that patch has, whole (`same` names it).
+- FACT (the report). That patch: 256 records, 255 of which need the mod: 160 lines of the dialogue mod with the
+  mod's condition added, 94 lines of its own with the same condition, one topic of the mod's. Masters besides
+  the game's and the mod's: one. Its name holds neither the mod's name nor its initials as a word, so WHY§52's
+  rule did not call it a patch; not every record belongs to the mod, so the other rule did not either. It is a
+  patch for the mod by any reading of what it holds.
+- FACT (code, the order of things). The merged patch's lines were settled as "entries taken out", since the
+  patch they come from was itself left to the owner and so not among the plugins that go. Entries taken out
+  leave the rest of the list as the patch has it, which is not as the dialogue mod has it (the report says so
+  of every one). With the patch among those that go, the same lines are "put back as the dialogue mod has
+  them": checked here on the report: 171 parts put back, none left to the owner.
+- So the demaster of 0.3.89 that is in place on the owner's PC holds a merged patch made the lesser way.
+  Going on from it would keep that plugin: only what still names the mod is read again. METHOD: asked once at
+  "Demaster Selected": take the stopped demaster out and do the whole anew.
+- The owner's word on conditions ("remove conditions that need that mods (that's part of demastering right?)")
+  is taken as it stands (MT99): a setting, on. SPECULATION, said to the owner: a line written only for the mod
+  and kept in a plugin that stays is then said without the mod. The two rules above take most such lines off
+  the table before this one is reached.
+- Checked: tests; the owner's report under the new rules (nothing left to the owner, with the setting on and
+  off); in a browser, a demaster that stops short with the setting off, then "Demaster Selected" with it on:
+  asked, taken out, done anew, the mod disabled, one mod of ModTrap's.

@@ -547,6 +547,48 @@ class ReportTests(unittest.TestCase):
             finally:
                 os.environ.pop("MODTRAP_HOME", None)
 
+    def test_a_patch_for_the_mod_by_what_it_holds_is_switched_off_and_what_is_carried_from_it_is_put_back(self):
+        """MT99. Invented names. A patch whose name says nothing of the mod, with one master besides the mod, in
+        which nine records in ten need the mod: it has no purpose without the mod and is switched off, like one
+        named for it. A merged patch that carries its version of a part on gets that part put back as the
+        record's own mod has it. With more masters, or fewer such records, it is a plugin like any other."""
+        patch, merged, wide, thin = "Inn Lines Tie-in.esp", "Late Patch.esp", "Wide Tie-in.esp", "Thin Tie-in.esp"
+        chain = fake_chain(("Parameter #1", "etValue", "dtUnion", 0, 5), ("CTDA - CTDA", "etSubRecord", "dtStruct", 10, 0),
+                           ("Condition", "etSubRecordStruct", "", 1, 2), ("Conditions", "etSubRecordArray", "", 3, 6))
+
+        def line(f, form, same, src):
+            return ["R\t%s\tINFO\t%s\tInn.esp\t0\t" % (f, form),
+                    "E\t%s\t%s\tINFO \\ Conditions \\ Condition \\ CTDA - CTDA \\ Parameter #1\tBramble.esp\t05000802\t%s" % (f, form, chain),
+                    "C\t%s\t%s\tConditions\tetSubRecordArray\t%s\tInn.esp\tpresent\t1\t0" % (f, form, same),
+                    "G\t%s\t%s\tConditions\t2\t%s\t0" % (f, form, src),
+                    "K\t%s\t%s\tConditions\t2\t0\t(CTDA - CTDA=(Type=x;Comparison Value=1.000000;Function=GetGlobalValue;Parameter #1=T;);)" % (f, form)]
+        lines = ["H\tmodtrap-report/7\treport\t1", "F\t%s\t10\tSkyrim.esm,Bramble.esp,Inn.esp" % patch]
+        for i in range(9):
+            lines += line(patch, "00000D%02d" % i, "", "")
+        lines += ["D\t%s\t10\t9" % patch, "F\t%s\t10\tSkyrim.esm,Bramble.esp,Inn.esp,One.esp,Two.esp" % wide]
+        for i in range(9):
+            lines += line(wide, "00000E%02d" % i, "", "")
+        lines += ["D\t%s\t10\t9" % wide, "F\t%s\t40\tSkyrim.esm,Bramble.esp,Inn.esp" % thin]
+        for i in range(9):
+            lines += line(thin, "00000F%02d" % i, "", "")
+        lines += ["D\t%s\t40\t9" % thin, "F\t%s\t500\tSkyrim.esm,Inn.esp,One.esp,Two.esp,Three.esp,Bramble.esp" % merged]
+        for i in range(9):
+            lines += line(merged, "00000D%02d" % i, patch, patch)
+        lines += ["D\t%s\t500\t9" % merged, "X\tok\t"]
+        r = dryrun.parse_report("\r\n".join(lines), ["Bramble.esp"], ["Bramble"], ["Skyrim.esm"])
+        f = {x["name"]: x for x in r["files"]}
+        self.assertEqual((f[patch]["reading"], f[patch]["why"]), ("patch only", "nearly all of it needs the mod"))
+        self.assertEqual((f[wide]["reading"], f[thin]["reading"]), ("needs you", "needs you"))
+        self.assertEqual((f[merged]["reading"], f[merged]["parts"], f[merged]["needs_you"]), ("can be demastered", 9, 0))
+        self.assertEqual({(e["would"], e["action"], e["from"]) for it in f[merged]["items"] for e in it["elements"]}, {("part", "put back", "Inn.esp")})
+        # MT99, the owner's standing word (a setting): a condition that tests the mod is taken out with no asking.
+        r = dryrun.parse_report("\r\n".join(lines), ["Bramble.esp"], ["Bramble"], ["Skyrim.esm"], conditions_out=True)
+        f = {x["name"]: x for x in r["files"]}
+        self.assertEqual((f[wide]["reading"], f[wide]["entries"], f[wide]["needs_you"]), ("can be demastered", 9, 0))
+        self.assertEqual([(c["taken"], c["standing"], c["records"]) for c in f[wide]["choices"]], [(True, True, 9)])
+        self.assertEqual({e["came"] for it in f[wide]["items"] for e in it["elements"]}, {"standing"})
+        self.assertEqual(f[merged]["parts"], 9)                                  # what is carried on is still put back, not taken out
+
     def test_what_a_condition_comes_to_without_the_mod(self):
         c = lambda native, function, value: dryrun.read_condition(str(native), "(CTDA - CTDA=(Type=x;Comparison Value=%s;Function=%s;Parameter #1=T;);)" % (value, function))   # noqa: E731
         one = "INFO \\ Conditions \\ Condition \\ CTDA - CTDA \\ Parameter #1"

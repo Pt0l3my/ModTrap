@@ -123,6 +123,8 @@ def plan(m: model.Model, dry: dict, mod_name: str = "") -> Plan:
                     out.notes.append("%s: %d condition%s %s taken out: %s. %s" % (
                         r.name, n, "" if n == 1 else "s", "is" if n == 1 else "are", words,
                         "By your word: what they stood on is then said or done whenever its other conditions hold" if came == "decided" else
+                        "As your setting says (“Take conditions that test the mod out”): what they stood on is then said or done "
+                        "whenever its other conditions hold" if came == "standing" else
                         "Without the mod it holds anyway, so nothing changes by it" if came == "always holds" else
                         "It is one of several joined by “or” and cannot hold without the mod: the others decide, as they would"))
             if props:

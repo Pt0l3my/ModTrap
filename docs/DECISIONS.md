@@ -130,6 +130,8 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   tests a thing of the mod: read by the script, taken out where that changes nothing, otherwise the owner's word
   by one press; MO2 is not opened and no tool is run while a plugin is left to the owner). MT97 (a modlist at
   the game's limit of plugins still gets its probe). MT98 (every plugin of a ticked mod is read by the dry run).
+  MT99 (a patch for the mod by what it holds is switched off; conditions that test the mod are taken out with no
+  asking; a demaster that stopped short is offered to be done anew).
 - **Open.** MT92 (should ModTrap turn off the MO2 plugin that raises "Failed to run" after every run; recommended:
   no, the owner unticks it in MO2 if they do not use it). Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
@@ -2818,3 +2820,28 @@ dependant names as a master. The patch whose lines the merged patch carries was 
   read either way; patches made only for the mod are switched off, a mod that holds nothing else is disabled
   whole, and what a merged patch carries on from them is put back or taken out.
 - MT96 stands for a condition that truly is a dependant's own. Its button is the owner's word, as before.
+
+## MT99
+
+**A patch for the mod by what it holds is switched off; conditions that test the mod are taken out with no asking; a demaster that stopped short is offered to be done anew** · *2026-12-11 · The owner's word*
+
+**Owner's words.** "this time it stops for [the romance mod's patch for a dialogue mod]. That mod also needs to be
+demastered since it's part of [the romance mod]. why does modtrap stop with it? why can't it disable it? Modtrap
+should demaster everything related to dependency mods, and if needed, remove conditions that need that mods
+(that's part of demastering right?)."
+
+**Settled** (DESIGN§55, WHY§168; the owner may overrule any of it):
+
+- **A patch for the mod, by what it holds.** A dependant with at most two masters besides the game's and the
+  mod's, in which at least nine records in ten need the mod, is a patch for the mod whatever it is called. It
+  is switched off, as one named for the mod is (MT6), and a mod that holds nothing but such patches is disabled
+  whole. What a later plugin carries on from it is put back as the record's own mod has it (WHY§55).
+- **Conditions that test the mod are taken out, with no asking.** The owner's standing word, kept as a setting
+  ("Take conditions that test the mod out", on): what MT96 left to a button is done by itself, and the plan
+  names every kind taken out. Off, MT96's buttons come back. The order of what ModTrap tries stays: carried on
+  from the mod → put back; a patch for the mod → switched off; only then a condition taken out.
+- **Still never taken out**: a condition that ends a group joined by "or", and one among several joined by
+  "or" that always holds without the mod. Taking either out would change what the others mean.
+- **A demaster that stopped short.** Where "Demaster Selected" is pressed and a demaster of the same mods is in
+  place with its mods still enabled, ModTrap asks once: take it out and do the whole anew (every plugin is
+  then made by the rules as they are now), or keep it and demaster only what is left.
