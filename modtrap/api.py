@@ -23,7 +23,7 @@ from . import (NAME, VERSION, adding, browse, dryrun, fomod, instance, locate, l
                savelog, sessions, steps, toolrun, tools, unpack)
 from . import console, downloads, dupes, evaluate, loadcheck, modcols, modweb, plugingroups, process, toolcheck, selfupdate, startlink, tabback, updater, updating, version
 from . import updates as updates_mod
-from . import judged
+from . import judged, places
 from .server import Bad
 
 
@@ -2080,12 +2080,19 @@ class Api:
                                   going=self.changes is not None and self.changes.dm_state in ("working", "verified"),
                                   tools_run=self.changes.tools_run() if self.changes is not None else None,
                                   placed=self.changes is not None and self.changes._placed() is not None,
-                                  judged_files=judged.load(),
+                                  judged_files=judged.load(), order=self._places_for(mods),
                                   self_run=self.settings().get("tools_self") is not False,
                                   checked=self._checked_for(mods) if mods else None, left=self._tools_left(mods) if mods else None)
         out["looking"] = bool(mods) and deep is None
         out["toolcheck"] = self._check_public()
         return out
+
+    def _places_for(self, mods: list[str]) -> dict | None:
+        """The places of the demaster in place (MT104), where it is a demaster of one of these mods."""
+        got = self.changes.places_public() if self.changes is not None else None
+        if got is None or not ({instance.fold(n) for n in mods} & {instance.fold(n) for n in got.get("for", [])}):
+            return None
+        return got
 
     # --- adding mods (MT21, DESIGN§16): read-only ------------------------------------------------------------------
 
@@ -3070,6 +3077,20 @@ class Api:
             tasks[0] = dict(tasks[0], state=P.YOURS if dm.get("mo2_closed") is False else P.WAITING,
                             note="MO2 is open: ModTrap closes it in the one go, or asks you" if dm.get("mo2_closed") is False else "")
         stage("install", "Put in place", "ModTrap", tasks)
+        # 6. The load order (MT104): every plugin the demaster in place touched, by the mod that gave it, with its
+        # place then and now.
+        stands = ch.places_public()
+        if stands is not None and stands["mods"]:
+            words = {"at its place": P.DONE, "moved": P.FAILED, "gone": P.SKIPPED, "unknown": P.SKIPPED}
+            tasks = []
+            for g in stands["mods"]:
+                worst = P.FAILED if any(p["state"] == "moved" and p["role"] != places.OUT for p in g["plugins"]) else \
+                    P.DONE if any(p["state"] == "at its place" for p in g["plugins"]) else P.SKIPPED
+                tasks.append({"key": "mod:" + g["mod"], "text": "“%s”: %d plugin(s)" % (g["mod"], len(g["plugins"])), "state": worst,
+                              "note": "; ".join(places.line(p) for p in g["plugins"][:40])})
+            stage("order", "Load order", "ModTrap", tasks,
+                  "%d plugin(s) do not stand where they stood: the Steps tab puts them back." % len(stands["moved"]) if stands["moved"] else
+                  "Each plugin's place when the demaster went in place, and now.")
         return out
 
     def state(self) -> dict:

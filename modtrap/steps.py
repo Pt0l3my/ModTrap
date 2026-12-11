@@ -559,7 +559,7 @@ def mentions(inst: Instance, plugin_names: list[str], skip: set[str], scanned: d
 def compile_steps(m: model.Model, mod_names: list[str], job: dict | None = None, deep: dict | None = None,
                   auto: bool = False, going: bool = False, tools_run: dict | None = None, self_run: bool = True,
                   checked: dict | None = None, left: dict | None = None, placed: bool = False,
-                  judged_files: dict | None = None) -> dict:
+                  judged_files: dict | None = None, order: dict | None = None) -> dict:
     """The steps for taking `mod_names` out. `job` is the dry run's public state for the same mods, if there is
     one; `deep` is what `look_deeper` found (it takes seconds on a large list, so it is worked out once). `auto`
     says that ModTrap may change the modlist (it was started with the switch): the steps that "Demaster Selected"
@@ -572,7 +572,8 @@ def compile_steps(m: model.Model, mod_names: list[str], job: dict | None = None,
     the tools whose step the owner chose to leave until the tool's next run ({tool: when}, MT24). `placed` says
     that a demaster is in place: a tool's run then waits until the ticked mods are disabled, and a run made while
     one was still enabled (noted `with_mod`) does not count (MT95). `judged_files` are the settings files the owner
-    has looked at and found nothing to do in (`judged.load`, MT100)."""
+    has looked at and found nothing to do in (`judged.load`, MT100). `order` is where the plugins of the demaster in
+    place stood in the load order and stand now (`Changes.places_public`, MT104)."""
     inst = m.instance
     mods = [x for x in (inst.mod(n) for n in mod_names) if x is not None and x.kind == "mod"]
     trapped = sorted({p for x in mods for p in x.plugins}, key=fold)            # by file, enabled or not
@@ -1183,6 +1184,30 @@ def compile_steps(m: model.Model, mod_names: list[str], job: dict | None = None,
                          n_passed, "is" if n_passed == 1 else "are", "its line says why nothing is to be done" if n_passed == 1 else "each says why nothing is to be done"))
                      if n_passed else ""),
                  "done", items)
+
+    # The places in the load order (MT104): of every plugin the demaster in place touched, by the mod that gave it.
+    if order is not None and order.get("mods"):
+        rows = [p for g in order["mods"] for p in g["plugins"]]
+        moved = list(order.get("moved") or [])
+        kept = sum(1 for p in rows if p["state"] == "at its place")
+        gone = sum(1 for p in rows if p["state"] == "gone")
+        step("order", "ModTrap", ("The load order: %d plugin(s) do not stand where they stood" % len(moved)) if moved else
+             "The load order: every plugin stands where it stood",
+             "When the demaster went in place, ModTrap noted where each plugin it touched stood in the load order, and "
+             "which mod gave it. A demastered plugin keeps its file name, so it keeps its place: the new copy in "
+             "“%s” is used where the old one was. Below, mod by mod: each plugin, its place then and now, and whether "
+             "that is the same place. A place is told by the plugins around it: when the mods' own plugins leave the "
+             "list, everything below them moves up by as many places and has not moved." % (order.get("mod") or "ModTrap's mod"),
+             "to do" if moved else "done",
+             [{"mod": g["mod"], "places": [{k: p[k] for k in ("plugin", "role", "was", "now", "state", "words", "mod_now", "active")}
+                                           for p in g["plugins"]]} for g in order["mods"]],
+             note=("%s moved since the demaster. ModTrap puts %s back directly after the plugin %s stood after; nothing else is moved." % (
+                 ", ".join(moved[:6]) + (" and %d more" % (len(moved) - 6) if len(moved) > 6 else ""),
+                 "it" if len(moved) == 1 else "each", "it" if len(moved) == 1 else "it")) if moved else
+             "%d at their places%s." % (kept, ", %d no longer in the list (the disabled mods' own)" % gone if gone else ""),
+             action="places" if moved and auto else "")
+        steps[-1]["moves"] = len(order.get("moves") or [])
+        steps[-1]["job"] = order.get("job", "")
 
     # 8. The health check, and playing.
     missing = [i for i in m.issues if fold(i.master) in tf]

@@ -613,6 +613,19 @@ class PageTests(unittest.TestCase):
         # WHY§170: the short stalls, with when they came.
         self.assertIn('slow.when[slow.at || now - round.last < 300 ? "round" : now - slow.pressed < 700 ? "press" : now - slow.scrolled < 400 ? "scroll" : "idle"]++;', self.js)
 
+    def test_the_places_in_the_load_order_are_listed_mod_by_mod_and_put_back_on_a_press(self):
+        """MT104, the owner: "also show this on steps and process page of demaster, as a list of mods and their
+        plugin files and the plugin files' priority on plugin order"."""
+        self.assertIn('if (it.places) return el("li", {}, modLink(it.mod), el("span", { class: "dim", text: "  " + plural(it.places.length, "plugin") }), placesTable(it));', self.js)
+        self.assertIn('...["Plugin", "What the demaster did", "Place then", "Place now", "Its place"].map((h) => el("th", { text: h }))', self.js)
+        self.assertIn('if (st.action === "places") {', self.js)
+        self.assertIn('const r = await api("/api/demaster/places", {});', self.js)
+        self.assertIn('const NEEDS_MO2_FREE = new Set(["/api/demaster/places", ', self.js)          # never while MO2 is open (MT71)
+        # By itself only while ModTrap is carrying the demaster out; afterwards on the owner's press.
+        self.assertIn('if (st.moves && canChange() && !mo2Open() && !state.placesTried[sig]) { state.placesTried[sig] = true; placesBack(true); }', self.js)
+        self.assertIn('if (state.dmChain !== "tools" && !st.moves) state.placesFor = "";', self.js)
+        self.assertRegex(self.css, r"table\.places \{[^}]*table-layout: fixed")
+
     def test_a_transfer_is_shown_as_it_goes_one_line_for_each_mod(self):
         """MT89, the owner: "So the users can see how each mod gets transferred on that page?" """
         self.assertIn('id="transfer-show"', self.html)

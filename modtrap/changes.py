@@ -19,7 +19,7 @@ import json
 
 import shutil
 
-from . import addjob, demaster, dryrun, history, instance, listjob, loadcheck, logbook, paths, plugin, plugingroups, probejob, profile, safe, sources
+from . import addjob, demaster, dryrun, history, instance, listjob, loadcheck, logbook, paths, places, plugin, plugingroups, probejob, profile, safe, sources
 from . import process
 from .adding import LAST
 from .instance import fold
@@ -33,7 +33,7 @@ TOOL_KEEP_BYTES = 1024 * 1024 * 1024   # and this much in all; a larger one is t
 PATHS = ("/api/add/plan", "/api/add/run", "/api/add/revert", "/api/separator/add", "/api/transfer/place", "/api/steps/settings/fix",
          "/api/list/set", "/api/list/move", "/api/list/rename", "/api/list/uninstall", "/api/list/undo", "/api/list/plugins/set", "/api/list/plugins/move",
          "/api/list/plugins/group", "/api/demaster/plan", "/api/demaster/start", "/api/demaster/install", "/api/demaster/revert",
-         "/api/demaster/drop", "/api/demaster/retire", "/api/jobs/clear",
+         "/api/demaster/drop", "/api/demaster/retire", "/api/demaster/places", "/api/jobs/clear",
          "/api/probe/start", "/api/probe/stop", "/api/probe/cleanup")
 
 
@@ -1151,6 +1151,23 @@ class Changes:
                 raise Bad(str(e)) from None
             ok = bool(self.dm_check and self.dm_check.get("ok"))
             board.mark("install", "reread", process.DONE)
+            # Each plugin the demaster touched, at the place it had (MT104): read back from the list on disk.
+            try:
+                pdir = dm.inst.profiles_dir / dm.inst.profile
+                stands = places.read(done, None, instance.parse_loadorder(instance._decode(instance._read_bytes(pdir / "loadorder.txt"))))
+            except OSError:
+                stands = None
+            rows = [p for g in (stands or {}).get("mods", []) for p in g["plugins"] if p["role"] != places.OUT]
+            if stands is None:
+                board.mark("install", "order", process.SKIPPED, "the load order could not be read back")
+            elif stands["moved"]:
+                board.mark("install", "order", process.FAILED, "%d plugin(s) do not stand where they stood: %s. The Steps tab puts them back" % (
+                    len(stands["moved"]), ", ".join(stands["moved"][:6])))
+                log.warn("after the demaster, %d plugin(s) do not stand where they stood in the load order: %s", len(stands["moved"]), ", ".join(stands["moved"][:12]))
+            else:
+                board.mark("install", "order", process.DONE, "%d plugin(s), each at its place" % len(rows))
+                for p in rows[:60]:
+                    log.info("load order: %s", places.line(p))
             problems = bool(self.dm_check and self.dm_check.get("new_problems"))
             board.mark("install", "health", process.FAILED if problems else process.DONE,
                        "the check found something: see the Library tab" if problems else "clean")
@@ -1161,6 +1178,66 @@ class Changes:
                      len(done["plugins"]), done["mod"], len(done["disabled"]), len(done["deactivated"]))
         api.open(api.folder, api.profile or None, session=api.session)
         return self.demaster_public()
+
+    def places_public(self) -> dict | None:
+        """Where the plugins of the demaster in place stood in the load order and where they stand now (MT104), by
+        mod; None where no demaster is in place, or it kept no note of the places. Worked out once for a reading
+        of the modlist."""
+        m = self.api.model
+        work = self._placed() if m is not None else None
+        if work is None:
+            return None
+        kept = self.__dict__.get("_places_seen")
+        if kept is not None and kept[0] is m and kept[1] == work.name:
+            return kept[2]
+        try:
+            with open(work / "installed.json", "rb") as f:
+                done = json.loads(f.read(64 * 1024 * 1024).decode("utf-8"))
+        except (OSError, ValueError):
+            done = None
+        got = places.read(done, m)
+        if got is not None:
+            try:
+                with open(work / "plan.json", "rb") as f:
+                    of = [n for n in (json.loads(f.read(4 * 1024 * 1024).decode("utf-8")).get("mods") or []) if isinstance(n, str)]
+            except (OSError, ValueError, AttributeError):
+                of = []
+            got = {"job": work.name, "mod": str((done or {}).get("mod") or ""), "for": of, "mods": got["mods"], "moved": got["moved"],
+                   "moves": [list(x) for x in got["moves"]]}
+        self._places_seen = (m, work.name, got)
+        return got
+
+    def places_back(self, body: dict) -> dict:
+        """Puts the plugins of the demaster in place that no longer stand where they stood back at their places in
+        the load order (MT104): each directly after the plugin it stood after. One change of the list for each, in
+        the History, with its own undo, as a move on the Plugins tab is. Only with MO2 closed."""
+        self.api.wait_mo2_gone()
+        api = self.api
+        back: list[dict] = []
+        with self._lock:
+            got = self.places_public()
+            if got is None:
+                raise Bad("no demaster is in place that noted its plugins' places")
+            if not got["moves"]:
+                return {"moved": [], "text": "Every plugin of the demaster stands where it stood."}
+            try:
+                for name, before in got["moves"]:
+                    m, job = self._list_job()
+                    r = m.row(name)
+                    names = [n for n, _a in m.instance.load_order]
+                    at = next((i for i, n in enumerate(names) if fold(n) == fold(name)), None)
+                    was_before = names[at + 1] if at is not None and at + 1 < len(names) else ""
+                    done = job.plugin_move(name, before, was_before, r.kind if r is not None else "", (r.source or "") if r is not None else "")
+                    back.append({"plugin": name, "before": before, "position": done.get("position"), "was": done.get("was")})
+                    log.info("load order: %s is back at its place, directly before %s (place %s; it stood at %s)", name, before or "the end",
+                             done.get("position"), done.get("was"))
+            except listjob.Refused as e:
+                log.error("%s", e)
+                if not back:
+                    raise Bad(str(e)) from None
+            self.__dict__.pop("_places_seen", None)
+        api.open(api.folder, api.profile or None, session=api.session)
+        return {"moved": back, "text": "%d plugin(s) are back at their places in the load order." % len(back)}
 
     def demaster_jobs(self) -> list[dict]:
         """The demasters this session put in place, newest first."""
@@ -1824,6 +1901,8 @@ class Changes:
             return self.transfer_place(body)
         if path == "/api/steps/settings/fix":
             return self.settings_fix(body)
+        if path == "/api/demaster/places":
+            return self.places_back(body)
         if path == "/api/separator/add":
             return self.separator(body)
         if path == "/api/list/set":

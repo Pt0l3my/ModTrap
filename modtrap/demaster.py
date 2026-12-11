@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from . import dryrun, history, instance, logbook, model, paths, plugin, plugingroups, process, profile, safe
+from . import dryrun, history, instance, logbook, model, paths, places, plugin, plugingroups, process, profile, safe
 from .instance import fold
 
 SCRIPT = Path(__file__).resolve().parent / "xedit" / "ModTrapApply.pas"
@@ -351,6 +351,9 @@ class Demaster:
         if mod_dir.exists():
             raise Refused("a mod called '%s' already exists; ModTrap never overwrites one" % self.plan.mod_name)
         done: dict = {"mod": self.plan.mod_name, "plugins": [], "disabled": [], "deactivated": []}
+        # Where each plugin this touches stands in the load order now, and which mod gives it (MT104): kept with the
+        # demaster, so that it can be said and checked afterwards that each is at its place still.
+        touched: list[tuple[str, str, str]] = []
         board = self.board
         board.mark("install", "mo2", process.DONE)
         try:
@@ -365,6 +368,7 @@ class Demaster:
                     self.safe.created(mod_dir / name)
                     r = self.model.row(name)
                     done["plugins"].append(name)
+                    touched.append((name, r.source or "", places.DEMASTERED))
                     self.history.add("plugin demastered", plugin=name, position=r.position, plugin_kind=r.kind,
                                      mod=r.source, mod_priority=r.source_priority, now_in=self.plan.mod_name,
                                      masters_before=list(r.masters), masters_after=list(plugin.read(mod_dir / name).masters))
@@ -384,6 +388,7 @@ class Demaster:
                 for n in off:
                     r = self.model.row(n)
                     done["deactivated"].append(n)
+                    touched.append((n, r.source or "", places.OFF))
                     self.history.add("plugin deactivated", plugin=n, position=r.position, plugin_kind=r.kind,
                                      mod=r.source, mod_priority=r.source_priority, why="a patch made only for the mod")
             if off:
@@ -407,6 +412,7 @@ class Demaster:
                 for n in self.plan.trapped_mods:
                     mod = self.inst.mod(n)
                     done["disabled"].append(n)
+                    touched += [(r.name, n, places.OUT) for r in self.model.provided_by(mod)]
                     self.history.add("mod disabled", mod=n, priority=mod.priority, plugins=[
                         {"name": r.name, "position": r.position, "kind": r.kind} for r in self.model.provided_by(mod)])
                 for n in also:
@@ -434,6 +440,7 @@ class Demaster:
                                     "it no longer needs it" if len(left) == 1 else "they no longer need it"),
                        text="Left to you: %d plugin(s) ModTrap could not demaster" % len(left))
         self.stage = "installed"
+        done.update(places.note([n for n, _a in self.inst.load_order], touched))
         paths.write_atomic(self.dir / "installed.json", (json.dumps(done, indent=1) + "\n").encode("utf-8"))
         return done
 

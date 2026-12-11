@@ -195,6 +195,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 170 | 2026-12-11 | "Micro stutters every 4-5 sec": what the page did by the clock, and what could not be measured | FACT | #page #stutter #server #round |
 | 171 | 2026-12-11 | "yes to both": two open questions answered in one line, one of them read | DECIDED | #decisions #mo2 #install #limits |
 | 172 | 2026-12-11 | Eight lines of an outfit framework's file were left to the owner; the stutter after 0.3.92; the queued items built | FACT | #steps #scanner #settings #page #stutter #mo2 #install |
+| 173 | 2026-12-11 | "Plugin files just showed into the bottom": who moved them, and what a place is | FACT | #demaster #loadorder #install #transfer #mo2 #page |
 
 ## Entries
 
@@ -4843,3 +4844,40 @@ them; the addresses were read by a session that can), and the time the second pa
   log may name it (MO01§18, not read how). ModTrap keeps the last part of that log with the session whenever
   it closes the message; the switch is built once a session's file shows which plugin it is and how the log
   names it. Built blind, it would have to guess which of the owner's MO2 plugins to switch off.
+
+### 173. "Plugin files just showed into the bottom": who moved them, and what a place is
+
+`2026-12-11` · FACT · `#demaster #loadorder #install #transfer #mo2 #page` · refs: MT104, MT40, MT76, MT89, MT92, MO01§10, MO01§18, WHY§83, WHY§172, DESIGN§59
+
+- FACT (the session file, 0.3.93; the lists of this session and the one before, compared). Across the demaster,
+  its tools and its Revert no plugin changed its order against the others: of 436 plugins in both the dry run's
+  list and the load order after, none moved. The demastered plugins keep their file names and so their lines.
+- FACT (same; the job's own plan). Afterwards the owner transferred mods from another modlist, among them the
+  mod ModTrap had made by a demaster there, with eight plugins of the same names as eight in this list. The
+  install's plan gave each of the eight a new place, "before" the first plugin the tools made: taken from
+  where they stood, hundreds of places up, and put near the end. The session was closed and opened again half
+  an hour later with one mod fewer and the eight back where they had stood: LIKELY put right by hand in MO2.
+- FACT (the code). A plugin of a mod being installed counted as "active already" only where the mod itself was
+  enabled; a plugin another enabled mod gave was noted as "the same plugin" and then placed like a new one.
+  Only an update kept the older version's place (MT40). So any install of a mod that brings a plugin the
+  modlist already has moved that plugin. That is the bug, and it is older than the transfer.
+- DECIDED (MT104). The load order names a file. A name it already holds keeps its place whoever brings the
+  file; a name held with no mod behind it is activated where it stands (placed directly before the plugin that
+  follows it now).
+- The owner asked for the place "number" to be the same after the demaster. FACT: it cannot be, and should
+  not: MO2 takes the plugins of disabled mods off its lists at its next run (MO01§10), so every plugin below
+  them has a smaller number and has not moved. DECIDED: both are said. The numbers then and now, and whether
+  the place is the same, told by the nearest plugins above and below that the demaster did not touch and that
+  kept their order among themselves (the longest run of them that still rises: a plugin someone else moved is
+  no witness). A plugin is at its place while it stands between those two.
+- DECIDED. Putting back by itself is bounded to the time ModTrap is carrying the demaster out. A demaster stays
+  "in place" for weeks; a plugin the owner moves in that time is the owner's, and the step then only says it
+  and offers the press.
+- FACT (the same session, MO01§18's question answered). MO2's own log, kept by 0.3.93 at each message, names
+  the failing plugin: an error line "Failed to run '…'. The logs might have more information." with the error's
+  words, then "At:" and the path of a Python file under the instance's `plugins` folder with the line and the
+  function, "onFinishedRunCallback". The same file each of five times. So MT92's switch can be built: the
+  plugin's file is known from the log, and its own name is to be read from that file. Not built here.
+- FACT (the log, the stutter, 0.3.93). One line of short stalls in the session: six in a minute during the
+  transfer (the page was making rounds, 22 in that minute), 114 ms each, about 5 s apart, three of them with
+  nothing done on the page. As in WHY§172.

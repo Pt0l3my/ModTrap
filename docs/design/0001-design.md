@@ -1853,3 +1853,35 @@ step carries that warning.
 `Api.mo2_message_closed(image)`: for MO2, at most once in 20 s, the last 96 KB of `<instance>/logs/
 mo_interface.log` are written to the session's `tool-logs/MO2/mo_interface-<time>.log`, which a saved session
 takes with it. Only read.
+
+## 59. A plugin's place in the load order: kept at an install, noted and checked at a demaster (MT104, WHY§173)
+
+**At an install.** `adding.analyse`: a plugin of a mod to be installed that the load order already names and
+that is not this mod's own active one gets `keeps` (`position`, `active`, `of`: the mod that gives it now) where
+the mod is an update (MT40) or another enabled mod gives the file; `addjob.plan` places no plugin that `keeps`.
+Where the lists hold the name with no mod behind it, the plugin is proposed "before" the plugin that follows it
+now: placed where it stands, and activated.
+
+**The note.** `demaster.install` ends by adding to `installed.json` what `places.note` gives: `order`, the load
+order's names as they stood, and `places`, for each plugin touched `{plugin, mod, role, position}`; `role` is
+`demastered`, `switched off` or `taken out`.
+
+**The reading.** `places.read(kept, m)` (or with the load order's names alone): for each noted plugin `was`,
+`now`, `state` (`at its place`, `moved`, `gone`, `unknown`), `words`, `left_above`, `new_above`, `mod_now`; by
+the mod that gave it. The witnesses are the plugins in both orders that the demaster did not touch, less those
+that changed their own order (`_steady`: the longest rising run). A plugin is at its place while it stands
+between the nearest witness above and the nearest below its old place. `moved` are those that do not (never a
+plugin `taken out`); `moves` is what puts them back, one after the other: each directly after the nearest
+plugin above its old place that is at its place or already put back.
+
+**Where it is used.** `Changes.demaster_install`: the task `order` of the stage "Put in place", from the list on
+disk. `Changes.places_public()`: the reading for the demaster in place, once for a reading of the modlist, with
+`job`, `mod` and `for` (the demaster's mods). `steps.compile_steps(..., order)`: the step `order`, shown where
+one of the ticked mods is the demaster's; its items are `{mod, places: [...]}`, its `moves` the number to put
+back, its action `places` where there are any. `Api.process_public`: a stage "Load order", a task for each mod.
+`Changes.places_back`, route `/api/demaster/places`: each move as a list job of its own (`ListJob.plugin_move`),
+so in the History and with its undo; MO2 closed (MT71).
+
+**The page.** `placesTable(it)` draws a mod's plugins; the step's button calls `placesBack`. `placesAuto(d)` calls
+it by itself while `state.placesFor` names the demaster in place: set when the page's own chain has put a
+demaster in place, dropped once the places are right and the tools in a row are over.

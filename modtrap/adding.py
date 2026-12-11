@@ -564,10 +564,18 @@ def analyse(m: model.Model, names: list[str], read=plugin.read, seconds: float =
                     entry["notes"].append("Its header is in the newer format (%.2f): it needs game version 1.6.1130 "
                                           "or later, or a backport of that format on an older game." % entry["version"])
                 # A plugin of a newer version that the load order already names keeps the older version's place
-                # and state there (MT40): it is not a new plugin.
-                there = m.row(entry["name"]) if fold(x.name) in olds else None
+                # and state there (MT40): it is not a new plugin. And so does a plugin that another enabled mod
+                # already gives (MT104): the load order names the file, not the mod it comes from, and this mod's
+                # copy takes the place the name has. A name the lists hold with no mod behind it (its mod is
+                # disabled) is activated where it stands: before the plugin that follows it now.
+                there = m.row(entry["name"])
                 if there is not None and there.position is not None and not entry["active"]:
-                    entry["keeps"] = {"position": there.position, "active": bool(there.active)}
+                    if fold(x.name) in olds or other:
+                        entry["keeps"] = {"position": there.position, "active": bool(there.active), "of": "" if fold(x.name) in olds else row.source}
+                    else:
+                        nxt = rows_in_order.get(there.position + 1)
+                        entry["proposed"] = {"position": there.position, "before": nxt.name if nxt is not None else "",
+                                             "why": "where the load order names it already", "stay_after": []}
                 if not entry["active"] and not entry.get("keeps"):
                     new_plugins += 1
                     if is_light(entry["kind"]):
@@ -933,8 +941,9 @@ def compile_steps(m: model.Model, rep: dict, auto: bool = False) -> list[dict]:
             if p["active"]:
                 text = "%s: active, at position %s" % (p["name"], p["position"])
             elif keeps:
-                text = "%s: keeps the older version's place in the load order, position %s%s" % (
-                    p["name"], keeps["position"], "" if keeps["active"] else " (not active there, as you have it)")
+                text = "%s: keeps %s in the load order, position %s%s" % (
+                    p["name"], "the place it has (“%s” gives a plugin of this name now)" % keeps["of"] if keeps.get("of") else "the older version's place",
+                    keeps["position"], "" if keeps["active"] else " (not active there, as you have it)")
             else:
                 text = "%s [%s]: to activate, %s (%s)" % (p["name"], p["kind"], spot, pr["why"])
             items.append({"text": text, "plugin": p["name"] if p["active"] else "",

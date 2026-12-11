@@ -94,8 +94,9 @@ def plan(m: model.Model, report: dict, staged: dict[str, dict] | None = None) ->
     # A plugin of a newer version that the load order already names (the older version's) keeps its place and its
     # state there: only what the newer version brings anew is placed.
     listed = {fold(n) for n, _active in inst.load_order}
+    # The same for a plugin another enabled mod already gives (MT104): it stays where the load order has it.
     todo = [(pl, x["name"]) for x in report["mods"] for pl in x["plugins"]
-            if not pl["active"] and not (x.get("updates") and fold(pl["name"]) in listed)]
+            if not pl["active"] and not pl.get("keeps") and not (x.get("updates") and fold(pl["name"]) in listed)]
     for pl, mod_name in sorted(todo, key=lambda t: t[0].get("order", 0)):
         p.plugins.append({"name": pl["name"], "before": pl["proposed"]["before"], "kind": pl["kind"], "mod": mod_name})
     pdir = inst.profiles_dir / inst.profile

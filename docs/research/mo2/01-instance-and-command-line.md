@@ -268,3 +268,8 @@ Read at `4ba22f0`; facts only, nothing copied.
 - NOT READ: how a plugin's error is written to that log, and whether the plugin is named in it. METHOD: ModTrap
   keeps the last part of that log with the session whenever it has closed such a message (MT92); the next
   session's file shows it.
+- **Later, 2026-12-11. FACT (the owner's PC; MO2 2.5.2, five messages in one session).** The log holds, at the
+  moment of the message, lines marked `E`: the message's own sentence with the error's words after it, then
+  `At:`, then the path of a Python file under the instance's `plugins` folder, with a line number in brackets
+  and the name of the function that failed, the one the plugin registered for "a run has finished" (§17). So the
+  failing plugin's file is named; its own name, the one MO2's settings know it by, is not in the log.

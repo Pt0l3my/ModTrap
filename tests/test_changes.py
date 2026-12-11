@@ -376,10 +376,10 @@ class DemasterThroughThePage(unittest.TestCase):
         self.ready()
         self.assertEqual((d["state"], d["check"]["ok"]), ("installed", True))
         self.assertEqual({x["key"]: x["state"] for x in self.api.state()["process"]},
-                         {"dry": "done", "plan": "done", "change": "done", "install": "done"})   # the modlist was read again:
+                         {"dry": "done", "plan": "done", "change": "done", "install": "done", "order": "done"})   # the modlist was read again:
         placed = {x["key"]: x for x in self.api.state()["process"]}["install"]                    # the run stays shown
         self.assertEqual((placed["state"], {t["key"]: t["state"] for t in placed["tasks"]}),
-                         ("done", {"mo2": "done", "mod": "done", "off": "done", "disable": "done", "reread": "done", "health": "done"}))
+                         ("done", {"mo2": "done", "mod": "done", "off": "done", "disable": "done", "reread": "done", "order": "done", "health": "done"}))
         self.assertTrue(self.api.job_state()["job"]["stale"])                  # the modlist was read again: said so
         m = model.build(instance.load(self.root))
         self.assertEqual(m.issues, [])
@@ -887,6 +887,68 @@ class DemasterThroughThePage(unittest.TestCase):
         rev = [e for e in history_of(self.api) if e["kind"] == "reverted"][-1]
         self.assertEqual((sorted(x.rsplit("/", 1)[-1] for x in rev["settings"]), [x.rsplit("/", 1)[-1] for x in rev["settings_left"]]),
                          (["Invented.ini", "Quill_KID.ini"], ["QuillOther.ini"]))
+
+    def test_the_demaster_notes_each_plugins_place_in_the_load_order_says_it_and_puts_back_one_that_moved(self) -> None:
+        """MT104, the owner: "modtrap checks the plugin order, notes plugin priority order number for each plugin
+        (esp/esm) that is affected and ensures they are placed into the same priority after demastered", and "also
+        show this on steps and process page of demaster, as a list of mods and their plugin files and the plugin
+        files' priority on plugin order"."""
+        from modtrap import profile
+        ch = self.api.changes
+        mods = ["Bramble"]
+        order_before = [n for n, _a in instance.load(self.root).load_order]
+        self.dry_run()
+        self.assertIsNone(ch.places_public())                                           # no demaster in place yet
+        self.assertFalse(any(x["key"] == "order" for x in self.steps_of(mods)["steps"]))
+        self.api.post("/api/demaster/start", {})
+        self.worked()
+        self.api.post("/api/demaster/install", {})
+        self.ready()
+        work = ch._placed()
+        done = json.loads((work / "installed.json").read_text(encoding="utf-8"))
+        self.assertEqual(done["order"], order_before)
+        self.assertEqual({x["role"] for x in done["places"]}, {"demastered", "switched off", "taken out"})
+        self.assertEqual([x["plugin"] for x in done["places"] if x["role"] == "demastered"], done["plugins"])
+        self.assertTrue(all(x["position"] == order_before.index(x["plugin"]) and x["mod"] for x in done["places"]))
+        task = next(t for st in self.api.state()["process"] if st["key"] == "install" for t in st["tasks"] if t["key"] == "order")
+        self.assertEqual(task["state"], "done")
+        self.assertIn("each at its place", task["note"])
+        # The Steps tab: mod by mod, each plugin with its place then and now.
+        st = next(x for x in self.steps_of(mods)["steps"] if x["key"] == "order")
+        self.assertEqual((st["who"], st["state"], st["action"], st["moves"]), ("ModTrap", "done", "", 0))
+        self.assertEqual(st["title"], "The load order: every plugin stands where it stood")
+        by = {p["plugin"]: (it["mod"], p) for it in st["items"] for p in it["places"]}
+        name = done["plugins"][0]
+        self.assertEqual((by[name][1]["role"], by[name][1]["was"], by[name][1]["state"], by[name][1]["mod_now"]),
+                         ("demastered", order_before.index(name), "at its place", done["mod"]))
+        self.assertNotEqual(by[name][0], done["mod"])                                    # listed under the mod that gave it
+        self.assertFalse(any(x["key"] == "order" for x in self.steps_of(["Quill"])["steps"]))     # another mod's steps do not show it
+        # The Process tab: a stage of its own, a line for each mod.
+        stage = next(x for x in self.api.state()["process"] if x["key"] == "order")
+        self.assertEqual((stage["title"], stage["state"]), ("Load order", "done"))
+        self.assertTrue(any(name + " (demastered): place %d before" % order_before.index(name) in t["note"] for t in stage["tasks"]))
+        # Something puts the demastered plugin last (as an install of a mod with the same plugin once did).
+        profile.place_plugins(self.root / "profiles" / "Default", [(name, "")], activate=False)
+        self.api.open(str(self.root), wait=True)
+        st = next(x for x in self.steps_of(mods)["steps"] if x["key"] == "order")
+        self.assertEqual((st["state"], st["action"], st["moves"]), ("to do", "places", 1))
+        self.assertEqual(st["title"], "The load order: 1 plugin(s) do not stand where they stood")
+        self.assertEqual(next(p for it in st["items"] for p in it["places"] if p["plugin"] == name)["state"], "moved")
+        self.assertEqual(next(x for x in self.api.state()["process"] if x["key"] == "order")["state"], "failed")
+        self.mo2_running = True
+        with self.assertRaises(Bad):
+            self.api.post("/api/demaster/places", {})                                    # never while MO2 is open (MT71)
+        self.mo2_running = False
+        got = self.api.post("/api/demaster/places", {})[1]
+        self.ready()
+        self.assertEqual([x["plugin"] for x in got["moved"]], [name])
+        now = [n for n, _a in instance.load(self.root).load_order]
+        gone = [n for n in order_before if n not in now]
+        self.assertEqual([n for n in now if n in order_before], [n for n in order_before if n not in gone])    # the order it had
+        st = next(x for x in self.steps_of(mods)["steps"] if x["key"] == "order")
+        self.assertEqual((st["state"], st["moves"]), ("done", 0))
+        self.assertEqual([e["plugin"] for e in history_of(self.api) if e["kind"] == "plugin moved"], [name])
+        self.assertEqual(self.api.post("/api/demaster/places", {})[1]["moved"], [])      # nothing more to put back
 
     def test_the_mods_pieces_are_taken_out_of_tailors_saved_outfits_with_the_demaster(self) -> None:
         """MT103, the owner: "such logic can be added to modtrap to know it can be ignored or removed (removed as part

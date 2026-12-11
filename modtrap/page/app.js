@@ -36,7 +36,7 @@ const NEEDS_MO2_CLOSED = new Set(["/api/updater/revert", "/api/demaster/install"
 // A change made at once to MO2's lists or its mods folder (a tick, a move, a rename, an install, an uninstall, an
 // undo) is not begun while this modlist's MO2 is open (MT71): MO2 holds its lists in memory and writes its own back.
 // ModTrap does not close MO2 for these; the chip at the top does. (The server refuses them too, whatever the page does.)
-const NEEDS_MO2_FREE = new Set(["/api/separator/add", "/api/list/set", "/api/list/move", "/api/list/rename", "/api/list/uninstall", "/api/list/undo",
+const NEEDS_MO2_FREE = new Set(["/api/demaster/places", "/api/separator/add", "/api/list/set", "/api/list/move", "/api/list/rename", "/api/list/uninstall", "/api/list/undo",
   "/api/list/plugins/set", "/api/list/plugins/move", "/api/list/plugins/group", "/api/add/run", "/api/add/revert", "/api/transfer/place"]);
 const MO2_OPEN = "MO2 is open on this modlist. It keeps its lists in memory and writes its own back over a change, so ModTrap changes nothing in them now. Close MO2 first: the chip “MO2 is open” at the top does it.";
 const mo2Open = () => !!(state.mo2 && state.mo2.state === "open" && !state.mo2.ours);
@@ -2257,6 +2257,8 @@ function demasterChain() {
       demasterCall("/api/demaster/install", { close_mo2: true }, "In place. ModTrap is reading the modlist again.", true).then(() => {
         if (BEING_READ.test(state.dmError || "")) { state.dmError = ""; state.dmChain = "install"; renderDemaster(true); return; }
         const set = state.settings || {}, placed = state.demaster && state.demaster.state === "installed";
+        // The plugins' places in the load order are checked again while ModTrap goes on with this demaster (MT104).
+        state.placesFor = placed ? (((state.demaster.jobs || []).find((j) => j.state === "installed") || {}).job || "") : "";
         const left = placed ? ((state.demaster.check || {}).needs_you || []) : [];
         state.stepsText = ""; state.stepsKey = "";              // the steps are worked out anew before any tool is taken from them
         if (placed && left.length) {
@@ -5530,6 +5532,42 @@ function evidenceFold(d) {
     el("ul", {}, ...d.lines.map((l) => el("li", { class: "mono dim", text: l }))));
 }
 
+// A mod's plugins the demaster touched (MT104): each with what was done to it, its place in the load order when the
+// demaster went in place, its place now, and whether that is the same place.
+function placesTable(it) {
+  const num = (n) => (n === null || n === undefined ? "–" : String(n));
+  return el("table", { class: "places" },
+    el("thead", {}, el("tr", {}, ...["Plugin", "What the demaster did", "Place then", "Place now", "Its place"].map((h) => el("th", { text: h })))),
+    el("tbody", {}, ...it.places.map((p) => el("tr", { class: p.state === "moved" && p.role !== "taken out" ? "moved" : "" },
+      el("td", {}, pluginLink(p.plugin)),
+      el("td", { class: "dim", text: p.role + (p.role === "demastered" && p.mod_now ? ": now from “" + p.mod_now + "”" : "") }),
+      el("td", { class: "at", text: num(p.was) }), el("td", { class: "at", text: num(p.now) }),
+      el("td", {}, el("span", { class: "tag " + (p.state === "at its place" ? "good" : p.state === "moved" && p.role !== "taken out" ? "bad" : ""), text: p.state }),
+        p.words && p.words !== p.state ? el("span", { class: "dim", text: "  " + p.words.replace(/^at its place: /, "").replace(/^moved: /, "") }) : null)))));
+}
+// "Put them back at their places" (MT104): each plugin that moved since the demaster goes directly after the one it
+// stood after. By itself only while ModTrap is carrying the demaster out (`state.placesFor`), else on the owner's press.
+async function placesBack(byItself) {
+  if (state.placesBusy) return;
+  state.placesBusy = true;
+  try {
+    const r = await api("/api/demaster/places", {});
+    toast((byItself ? "The load order: " : "") + r.text);
+  } catch (e) { toast(e.message); }
+  state.placesBusy = false;
+  state.stepsText = ""; state.stepsKey = ""; state.historyText = "";
+  pollSteps(true);
+}
+function placesAuto(d) {
+  const st = (d.steps || []).find((x) => x.key === "order");
+  if (d.looking || !state.placesFor) return;
+  if (!st || st.job !== state.placesFor) { state.placesFor = ""; return; }
+  const sig = st.job + ":" + st.moves;
+  state.placesTried = state.placesTried || {};
+  if (st.moves && canChange() && !mo2Open() && !state.placesTried[sig]) { state.placesTried[sig] = true; placesBack(true); }
+  if (state.dmChain !== "tools" && !st.moves) state.placesFor = "";        // the demaster's own work is over: from here on, on the owner's press
+}
+
 // What ModTrap can take out of a settings file that names a plugin of the mod (MT91): offered on the file's own line of
 // the step, done on the owner's press, with a copy of the file kept with the demaster first.
 function settingsFixBox(it) {
@@ -5587,6 +5625,7 @@ function judgedButton(it) {
 }
 function stepItem(it) {
   if (it.details) return el("li", { class: "plain" }, evidenceFold(it.details));
+  if (it.places) return el("li", {}, modLink(it.mod), el("span", { class: "dim", text: "  " + plural(it.places.length, "plugin") }), placesTable(it));
   if (it.text) return el("li", {}, it.text, ...(it.evidence || []).map(evidenceFold));
   if (it.tool) return el("li", {}, "“" + it.tool + "” in MO2's list of tools  ", toolButton(it.tool));
   if (it.file) return el("li", {}, modLink(it.mod), ": ", el("span", { class: "mono", text: it.file }),
@@ -5702,6 +5741,12 @@ function renderSteps2(d) {
       go.title = "Shows what ModTrap would do, and asks before doing it";
       go.addEventListener("click", demasterGo);
       body.append(el("p", {}, go, el("span", { class: "dim", text: "  ModTrap does this step for you: it shows its plan first and asks before changing anything." })));
+    }
+    if (st.action === "places") {
+      const go = el("button", { type: "button", class: "primary", text: "Put " + (st.moves === 1 ? "it" : "them") + " back at " + (st.moves === 1 ? "its place" : "their places"), disabled: !canChange() });
+      go.title = canChange() ? "Each goes directly after the plugin it stood after when the demaster went in place. In the History, with its undo." : whyNot();
+      go.addEventListener("click", () => placesBack(false));
+      body.append(el("p", {}, go));
     }
     if (st.key.startsWith("tool:") && st.tool) body.append(...toolStepParts(st, d));
     if (st.manual && !st.left) {
@@ -5930,6 +5975,7 @@ async function pollSteps(force) {
     const text = JSON.stringify(d);
     if (text !== state.stepsText) { state.stepsText = text; state.stepsData = d; renderSteps2(d); renderProcess(); }
     settingsTidyAuto(d);
+    placesAuto(d);
   } catch (e) { /* the next round tries again */ }
 }
 

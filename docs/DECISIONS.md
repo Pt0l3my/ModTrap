@@ -135,10 +135,12 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   does not read is judged once by the owner, and not asked about again). MT101 (while nothing is going on, the
   page asks nothing by the clock; short stalls are counted).
   MT102 (an install at the game's limit of plugins is a warning, not a stop). MT103 (Tailor's saved outfits are
-  read; the mod's pieces can go out with the demaster).
+  read; the mod's pieces can go out with the demaster). MT104 (a plugin keeps its place in the load order: at an
+  install, whoever brings the file; at a demaster noted, checked, said on the Steps and Process tabs, and put
+  back).
 - **Begun, not finished.** MT92 (ModTrap switches the MO2 plugin that raises "Failed to run" off for its own
   runs, and back afterwards; the owner's "yes", as read in WHY§171): 0.3.93 keeps MO2's own log when the message
-  is closed, to learn which plugin it is; the switch follows.
+  is closed, to learn which plugin it is; the switch follows. The log has since named the plugin (WHY§173).
 - **Open.** None. Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
 
@@ -2981,3 +2983,37 @@ mods taken out].)
 - **Not removed: an outfit made only of the mod's pieces.** Its number is named in Tailor's other files, and
   what Tailor does with a number whose outfit is gone was not read. It stays, empty; Tailor passes its pieces
   over.
+
+## MT104
+
+**A plugin keeps its place in the load order: noted at the demaster, checked, said, and put back** · *2026-12-11 · The owner's request*
+
+**Owner's words.** "another important thing I would like to see for demaster process is that modtrap checks the
+plugin order, notes plugin priority order number for each plugin (esp/esm) that is affected and ensures they are
+placed into the same priority after demastered. I always end up with plugin files just showed into the bottom
+which won't work." And, as the work went on: "also show this on steps and process page of demaster, as a list of
+mods and their plugin files and the plugin files' priority on plugin order".
+
+**Settled** (DESIGN§59, WHY§173; the owner may overrule any of it):
+
+- **What put plugins at the bottom is found and put right.** The demaster itself moved none (the session's
+  lists, compared). The mod ModTrap had made by a demaster in another modlist was then transferred into this
+  one; its eight plugins were already in this load order, given by other mods, and ModTrap took each from its
+  place and placed it as a new plugin, near the end. The load order names a file, not the mod it comes from:
+  from now on a plugin the load order already names keeps its place, whoever brings the file, in an install,
+  an update, a row of installs and a transfer. A name the lists still hold with no mod behind it is activated
+  where it stands.
+- **The demaster notes the places.** When it goes in place it keeps the load order as it stands, and for each
+  plugin it touches (the ones it demasters, the patches it switches off, the plugins of the mods it disables)
+  its place and the mod that gave it.
+- **It checks them**: as the last step but one of putting in place, and from then on whenever the steps are
+  read. A place is told by the plugins around it, of those the demaster did not touch and that kept their own
+  order; the number is said too, with why it changed where it did (the mods' own plugins left the list above it).
+- **It says them, on the Steps tab and on the Process tab**: mod by mod, each plugin with what the demaster did
+  to it, its place then, its place now, and whether that is its place.
+- **It puts back one that moved**: directly after the plugin it stood after, nothing else moved. By itself
+  while ModTrap is carrying that demaster out (after putting in place, and while it runs the tools in a row);
+  afterwards on the owner's press on the step, since a plugin moved weeks later may have been moved on purpose.
+  Never while MO2 is open (MT71); each move is in the History with its own undo, as a move on the Plugins tab.
+- A plugin of a disabled mod is not put anywhere by ModTrap: MO2 takes it off its lists, and the demaster's
+  Revert puts it back at its place, as before.

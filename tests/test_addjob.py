@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import inspect
 import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -122,6 +123,46 @@ class Adding(unittest.TestCase):
         events = history.History(self.work).all()
         self.assertEqual(events[1]["archive"], "Heather-1-0.zip")
         self.assertIsInstance(events[2]["position"], int)
+
+    def test_a_plugin_the_load_order_already_names_keeps_its_place_whoever_brings_it(self) -> None:
+        """MT104, the owner: "I always end up with plugin files just showed into the bottom which won't work." A
+        mod was brought in whose plugins another mod of the modlist already gave; each was taken from its place and
+        put last, as a new plugin is. The load order names the file, not the mod: the name keeps its place."""
+        write(self.heather / "Quill.esp", b((SKY,)))
+        order_before = [n for n, _a in instance.load(self.root).load_order]
+        j = self.job([])
+        self.assertEqual([x["name"] for x in j.plan.plugins], ["Heather.esp"])           # Quill.esp is not placed anew
+        rep = adding.analyse(model.build(instance.load(self.root)), [], staged=[adding.staged_mod("Heather", self.heather)])
+        quill = next(q for q in rep["mods"][0]["plugins"] if q["name"] == "Quill.esp")
+        self.assertEqual((quill["keeps"]["position"], quill["keeps"]["active"], quill["keeps"]["of"]), (order_before.index("Quill.esp"), True, "Quill"))
+        said = [i["text"] for i in next(st for st in rep["steps"] if st["key"] == "activate")["items"]]
+        self.assertIn("Quill.esp: keeps the place it has (“Quill” gives a plugin of this name now) in the load order, position %d" % order_before.index("Quill.esp"), said)
+        j.run()
+        inst = instance.load(self.root)
+        m = model.build(inst)
+        order = [n for n, _a in inst.load_order]
+        self.assertEqual([n for n in order if n != "Heather.esp"], order_before)           # nobody moved
+        self.assertEqual((m.row("Quill.esp").source, m.row("Quill.esp").active), ("Heather", True))
+        self.assertEqual(m.issues, [])
+
+    def test_a_name_the_lists_hold_with_no_mod_behind_it_is_activated_where_it_stands(self) -> None:
+        """MT104: the lists still name a plugin whose mod is disabled. A mod that brings that file has it
+        activated at the place the name has, not at the end."""
+        profile.set_mods(self.root / "profiles" / "Default", {"Quill": False})
+        pl = self.root / "profiles" / "Default" / "plugins.txt"
+        pl.write_bytes(pl.read_bytes().replace(b"*Quill.esp", b"Quill.esp"))
+        order_before = [n for n, _a in instance.load(self.root).load_order]
+        self.assertIn("Quill.esp", order_before)
+        shutil.rmtree(self.heather)
+        write(self.heather / "Quill.esp", b((SKY,)))
+        j = self.job([])
+        at = order_before.index("Quill.esp")
+        self.assertEqual([(x["name"], x["before"]) for x in j.plan.plugins], [("Quill.esp", order_before[at + 1])])
+        j.run()
+        inst = instance.load(self.root)
+        self.assertEqual([n for n, _a in inst.load_order], order_before)
+        self.assertEqual(dict(inst.load_order)["Quill.esp"], True)
+        self.assertEqual(model.build(inst).row("Quill.esp").source, "Heather")
 
     def newer(self, files: dict) -> addjob.AddJob:
         """A newer version of Quill, unpacked: planned as an update of it (MT40)."""

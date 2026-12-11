@@ -33,6 +33,7 @@ INSTALL = (("mo2", "MO2 is closed"),
            ("off", "Deactivate the patches made only for the mod"),
            ("disable", "Disable the mods"),
            ("reread", "Read the modlist again"),
+           ("order", "Check that every plugin stands where it stood in the load order"),
            ("health", "Check the load order: no missing or inactive masters"))
 
 
