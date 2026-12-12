@@ -138,6 +138,9 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   read; the mod's pieces can go out with the demaster). MT104 (a plugin keeps its place in the load order: at an
   install, whoever brings the file; at a demaster noted, checked, said on the Steps and Process tabs, and put
   back).
+- **Queued for the next patch, not built yet.** MT105 (a disabled mod is not shown as one to update). MT106 (the
+  game's own version is read, and what is suggested in an update fits it). MT107 (an updated mod's plugin stands
+  exactly where the older version's stood).
 - **Begun, not finished.** MT92 (ModTrap switches the MO2 plugin that raises "Failed to run" off for its own
   runs, and back afterwards; the owner's "yes", as read in WHY§171): 0.3.93 keeps MO2's own log when the message
   is closed, to learn which plugin it is; the switch follows. The log has since named the plugin (WHY§173).
@@ -3017,3 +3020,67 @@ mods and their plugin files and the plugin files' priority on plugin order".
   Never while MO2 is open (MT71); each move is in the History with its own undo, as a move on the Plugins tab.
 - A plugin of a disabled mod is not put anywhere by ModTrap: MO2 takes it off its lists, and the demaster's
   Revert puts it back at its place, as before.
+
+## MT105
+
+**A disabled mod is not shown as one to update** · *2026-12-12 · The owner's request, queued for the next patch*
+
+**Owner's words.** "add to next patch (don't build yet): 1. when a mod has been updated (a newer version was
+installed and enabled, then older one disabled), then as disabled mod it doesn't need to show that it can be
+updated as disabled mod. Probably there is no point to show updates for disabled mods at all." (The picture: two
+rows of the Updates list for one mod of one Nexus number, the older version "disabled" with "Unclear" and "a later
+main file is there", the newer one below it, "added by ModTrap", "Up to date".)
+
+**Queued, not built yet.** To go into the next version that is handed over:
+
+- A disabled mod has no update state on the Updates list: no "Update out", no "Unclear", no arrow, and it is not
+  counted in the tab's number. Its row stays, greyed, with "disabled: not looked at for updates".
+- Read as: every disabled mod, as the owner's second sentence says, not only the older version an update left
+  behind. A scan still asks Nexus by the mod's number, which the enabled version shares where there is one; a
+  disabled mod alone with its number is not asked about, and that saves questions.
+- Enabled again, it is looked at as any other mod.
+
+## MT106
+
+**The game's own version is read, and what is suggested in an update fits it** · *2026-12-12 · The owner's request, queued for the next patch*
+
+**Owner's words.** "2. When updating some mods that ask for Skyrim version, Modtrap keep recommending latest
+Skyrim, but it does not check what version executable is for the modpack. It should locate and check the
+executable and then recommend mod version that is matching (or falls into that category)."
+
+**Queued, not built yet.** To go into the next version that is handed over:
+
+- ModTrap finds the game's program file the modlist runs (the game folder MO2's settings name, and where the
+  modlist keeps a game folder of its own, that one) and reads its version from the file itself. It is said on
+  the page, with where it was read.
+- Where an installer asks which game version to install for, the option that fits that version is the one
+  suggested, in place of the installer's own "recommended", with the reason said beside it. Where the
+  installer's own rules test the game's version, they are worked out with the version read.
+- "Falls into that category" is read as: an option named for a range of versions (the older game, the newer
+  game, "1.6.1130 and later") is the fitting one when the game's version lies in it.
+- Where no option can be told to fit, nothing is suggested and the question is the owner's, as now. ModTrap
+  suggests; the owner's own answer always stands.
+- To be found out when it is built, not known now: how each such installer names its options, and whether the
+  same choice also comes up between files of a mod's page (one file for each game version).
+
+## MT107
+
+**An updated mod's plugin stands exactly where the older version's stood** · *2026-12-12 · The owner's request, queued for the next patch*
+
+**Owner's words.** "3. When updating mods the plugin files need to placed exactly where the older version's
+esp/esm priority number was."
+
+**What is there.** A plugin of the newer version that the load order still names keeps that line (MT40, and since
+0.3.94 any plugin the load order names, MT104). So an update moves a plugin only where the name is not in the
+load order when the newer version goes in.
+
+**Queued, not built yet.** To go into the next version that is handed over, each case to be shown by a test:
+
+- **The older version was disabled before, and MO2 has taken its plugin off its lists.** The newer version's
+  plugin goes where the older one stood: by ModTrap's own record of that place where it has one (its History
+  notes each plugin's place when a mod is disabled), told by the plugins around it as in MT104.
+- **The newer version names its plugin differently.** Where the older version has one plugin the newer lacks
+  and the newer has one the older lacks, of the same kind, the new name takes the old one's place.
+- **Every update is checked afterwards** as a demaster is (MT104): each plugin of the mod, its place before and
+  after, said in the update's own run on the Updater tab, and put back where it is not the same place.
+- Not known yet which of these the owner met: a session file of such an update, or the mod's name, settles it.

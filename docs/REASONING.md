@@ -196,6 +196,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 171 | 2026-12-11 | "yes to both": two open questions answered in one line, one of them read | DECIDED | #decisions #mo2 #install #limits |
 | 172 | 2026-12-11 | Eight lines of an outfit framework's file were left to the owner; the stutter after 0.3.92; the queued items built | FACT | #steps #scanner #settings #page #stutter #mo2 #install |
 | 173 | 2026-12-11 | "Plugin files just showed into the bottom": who moved them, and what a place is | FACT | #demaster #loadorder #install #transfer #mo2 #page |
+| 174 | 2026-12-12 | Three requests for the Updater, queued: what each is read as, and what is not known | DECIDED | #updates #updater #installer #loadorder #decisions |
 
 ## Entries
 
@@ -4881,3 +4882,23 @@ them; the addresses were read by a session that can), and the time the second pa
 - FACT (the log, the stutter, 0.3.93). One line of short stalls in the session: six in a minute during the
   transfer (the page was making rounds, 22 in that minute), 114 ms each, about 5 s apart, three of them with
   nothing done on the page. As in WHY§172.
+
+### 174. Three requests for the Updater, queued: what each is read as, and what is not known
+
+`2026-12-12` · DECIDED · `#updates #updater #installer #loadorder #decisions` · refs: MT105, MT106, MT107, MT40, MT104, MT83, MT84, WHY§173
+
+- The owner, with "add to next patch (don't build yet)": a disabled mod should not show as updatable; what
+  ModTrap suggests for a mod that asks for the game's version should fit the game the modlist runs; an updated
+  mod's plugins should stand exactly where the older version's stood. Nothing is built.
+- FACT (the code, 0.3.94). The Updates list gives every mod with a source a state, enabled or not. The older
+  version an update leaves is disabled and keeps its Nexus number, so it shows "Unclear" or "Update out" for the
+  very file that replaced it.
+- FACT (the code). ModTrap knows nothing of the game's version today. In an installer it ticks the options the
+  installer itself marks "Required" or "Recommended" (`fomod.py`), and does not work out a rule that tests the
+  game's version. So "ModTrap keeps recommending latest Skyrim" is LIKELY the installer's own mark, passed on.
+- FACT (the code). An update keeps the place of a plugin whose name the load order holds. It places a plugin
+  anew, by the rule for new plugins, where the name is not there: the older version's plugin already dropped
+  from the lists by MO2, or a plugin the newer version names differently. Which the owner met is not known;
+  MT107 queues both and asks.
+- METHOD. Each item is recorded with the reading made of it and what is still to be found out, so that the
+  build starts from the record and the owner can correct a reading before anything is built on it.
