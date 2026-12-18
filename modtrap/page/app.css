@@ -849,3 +849,20 @@ table.places th:nth-child(3), table.places th:nth-child(4) { width: 8%; }
 table.places td { padding: 3px 12px 3px 0; vertical-align: top; overflow-wrap: anywhere; }
 table.places td.at { font-variant-numeric: tabular-nums; }
 table.places tr.moved td { background: rgba(255, 120, 120, .08); }
+/* A search box with its own clear button (MT108). */
+.clearwrap { position: relative; display: inline-flex; align-items: center; }
+.clearwrap input { padding-right: 24px; flex: 1 1 auto; width: 100%; min-width: 0; }
+.tools .clearwrap { flex: 0 1 430px; }
+main.sidebyside .tools .clearwrap { flex: 1 1 150px; }
+.xfer-head .clearwrap { flex: 1 1 120px; min-width: 100px; max-width: 240px; }
+.chips .clearwrap input { width: auto; }
+.clearwrap .clearx { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); border: 0; background: none; padding: 0 5px; font-size: 16px; line-height: 1; color: var(--dim); visibility: hidden; cursor: pointer; }
+.clearwrap.has .clearx { visibility: visible; }
+.clearwrap .clearx:hover { color: var(--text); }
+input[type="search"]::-webkit-search-cancel-button { display: none; }
+/* The Updates list's filters and search stay in sight, its columns' titles under them (MT108). */
+#updates-list .upbar { position: sticky; top: 0; z-index: 3; background: var(--panel); margin: -12px -14px 0; padding: 4px 14px 4px; border-bottom: 1px solid var(--line); }
+#updates-list table.updates thead th { top: var(--upbar, 0px); }
+/* The Library tab's bar: the hint gives way, the purge and the probe's reset stay on the line, at its end (MT108). */
+#demaster-hint { flex: 1 1 200px; min-width: 0; }
+#dm-purge, #probe-reset { white-space: nowrap; }

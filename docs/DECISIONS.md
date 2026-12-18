@@ -137,7 +137,8 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   MT102 (an install at the game's limit of plugins is a warning, not a stop). MT103 (Tailor's saved outfits are
   read; the mod's pieces can go out with the demaster). MT104 (a plugin keeps its place in the load order: at an
   install, whoever brings the file; at a demaster noted, checked, said on the Steps and Process tabs, and put
-  back).
+  back). MT108 (search boxes clear with a press; the Updates bar stays in sight; every demaster purged, one
+  forgotten, the probe reset, each asking first).
 - **Queued for the next patch, not built yet.** MT105 (a disabled mod is not shown as one to update). MT106 (the
   game's own version is read, and what is suggested in an update fits it). MT107 (an updated mod's plugin stands
   exactly where the older version's stood).
@@ -3084,3 +3085,34 @@ load order when the newer version goes in.
 - **Every update is checked afterwards** as a demaster is (MT104): each plugin of the mod, its place before and
   after, said in the update's own run on the Updater tab, and put back where it is not the same place.
 - Not known yet which of these the owner met: a session file of such an update, or the mod's name, settles it.
+
+## MT108
+
+**Search boxes that clear with a press; the Updates bar stays in sight; purge the demasters; forget one; reset the probe** · *2026-12-18 · The owner's request*
+
+**Owner's words.** "1. add clear button to modlist and update page search bar, so entry can be cleared with a
+click instead of pressing backspace. 2. make search bar and header to scroll with page on update page (like it
+does on modlist page). 3. add a button to purge demaster to the header (with confirmation pop up to be sure it's
+not misclick). and also a remove demaster pack (instead of revert, it can be removed, again ask in pop up
+confirmation to be sure). 4. also add button to reset probe, so it can be done again."
+
+Asked what purging and removing should do, the owner chose for purging "Undo every demaster", and wrote of
+removing: "if the user deletes a modlist then reinstall it modtrap does not know about it. this button would
+simply remove the demaster information that it was done."
+
+**Settled** (DESIGN§60, WHY§175; the owner may overrule any of it):
+
+- **A clear button in the search boxes**: of the Mods and Plugins lists, the Updates list, Install mods and both
+  sides of the transfer. It shows while there is something to clear, empties the box and filters anew, as
+  typing would. Firefox draws no button of its own in such a box.
+- **The Updates list's filters and search stay at the top** as the list is scrolled, the columns' titles right
+  under them, as on the Modlist page.
+- **"Purge demasters…"**, on the Library tab's bar: every demaster in place on this modlist is taken out, newest
+  first, each by its own Revert, with the modlist read again in between and a Revert that left plugins out of
+  place finished. It stops at the first that cannot be reverted and says which. It asks first, naming each.
+- **"Forget…"**, beside each demaster's Revert (the Library's list of demasters in place, and the History's
+  jobs): ModTrap's record of the demaster goes, and nothing in the modlist changes. The demaster leaves the
+  Library and is no longer offered for Revert or purged; its folder and the History stay. It asks first, and
+  says that Revert, not Forget, takes changes out that are still in the modlist.
+- **"Reset the probe…"**, on the same bar: ModTrap forgets that the probe passed, so that it is made again before
+  the next demaster. The old result is moved aside in the session's folder, never deleted. It asks first.

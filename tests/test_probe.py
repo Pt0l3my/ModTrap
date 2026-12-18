@@ -12,7 +12,7 @@ import time
 import unittest
 from pathlib import Path
 
-from modtrap import api, changes, logbook, probe, probejob
+from modtrap import history, api, changes, logbook, probe, probejob
 from modtrap.server import Bad
 
 from . import _fixtures as fx
@@ -78,6 +78,23 @@ class Probing(unittest.TestCase):
         self.assertEqual(p["xedit"], "67175680")
         self.assertEqual(snapshot(self.root), self.before)
         self.assertEqual(p["reason"], "")                          # real work is now allowed
+
+    def test_the_probe_is_reset_on_the_owners_word_and_made_again(self) -> None:
+        """MT108, the owner: "also add button to reset probe, so it can be done again"."""
+        p = self.run_probe()
+        self.assertEqual((p["state"], p["reason"]), ("passed", ""))
+        sdir = self.api.store.dir(self.api.session.id)
+        kept = (sdir / "probe.json").read_bytes()
+        got = self.api.post("/api/probe/reset", {})[1]
+        self.assertEqual(got["state"], "")
+        self.assertIn("has not been run", got["reason"])                 # no real job until it has passed again
+        self.assertFalse((sdir / "probe.json").exists())
+        aside = sorted(sdir.glob("probe-reset-*.json"))
+        self.assertEqual([x.read_bytes() for x in aside], [kept])        # the old result is kept, not deleted
+        self.assertEqual(snapshot(self.root), self.before)                # nothing in the modlist changes
+        self.assertIn("probe reset", [e["kind"] for e in history.History(sdir).all()])
+        self.assertEqual(self.run_probe()["state"], "passed")             # and it can be made again
+        self.assertEqual(self.api.state()["probe"]["reason"], "")
 
     def test_a_modlist_at_the_games_limit_of_plugins_does_not_stop_the_probe(self) -> None:
         """MT97: the limit is the game's, and the game is never started with the probe's test mods. A modlist that

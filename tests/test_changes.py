@@ -950,6 +950,50 @@ class DemasterThroughThePage(unittest.TestCase):
         self.assertEqual([e["plugin"] for e in history_of(self.api) if e["kind"] == "plugin moved"], [name])
         self.assertEqual(self.api.post("/api/demaster/places", {})[1]["moved"], [])      # nothing more to put back
 
+    def test_purge_takes_out_every_demaster_and_forget_only_forgets(self) -> None:
+        """MT108, the owner: "add a button to purge demaster … and also a remove demaster pack (instead of revert, it
+        can be removed …)", and of removing: "if the user deletes a modlist then reinstall it modtrap does not know
+        about it. this button would simply remove the demaster information that it was done"."""
+        ch = self.api.changes
+        self.assertEqual(self.api.post("/api/demaster/purge", {})[1]["reverted"], [])           # nothing in place: nothing done
+        self.dry_run()
+        self.api.post("/api/demaster/start", {})
+        self.worked()
+        self.api.post("/api/demaster/install", {})
+        self.ready()
+        first = ch._placed().name
+        self.assertNotEqual(snapshot(self.root), self.before)
+        # Forget: ModTrap's record goes; nothing in the modlist changes.
+        now = snapshot(self.root)
+        with self.assertRaises(Bad):
+            self.api.post("/api/demaster/forget", {"job": "demaster-x"})
+        self.api.post("/api/demaster/forget", {"job": first})
+        self.assertEqual(snapshot(self.root), now)
+        self.assertIsNone(ch._placed())
+        self.assertEqual(ch.library()["standing"], [])
+        self.assertEqual(next(j for j in ch.demaster_jobs() if j["job"] == first)["state"], "forgotten")
+        with self.assertRaises(Bad) as c:
+            self.api.post("/api/demaster/revert", {"job": first})
+        self.assertIn("forget", str(c.exception))
+        self.assertIn("demaster forgotten", [e["kind"] for e in history_of(self.api)])
+        self.assertEqual(self.api.post("/api/demaster/purge", {})[1]["reverted"], [])           # a forgotten one is not purged
+        # Purge: a demaster in place is reverted, the modlist as before it.
+        (ch._jobs_dir() / first / "forgotten.json").unlink()                                    # as if it had never been forgotten
+        ch._jobs_changed()
+        self.mo2_running = True
+        got = self.api.post("/api/demaster/purge", {})[1]
+        self.assertEqual((got["reverted"], got["left"]), ([], [first]))                         # MO2 open: nothing was done
+        self.assertEqual(snapshot(self.root), now)
+        self.mo2_running = False
+        got = self.api.post("/api/demaster/purge", {})[1]
+        self.ready()
+        self.assertEqual((got["reverted"], got["left"]), ([first], []))
+        self.assertIn("1 reverted", got["text"])
+        self.assertEqual(next(j for j in ch.demaster_jobs() if j["job"] == first)["state"], "reverted")
+        m = model.build(instance.load(self.root))
+        self.assertTrue(m.instance.mod("Bramble").enabled)
+        self.assertEqual(m.issues, [])
+
     def test_the_mods_pieces_are_taken_out_of_tailors_saved_outfits_with_the_demaster(self) -> None:
         """MT103, the owner: "such logic can be added to modtrap to know it can be ignored or removed (removed as part
         of demaster)?" A piece Tailor passes over is offered to be taken out though nothing in the file is left to the

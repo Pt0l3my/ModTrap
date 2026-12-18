@@ -626,6 +626,30 @@ class PageTests(unittest.TestCase):
         self.assertIn('if (state.dmChain !== "tools" && !st.moves) state.placesFor = "";', self.js)
         self.assertRegex(self.css, r"table\.places \{[^}]*table-layout: fixed")
 
+    def test_search_boxes_clear_with_a_press_and_the_updates_bar_stays_in_sight(self):
+        """MT108, the owner: "add clear button to modlist and update page search bar", and "make search bar and
+        header to scroll with page on update page (like it does on modlist page)"."""
+        self.assertIn('for (const id of ["mods-search", "plugins-search", "add-search", "transfer-find-from", "transfer-find-into"]) clearable($(id));', self.js)
+        self.assertIn('el("div", { class: "chips" }, clearable(search),', self.js)
+        self.assertIn('x.addEventListener("click", () => { input.value = ""; show(); input.dispatchEvent(new Event("input", { bubbles: true })); input.focus(); });', self.js)
+        self.assertIn('box.replaceChildren(el("div", { class: "card" }, upbar, shown || seps.length ? table', self.js)
+        self.assertRegex(self.css, r"#updates-list \.upbar \{ position: sticky; top: 0;")
+        self.assertIn("#updates-list table.updates thead th { top: var(--upbar, 0px); }", self.css)
+
+    def test_the_library_bar_purges_the_demasters_and_resets_the_probe_each_asking_first(self):
+        """MT108, the owner: "add a button to purge demaster to the header (with confirmation pop up …) and also a
+        remove demaster pack", "also add button to reset probe, so it can be done again"."""
+        for id_ in ("dm-purge", "probe-reset"):
+            self.assertIn('id="%s"' % id_, self.html)
+        self.assertIn('const r = await settledApi("/api/demaster/purge", {});', self.js)
+        self.assertIn('try { await api("/api/demaster/forget", { job: j.job });', self.js)
+        self.assertIn('try { state.probe = await api("/api/probe/reset", {});', self.js)
+        for fn in ("purgeDemasters", "forgetDemaster", "resetProbe"):
+            body = self.js[self.js.index("async function %s(" % fn):]
+            body = body[:body.index("\n}\n")]
+            self.assertIn("await modalBox(", body)                       # each asks first
+        self.assertIn('/api/demaster/purge', self.js[self.js.index("const NEEDS_MO2_CLOSED"):self.js.index("const NEEDS_MO2_FREE")])
+
     def test_a_transfer_is_shown_as_it_goes_one_line_for_each_mod(self):
         """MT89, the owner: "So the users can see how each mod gets transferred on that page?" """
         self.assertIn('id="transfer-show"', self.html)

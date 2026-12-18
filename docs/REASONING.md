@@ -197,6 +197,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 172 | 2026-12-11 | Eight lines of an outfit framework's file were left to the owner; the stutter after 0.3.92; the queued items built | FACT | #steps #scanner #settings #page #stutter #mo2 #install |
 | 173 | 2026-12-11 | "Plugin files just showed into the bottom": who moved them, and what a place is | FACT | #demaster #loadorder #install #transfer #mo2 #page |
 | 174 | 2026-12-12 | Three requests for the Updater, queued: what each is read as, and what is not known | DECIDED | #updates #updater #installer #loadorder #decisions |
+| 175 | 2026-12-18 | "Purge" and "remove the pack": what each was read as, by the owner's own answer | DECIDED | #page #demaster #probe #updates #search |
 
 ## Entries
 
@@ -4902,3 +4903,23 @@ them; the addresses were read by a session that can), and the time the second pa
   MT107 queues both and asks.
 - METHOD. Each item is recorded with the reading made of it and what is still to be found out, so that the
   build starts from the record and the owner can correct a reading before anything is built on it.
+
+### 175. "Purge" and "remove the pack": what each was read as, by the owner's own answer
+
+`2026-12-18` · DECIDED · `#page #demaster #probe #updates #search` · refs: MT108, MT87, MT66, WHY§81, WHY§83, DESIGN§60
+
+- The owner asked for four things; two were open to readings. ModTrap asked, with a recommendation, before
+  building: what "purge demaster" does, and what "remove demaster pack" does that Revert does not.
+- DECIDED by the owner. Purge: every demaster undone, as its Revert does. Remove: the owner's own words, "if the
+  user deletes a modlist then reinstall it modtrap does not know about it. this button would simply remove the
+  demaster information that it was done". So removing changes nothing in the modlist; it is named "Forget" on
+  the page, which says what it does, and its question says that Revert is what takes changes out.
+- FACT (the code). The purge is the Reverts one after another, from the server, newest first: each Revert reads
+  the modlist again in the background, and the next cannot start until that reading is done, so the purge waits
+  for it (at most ten minutes). A Revert that leaves plugins out of their places (WHY§83) is finished before the
+  next. MO2 open stops it at the first, with nothing changed.
+- FACT (the browser, Chromium, the invented list). On the Updates list the column titles already stood still as
+  the list scrolled; the filters and the search went away with the list. Now the bar stands at the top and the
+  titles under it, at whatever height the bar wraps to (measured on the page as it is drawn).
+- METHOD. Asking cost one question and saved building the wrong "remove": the reading recommended (take the pack
+  out and the mods back on) was not what the owner meant.

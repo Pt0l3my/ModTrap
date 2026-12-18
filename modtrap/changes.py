@@ -33,8 +33,12 @@ TOOL_KEEP_BYTES = 1024 * 1024 * 1024   # and this much in all; a larger one is t
 PATHS = ("/api/add/plan", "/api/add/run", "/api/add/revert", "/api/separator/add", "/api/transfer/place", "/api/steps/settings/fix",
          "/api/list/set", "/api/list/move", "/api/list/rename", "/api/list/uninstall", "/api/list/undo", "/api/list/plugins/set", "/api/list/plugins/move",
          "/api/list/plugins/group", "/api/demaster/plan", "/api/demaster/start", "/api/demaster/install", "/api/demaster/revert",
-         "/api/demaster/drop", "/api/demaster/retire", "/api/demaster/places", "/api/jobs/clear",
-         "/api/probe/start", "/api/probe/stop", "/api/probe/cleanup")
+         "/api/demaster/drop", "/api/demaster/retire", "/api/demaster/places", "/api/demaster/purge", "/api/demaster/forget",
+         "/api/jobs/clear", "/api/probe/start", "/api/probe/stop", "/api/probe/cleanup", "/api/probe/reset")
+
+
+FORGOTTEN = "forgotten.json"          # in a demaster's folder: the owner said to forget it (MT108)
+PURGE_WAIT = 600.0                    # seconds the purge waits for the modlist to be read again after a Revert
 
 
 class Changes:
@@ -115,6 +119,29 @@ class Changes:
         left = self.probe.clean_up_again()
         api.open(api.folder, api.profile or None, session=api.session)
         return {"left": left}
+
+    def probe_reset(self, body: dict) -> dict:
+        """Forgets that the probe passed on this modlist (MT108), so that it is made again before the next real job.
+        Its record is moved aside in the session's folder, never deleted. Nothing in the modlist changes."""
+        api = self.api
+        with self._lock:
+            if api.session is None:
+                raise Bad("no modlist is open")
+            if self.probe is not None and self.probe.state == "working":
+                raise Bad("the probe is running; wait for it to end")
+            sdir = api.store.dir(api.session.id)
+            kept = sdir / "probe.json"
+            was = kept.is_file()
+            if was:
+                aside = sdir / ("probe-reset-%s.json" % time.strftime("%Y%m%d-%H%M%S"))
+                try:
+                    os.replace(kept, aside)
+                except OSError as e:
+                    raise Bad("the probe's record could not be set aside: %s" % logbook.why(e)) from None
+            self.probe = None
+            history.History(sdir).add("probe reset", why="the owner asked", had=was)
+            log.info("the probe's result was set aside%s: it is made again before the next demaster", "" if was else " (there was none)")
+        return self.probe_public()
 
     def probe_public(self) -> dict:
         api = self.api
@@ -1239,6 +1266,72 @@ class Changes:
         api.open(api.folder, api.profile or None, session=api.session)
         return {"moved": back, "text": "%d plugin(s) are back at their places in the load order." % len(back)}
 
+    def demaster_forget(self, body: dict) -> dict:
+        """Forgets a demaster (MT108): ModTrap no longer counts it as in place, shows it in the Library or offers its
+        Revert. For a modlist deleted and installed anew, where the demaster's changes are gone though ModTrap's
+        record is not. Nothing in the modlist changes; the job's folder and the History stay."""
+        api = self.api
+        name = body.get("job")
+        if not isinstance(name, str) or not re.fullmatch(r"demaster-[0-9]{8}-[0-9]{6}(-[0-9]+)?", name):
+            raise Bad("that is not one of this session's demasters")
+        with self._lock:
+            work = self._jobs_dir() / name
+            if not (work / "installed.json").is_file():
+                raise Bad("that demaster was never put in place")
+            try:
+                if safe.Safe(work / "safe").reverted:
+                    raise Bad("that demaster has been put back already: there is nothing to forget")
+            except safe.Refused:
+                pass
+            if self.dm is not None and self.dm.dir.name == name:
+                self.dm, self.dm_state, self.dm_check = None, "", None
+            try:
+                paths.write_atomic(work / FORGOTTEN, (json.dumps({"when": time.strftime("%Y-%m-%dT%H:%M:%S")}) + "\n").encode("utf-8"))
+            except OSError as e:
+                raise Bad("the demaster could not be forgotten: %s" % logbook.why(e)) from None
+            self._jobs_changed()
+            self.__dict__.pop("_places_seen", None)
+            history.History(api.store.dir(api.session.id)).add("demaster forgotten", job=name, why="the owner asked: its changes are no longer in the modlist")
+            log.info("the demaster %s is forgotten: ModTrap no longer counts it as in place; nothing in the modlist was changed", name)
+        return self.demaster_public()
+
+    def demaster_purge(self, body: dict) -> dict:
+        """Takes out every demaster that is in place, newest first, each by its own Revert (MT108): the modlist as
+        it was before any of them. After each the modlist is read again, and a Revert that left plugins out of
+        place is finished. Stops at the first that cannot be reverted, and says which."""
+        api = self.api
+        jobs = [j["job"] for j in self.demaster_jobs() if j["state"] == "installed"]
+        if not jobs:
+            return {"reverted": [], "left": [], "text": "No demaster is in place."}
+        done: list[str] = []
+        said: list[str] = []
+        for name in sorted(jobs, reverse=True):
+            try:
+                self._purge_ready()
+                r = self.demaster_revert({"job": name})
+                self._purge_ready()
+                j = next((x for x in self.demaster_jobs() if x["job"] == name), None)
+                if j is not None and (j["unfinished"] or j["left_behind"]):
+                    self.demaster_revert({"job": name, "finish": True})
+                    self._purge_ready()
+            except Bad as e:
+                left = [n for n in sorted(jobs, reverse=True) if n not in done]
+                log.warn("the purge stopped at %s: %s", name, e)
+                return {"reverted": done, "left": left, "text": "%d demaster(s) reverted; it stopped at %s: %s" % (len(done), name, e)}
+            done.append(name)
+            said += [logbook.mask(n) for n in (r.get("notes") or [])]
+        log.info("purged: %d demaster(s) reverted, newest first: %s", len(done), ", ".join(done))
+        return {"reverted": done, "left": [], "notes": said[:20],
+                "text": "Every demaster is taken out: %d reverted, newest first." % len(done)}
+
+    def _purge_ready(self) -> None:
+        end = time.monotonic() + PURGE_WAIT
+        while time.monotonic() < end:
+            if self.api.status == "ready" and not self.api.unsettled():
+                return
+            time.sleep(0.1)
+        raise Bad("the modlist was not read again in time")
+
     def demaster_jobs(self) -> list[dict]:
         """The demasters this session put in place, newest first."""
         try:
@@ -1266,6 +1359,15 @@ class Changes:
                 reverted = bool(safe.Safe(d / "safe").reverted)
             except safe.Refused:
                 reverted = False
+            forgotten = (d / FORGOTTEN).is_file()
+            if forgotten and not reverted:
+                if d.name in hidden:
+                    continue
+                out.append({"job": d.name, "when": data.get("when", ""), "mods": data.get("mods", []),
+                            "mod_name": done.get("mod", ""), "plugins": done.get("plugins", []),
+                            "disabled": done.get("disabled", []), "deactivated": done.get("deactivated", []),
+                            "state": "forgotten", "retired": [], "stale": [], "remade": [], "unfinished": [], "left_behind": []})
+                continue
             # Only the newest demaster is looked at: an older one's plugins are a later one's business. A Revert that
             # left plugins out of their places stays on the list, cleared or not, until it is finished (WHY§83).
             unfinished = self._unfinished(d, done) if reverted and newest else []
@@ -1306,7 +1408,7 @@ class Changes:
                     data = json.loads(f.read(16 * 1024 * 1024).decode("utf-8"))
                 with open(d / "installed.json", "rb") as f:
                     done = json.loads(f.read(16 * 1024 * 1024).decode("utf-8"))
-                if safe.Safe(d / "safe").reverted:
+                if safe.Safe(d / "safe").reverted or (d / FORGOTTEN).is_file():
                     continue
             except (OSError, ValueError, safe.Refused):
                 continue
@@ -1562,6 +1664,8 @@ class Changes:
             the_safe = safe.Safe(work / "safe")
             if the_safe.reverted:
                 raise Bad("that demaster has been put back already")
+            if (work / FORGOTTEN).is_file():
+                raise Bad("ModTrap was told to forget that demaster: it no longer reverts it")
             try:
                 what = the_safe.revert(False)
             except safe.Refused:
@@ -1903,6 +2007,12 @@ class Changes:
             return self.settings_fix(body)
         if path == "/api/demaster/places":
             return self.places_back(body)
+        if path == "/api/demaster/purge":
+            return self.demaster_purge(body)
+        if path == "/api/demaster/forget":
+            return self.demaster_forget(body)
+        if path == "/api/probe/reset":
+            return self.probe_reset(body)
         if path == "/api/separator/add":
             return self.separator(body)
         if path == "/api/list/set":

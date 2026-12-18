@@ -30,7 +30,7 @@ function fresh(elem, key) {
 const state = { status: "none", mods: [], plugins: [], picked: new Set(), logAfter: 0, loaded: "", details: new Map() };
 
 // What changes MO2's lists must find MO2 closed: an open MO2 holds them in memory and writes its own back.
-const NEEDS_MO2_CLOSED = new Set(["/api/updater/revert", "/api/demaster/install", "/api/demaster/revert",
+const NEEDS_MO2_CLOSED = new Set(["/api/updater/revert", "/api/demaster/install", "/api/demaster/revert", "/api/demaster/purge",
   "/api/probe/start", "/api/probe/cleanup"]);
 
 // A change made at once to MO2's lists or its mods folder (a tick, a move, a rename, an install, an uninstall, an
@@ -1553,7 +1553,7 @@ function renderUpdates(listOnly) {
       ...(known ? [pick("origin", "list", "The list's own", d.origins.list), pick("origin", "added", "Added afterwards", d.origins.added)] : []),
       pick("origin", "modtrap", "Installed by ModTrap", d.origins.modtrap),
       known ? null : el("span", { class: "dim small", text: "Give the modlist's Wabbajack file above to tell the list's own mods from the ones added afterwards." })),
-    el("div", { class: "chips" }, search, el("label", { for: "up-on" }, onlyOn, " enabled mods only"), foldAll, unfoldAll)];
+    el("div", { class: "chips" }, clearable(search), el("label", { for: "up-on" }, onlyOn, " enabled mods only"), foldAll, unfoldAll)];
   const star = starNumber(f.text || "");                   // *138: the mod with priority 138, the list not narrowed (MT60)
   const text = star === null ? (f.text || "").trim().toLowerCase() : "";
   const filtering = !!(f.state || f.origin || f.on || f.fav || text);
@@ -1639,16 +1639,28 @@ function renderUpdates(listOnly) {
   colSetup(table);                                          // its kept widths and order, before it is shown
   const how = sort.key === "priority" ? (sort.desc ? "highest priority first, under their separators" : "in the modlist's own order: lowest priority first, under their separators")
     : "sorted by " + { mod: "name", from: "where they come from", version: "installed version", update: "update state" }[sort.key] + (sort.desc ? ", descending" : ", ascending") + "; click “Priority” for the modlist's own order";
-  box.replaceChildren(el("div", { class: "card" }, ...bar,
+  // The filters and the search stay in sight as the list is scrolled (MT108), the columns' titles right under them.
+  const upbar = el("div", { class: "upbar" }, ...bar,
     el("p", { class: "dim small", text: num(shown) + " of " + num(d.rows.length) + " mods shown, " + how + "." }),
     star !== null ? el("p", { class: "dim small", text: !Number.isFinite(star) ? "A star and a number, like *138, goes to the mod with that priority."
       : body.querySelector("tr.jump") ? "Priority " + star + ": “" + body.querySelector("tr.jump").dataset.mod + "”."
-      : "No mod shown here has priority " + star + (d.rows.some((r) => r.priority === star) ? ": the filters hide it." : " (a separator, or a mod without a source to ask).") }) : null,
-    shown || seps.length ? table : el("p", { class: "dim", text: "No mod matches." })));
+      : "No mod shown here has priority " + star + (d.rows.some((r) => r.priority === star) ? ": the filters hide it." : " (a separator, or a mod without a source to ask).") }) : null);
+  box.replaceChildren(el("div", { class: "card" }, upbar, shown || seps.length ? table : el("p", { class: "dim", text: "No mod matches." })));
+  upbarWatch(upbar);
   const went = body.querySelector("tr.jump");
   if (!went) state.upJumped = "";
   else if (state.upJumped !== "*" + star) { state.upJumped = "*" + star; went.scrollIntoView({ block: "center" }); }
   bottomIfDue();
+}
+
+// The columns' titles of the Updates list stand right under its bar, whatever height the bar wraps to.
+const upbarSeen = typeof ResizeObserver === "function" ? new ResizeObserver((es) => {
+  for (const e of es) { const box = $("updates-list"); if (box) box.style.setProperty("--upbar", Math.ceil(e.target.getBoundingClientRect().height) + "px"); }
+}) : null;
+function upbarWatch(bar) {
+  if (upbarSeen) { upbarSeen.disconnect(); upbarSeen.observe(bar); }
+  const box = $("updates-list");
+  if (box) box.style.setProperty("--upbar", Math.ceil(bar.getBoundingClientRect().height) + "px");
 }
 
 function renderState(s) {
@@ -2025,10 +2037,20 @@ function libraryKeep() {
 }
 // The library's card stands first on its tab, above the demasters in place and the ticked mods' own cards. It is
 // drawn anew only when something it shows has changed.
+function purgeButton() {
+  const b = $("dm-purge"), n = ((state.demaster || {}).jobs || []).filter((j) => j.state === "installed").length;
+  if (!b) return;
+  b.disabled = !n || !state.changes || !!state.dmPurging || !!state.dmChain;
+  b.textContent = state.dmPurging ? "Purging…" : "Purge demasters…";
+  b.title = !state.changes ? NO_CHANGES : !n ? "No demaster is in place on this modlist." : state.dmChain ? "Wait until the demaster that is going has ended."
+    : "Takes out the " + plural(n, "demaster") + " in place on this modlist, newest first, each by its own Revert. Asks first.";
+  $("probe-reset").disabled = !state.changes || (state.probe || {}).state === "working";
+}
 function renderLibrary() {
+  purgeButton();
   const box = $("library");
   const lib = (state.demaster || {}).library || {};
-  const key = JSON.stringify([lib, [...state.picked], !!state.changes, !!(state.session && state.session.locked), toolGoing(state.tool),
+  const key = JSON.stringify([lib, [...state.picked], !!state.changes, mo2Open(), ((state.demaster || {}).jobs || []).map((j) => j.job + j.state), !!(state.session && state.session.locked), toolGoing(state.tool),
     state.dmChain === "tools" ? [state.toolsNow || "", state.toolsTitle || "", state.toolsQueue || null] : 0]);
   if (key === state.libKey) return;
   state.libKey = key;
@@ -2079,6 +2101,17 @@ function libraryCard() {
     const go = el("button", { type: "button", text: "Add a mod on Pick mods" });
     go.addEventListener("click", () => showTab("pick"));
     card.append(el("p", { class: "dim" }, "Nothing is waiting. ", go));
+  }
+  const packs = ((state.demaster || {}).jobs || []).filter((j) => j.state === "installed");
+  if (packs.length) {
+    card.append(el("h3", { text: "Demasters in place: " + packs.length }));
+    card.append(el("ul", { class: "liblist" }, ...packs.map((j) => {
+      const rv = el("button", { type: "button", text: "Revert…", disabled: !canChange(), title: canChange() ? REVERT_WITH_MO2 : whyNot() });
+      rv.addEventListener("click", async () => { if (await confirmBox(REVERT_ASKS)) revertDemaster(j.job); });
+      const fg = el("button", { type: "button", text: "Forget…", disabled: !state.changes, title: "ModTrap forgets this demaster; nothing in the modlist changes. For a modlist deleted and installed again." });
+      fg.addEventListener("click", () => forgetDemaster(j));
+      return el("li", {}, el("b", { text: "“" + j.mod_name + "”" }), el("span", { class: "dim", text: "  " + String(j.when || "").replace("T", " ") + " · " + (j.mods || []).join(", ") + "  " }), rv, " ", fg);
+    })));
   }
   if (done.size || (lib.tools || []).length) {
     card.append(el("h3", { text: "The tools" }));
@@ -2463,6 +2496,42 @@ function unfinishedCard(j) {
     ...parts,
     el("p", {}, state.changes ? finishButton(j, () => renderDemaster(true), n ? "Put them back in place" : "Tidy it away") : null, el("span", { class: "dim", text: "  Close MO2 first. Nothing is deleted; the change is in the history." })));
 }
+// "Purge demasters…" (MT108): every demaster in place is taken out, newest first, each by its own Revert.
+async function purgeDemasters() {
+  const placed = ((state.demaster || {}).jobs || []).filter((j) => j.state === "installed");
+  if (!placed.length) { toast("No demaster is in place on this modlist."); return; }
+  if (!await modalBox("Take out every demaster in place on this modlist?\n\n" + placed.map((j) => "• “" + j.mod_name + "”, " + String(j.when || "").replace("T", " ") + ": " + (j.mods || []).join(", ")).join("\n") +
+      "\n\nEach is reverted, newest first, exactly as its own Revert does: ModTrap's mod is taken out of the mod list, the mods it disabled are enabled again, the patches it switched off are switched on, and the tools' output and settings files it kept are put back. The modlist is then as it was before any of them. Every change is in the History.",
+      { yes: "Purge " + (placed.length === 1 ? "it" : "all " + placed.length), no: "Not now", wide: true })) return;
+  state.dmPurging = true; renderDemaster(true);
+  try {
+    const r = await settledApi("/api/demaster/purge", {});
+    toast(r.text + ((r.notes || []).length ? " Not done: " + r.notes.join("; ") + "." : ""));
+  } catch (e) { toast(e.message); }
+  state.dmPurging = false;
+  state.dmPlan = null; state.dmChain = ""; state.dmWait = null; state.placesFor = "";
+  state.historyText = ""; state.dmText = ""; state.gen = (state.gen || 0) + 1;
+  await tick(); renderDemaster(true);
+}
+// "Forget" (MT108): ModTrap's record of a demaster goes, and nothing in the modlist changes. For a modlist deleted and
+// installed again, whose demaster's changes are gone while ModTrap still counts it as in place.
+async function forgetDemaster(j) {
+  if (!await modalBox("Forget the demaster “" + j.mod_name + "” of " + String(j.when || "").replace("T", " ") + " (" + (j.mods || []).join(", ") + ")?\n\n" +
+      "ModTrap then no longer counts it as in place: it leaves the Library, and its Revert is no longer offered. Nothing in the modlist is changed: not ModTrap's mod, not the mods it disabled, not the load order.\n\n" +
+      "For a modlist you deleted and installed again, where this demaster's changes are gone. If they are still in the modlist, Revert is what takes them out.", { yes: "Forget it", no: "Not now", wide: true })) return;
+  try { await api("/api/demaster/forget", { job: j.job }); toast("Forgotten: “" + j.mod_name + "”. Nothing in the modlist was changed."); } catch (e) { toast(e.message); }
+  state.historyText = ""; state.dmText = ""; state.libKey = ""; state.stepsText = ""; state.stepsKey = "";
+  await tick(); pollHistory(); renderLibrary();
+}
+// "Reset the probe…" (MT108): the probe's pass is set aside, and it is made again before the next demaster.
+async function resetProbe() {
+  if ((state.probe || {}).state === "working") { toast("The probe is running; wait for it to end."); return; }
+  if (!await modalBox("Reset the probe?\n\nModTrap forgets that the probe passed on this modlist. No demaster can be made until it has passed again: it is started from the Tools tab, or by itself the next time you press “Demaster Selected”. Nothing in the modlist is changed; the old result is kept in the session's folder.",
+      { yes: "Reset it", no: "Not now" })) return;
+  try { state.probe = await api("/api/probe/reset", {}); state.probeError = ""; state.probeText = ""; toast("The probe is reset: it is made again before the next demaster."); } catch (e) { toast(e.message); }
+  await tick(); renderProbe();
+}
+
 async function revertDemaster(job) {
   let said = "";
   try { said = revertSaid(await api("/api/demaster/revert", { job: job })); state.dmError = ""; }
@@ -2730,7 +2799,7 @@ async function pollHistory() {
         const stands = j.state === "installed" || j.state === "added";
         const what = j.what === "add" ? "added" : "demastered";
         const tr = el("tr", {}, el("td", { class: "c-num", text: String(j.when || "").replace("T", " ") }),
-          el("td", {}, el("span", { class: "tag " + (stands ? "good" : ""), text: stands ? what + ", in place" : j.state === "reverted" ? what + ", reverted" : "stopped" })),
+          el("td", {}, el("span", { class: "tag " + (stands ? "good" : ""), text: stands ? what + ", in place" : j.state === "reverted" ? what + ", reverted" : j.state === "forgotten" ? what + ", forgotten" : "stopped" })),
           el("td", { text: (j.mods || []).join(", ") }),
           el("td", { class: "dim", text: j.what === "add" ? "plugins: " + ((j.plugins || []).join(", ") || "none")
             : "new plugins in “" + j.mod_name + "”: " + ((j.plugins || []).join(", ") || "none") + " · disabled: " + ((j.disabled || []).join(", ") || "none") + " · deactivated: " + plural((j.deactivated || []).length, "patch", "patches") }));
@@ -2745,6 +2814,11 @@ async function pollHistory() {
             await tick(); pollHistory();
           });
           cell.append(undo);
+          if (j.what !== "add") {
+            const forget = el("button", { type: "button", text: "Forget…", title: "ModTrap forgets this demaster; nothing in the modlist changes. For a modlist deleted and installed again." });
+            forget.addEventListener("click", () => forgetDemaster(j));
+            cell.append(" ", forget);
+          }
         }
         if (j.what !== "add" && ((j.unfinished || []).length || (j.left_behind || []).length) && d.can_change) {
           cell.append(el("div", { class: "dim", text: (j.unfinished || []).length ? plural(j.unfinished.length, "plugin") + " left out of place" : "ModTrap's own mod left behind" }),
@@ -5456,6 +5530,22 @@ async function jobFile(name, det, list) {
 
 async function pollJob() {
   try { const d = await api("/api/job"); state.job = d.job; renderJob(d.job); renderSteps(); demasterChain(); } catch (e) { /* next round */ }
+}
+
+// A search box with a button that empties it (MT108): Firefox draws none of its own. The box is told it changed, as
+// typing would, so whatever filters by it filters anew; the button shows only while there is something to clear.
+function clearable(input) {
+  if (!input || input.dataset.clearable) return input;
+  input.dataset.clearable = "1";
+  const x = el("button", { type: "button", class: "clearx", title: "Clear the search", "aria-label": "Clear the search", text: "×" });
+  const wrap = el("span", { class: "clearwrap" });
+  input.replaceWith(wrap);
+  wrap.append(input, x);
+  const show = () => wrap.classList.toggle("has", !!input.value);
+  input.addEventListener("input", show);
+  x.addEventListener("click", () => { input.value = ""; show(); input.dispatchEvent(new Event("input", { bubbles: true })); input.focus(); });
+  show();
+  return wrap;
 }
 
 // --- the Steps tab (DESIGN§14) --------------------------------------------------------------------------------------
@@ -8206,7 +8296,10 @@ document.addEventListener("keydown", (ev) => {
 });
 const later = (fn) => { let timer; return () => { clearTimeout(timer); timer = setTimeout(fn, 120); }; };      // each box its own wait: the split view shows two
 $("mods-search").addEventListener("input", later(filterMods));
+$("dm-purge").addEventListener("click", purgeDemasters);
+$("probe-reset").addEventListener("click", resetProbe);
 $("plugins-search").addEventListener("input", later(filterPlugins));
+for (const id of ["mods-search", "plugins-search", "add-search", "transfer-find-from", "transfer-find-into"]) clearable($(id));
 // Enter in a search box goes to its star-number again, after the list was scrolled away from it.
 $("mods-search").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { (state.jumped || {}).mods = ""; filterMods(); } });
 $("plugins-search").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { (state.jumped || {}).plugins = ""; filterPlugins(); } });

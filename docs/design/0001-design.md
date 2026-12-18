@@ -1885,3 +1885,28 @@ so in the History and with its undo; MO2 closed (MT71).
 **The page.** `placesTable(it)` draws a mod's plugins; the step's button calls `placesBack`. `placesAuto(d)` calls
 it by itself while `state.placesFor` names the demaster in place: set when the page's own chain has put a
 demaster in place, dropped once the places are right and the tools in a row are over.
+
+## 60. Clearing a search; the Updates bar; purge, forget, reset the probe (MT108, WHY§175)
+
+**Clearing.** `clearable(input)` puts a search box in a `span.clearwrap` with a button `.clearx` that shows while
+the box has text, empties it, sends it an `input` event and gives it the focus. Used for `mods-search`,
+`plugins-search`, `add-search`, `transfer-find-from`, `transfer-find-into` and the Updates list's own search.
+
+**The Updates bar.** The filters, the search and the line under them are in `.upbar`, sticky at the top of the
+list's pane; the table's titles stand at `top: var(--upbar)`, set on `#updates-list` from the bar's height when
+it is drawn and whenever it changes (`upbarWatch`, a `ResizeObserver`).
+
+**Purge.** `Changes.demaster_purge`, route `/api/demaster/purge`: the demasters in place, newest first; for each,
+`_purge_ready` (the modlist read and ModTrap settled, at most `PURGE_WAIT` seconds), `demaster_revert`, ready again,
+and `demaster_revert(finish)` where the job then has `unfinished` or `left_behind`. `{reverted, left, text,
+notes}`; it stops at the first refusal. Page: `#dm-purge` on the Library tab's bar, `purgeDemasters()`, MO2 closed
+first (`NEEDS_MO2_CLOSED`).
+
+**Forget.** `Changes.demaster_forget`, route `/api/demaster/forget` `{job}`: writes `forgotten.json` in the job's
+folder and a History entry "demaster forgotten". `demaster_jobs` gives such a job the state `forgotten`; the
+library passes it over; `_placed` never finds it; its Revert is refused; `jobs_clear` clears it. Page:
+`forgetDemaster(j)`, a "Forget…" button beside Revert in the Library's "Demasters in place" and the History's jobs.
+
+**Reset the probe.** `Changes.probe_reset`, route `/api/probe/reset`: `probe.json` moved aside to
+`probe-reset-<time>.json`, the probe in hand dropped, a History entry "probe reset"; refused while the probe runs.
+Page: `#probe-reset`, `resetProbe()`.
