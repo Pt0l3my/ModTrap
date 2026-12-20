@@ -353,7 +353,7 @@ def _edition_of(word: str, game: dict | None) -> bool | None:
     return v[:2] >= (1, 6) if word == "ae" else v[:2] <= (1, 5) if word == "se" else None
 
 
-def same_line(own: dict | None, cand: dict, game: dict | None = None, own_label: str = "") -> tuple[bool | None, str]:
+def same_line(own: dict | None, cand: dict, game: dict | None = None, own_label: str = "", own_version: str = "") -> tuple[bool | None, str]:
     """Is the file `cand` a newer version of the installed file `own` (MT109)? (True, "") it may be; (False, why) it
     is another file of the mod; (None, why) it cannot be told. Nexus files of one group, or a chain from one to the
     other, are no proof of it: an author can file the edition for another game, or an optional file, as a new
@@ -380,10 +380,14 @@ def same_line(own: dict | None, cand: dict, game: dict | None = None, own_label:
         return False, "it is %s, and the installed file is %s: another file of the mod, not a newer version of it" % (
             "an " + words.get(str(cand["state"]), "other file") if words.get(str(cand["state"]), "o")[0] in "aeiou" else "a " + words.get(str(cand["state"]), "other file"),
             "an " + words.get(str(own["state"]), "") if words.get(str(own["state"]), "o")[0] in "aeiou" else "a " + words.get(str(own["state"]), ""))
-    if own is not None and own.get("version") and cand.get("version"):
-        o = order(own["version"], cand["version"])
+    # The installed file's version as its page states it; where the page no longer lists that file, the mod's own
+    # version as MO2 or its name records it (MT110).
+    mine_v = (own or {}).get("version") or own_version
+    if mine_v and cand.get("version"):
+        o = order(mine_v, cand["version"])
         if o is not None and o >= 0:
-            return False, "its version, %s, is %s the installed file's, %s" % (cand["version"], "the same as" if o == 0 else "lower than", own["version"])
+            return False, "its version, %s, is %s the installed %s, %s" % (cand["version"], "the same as" if o == 0 else "lower than",
+                                                                          "file's" if (own or {}).get("version") else "mod's", mine_v)
     if unknown:
         return None, unknown
     return True, ""
@@ -465,11 +469,42 @@ def nexus_verdict(row: dict, kept: dict | None, game: dict | None = None) -> dic
     unsure_why = ""
     passed: list[str] = []                       # files a group or a chain offered that are not the installed one's newer version
 
+    mine_set = set(installed)
+    # A mod whose records name a current file of its page and older ones besides (MO2 keeps every file a mod was
+    # installed from): it holds the current one, and the older ones say nothing of it (MT110).
+    # An older one is left out only where the current one is its own newer version: what replaced it by the page's
+    # word, a file of its group, or a main file or update of a higher version; an older main beside an optional
+    # file still speaks for itself.
+    def _successors(i: int) -> set:
+        seen, at = set(), i
+        while at in chain and chain[at][1] not in seen:
+            at = chain[at][1]
+            seen.add(at)
+        return seen
+
+    def _replaced_by_installed(i: int) -> bool:
+        if _successors(i) & mine_set:
+            return True
+        own = files.get(i)
+        for j in mine_set:
+            f = files.get(j)
+            if j == i or f is None or f["state"] not in active:
+                continue
+            if own is not None and own["group"] and f["group"] == own["group"]:
+                return True
+            if f["state"] in (1, 2) and (own is None or (own["version"] and f["version"] and order(own["version"], f["version"]) == -1)) \
+                    and same_line(own, f, game)[0] is not False and own is not None:
+                return True
+        return False
+
+    if any(i in files and files[i]["state"] in active for i in installed):
+        installed = [i for i in installed if (i in files and files[i]["state"] in active) or not _replaced_by_installed(i)] or installed
+
     def judge(own: dict | None, cand: dict | None) -> dict | None:
         nonlocal unsure, unsure_why
-        if cand is None:
-            return None
-        ok, why = same_line(own, cand, game)
+        if cand is None or cand["id"] in mine_set:
+            return None                                  # a file that is installed is no newer file of itself (MT110)
+        ok, why = same_line(own, cand, game, own_version=row.get("version") or "")
         if ok is True:
             return cand
         if why and len(passed) < 4:
@@ -504,7 +539,8 @@ def nexus_verdict(row: dict, kept: dict | None, game: dict | None = None) -> dic
             if best is None or newer["time"] > best["time"]:
                 best = newer
         elif own is None or own["state"] not in active:
-            later = next((f for f in mains if (own is None or f["time"] > own["time"]) and same_line(own, f, game)[0] is not False), None)
+            later = next((f for f in mains if (own is None or f["time"] > own["time"]) and f["id"] not in mine_set
+                          and same_line(own, f, game, own_version=row.get("version") or "")[0] is not False), None)
             if later is not None:
                 unsure, unsure_why = later, ""
     if best is not None:

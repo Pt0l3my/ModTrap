@@ -199,6 +199,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 174 | 2026-12-12 | Three requests for the Updater, queued: what each is read as, and what is not known | DECIDED | #updates #updater #installer #loadorder #decisions |
 | 175 | 2026-12-18 | "Purge" and "remove the pack": what each was read as, by the owner's own answer | DECIDED | #page #demaster #probe #updates #search |
 | 176 | 2026-12-20 | The queued items built; a VR file taken for the main file's newer version | FACT | #updates #updater #installer #loadorder #mo2 #game |
+| 177 | 2026-12-20 | "Still needs an update after an update": the installed version taken for a newer one | LIKELY | #updates #updater #mo2 |
 
 ## Entries
 
@@ -4958,3 +4959,20 @@ them; the addresses were read by a session that can), and the time the second pa
 - NOT TRIED on the owner's PC: all of it. The edition words are a short list; a word ModTrap does not know is no
   test. The game's version is read the way Windows shows it in a file's properties; a program file packed so that
   its resources cannot be read gives none, and then nothing is suggested and the edition test says "Unclear".
+
+### 177. "Still needs an update after an update": the installed version taken for a newer one
+
+`2026-12-20` · LIKELY · `#updates #updater #mo2` · refs: MT109, MT110, MO01§13, MO01§20, DESIGN§62
+
+- The owner: a mod at 1.3.1, added by ModTrap's Updater, still shown as "Update out" to a file of version 1.3.1,
+  uploaded the day before. No session file came with it.
+- FACT (the code at 0.3.96). The Updater writes the new file's number in the mod's records (`sources.own_record`),
+  so the row names that file. `nexus_verdict` followed each named file to what replaced it and judged the candidate
+  by `same_line`, whose version test compared it with the installed file's page entry only: where that entry had no
+  version, or was gone, the test said nothing. Nothing stopped a candidate from being an installed file either.
+- LIKELY. The author uploaded 1.3.1 again as a new file, filed as replacing the installed one, whose entry gave no
+  version or was archived out of the list. The other path, a mod whose records name an older and a newer file,
+  happens after a merge in MO2 (MO01§20), not after ModTrap's Updater; it is covered too.
+- Both reproduced with invented files: the code at 0.3.96 says "update", the fix says "current"; a truly newer file
+  stays an update.
+- DECIDED (MT110).

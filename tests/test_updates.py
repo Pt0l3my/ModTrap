@@ -745,6 +745,26 @@ class Verdicts(unittest.TestCase):
         # Two files installed: an update of either is an update.
         self.assertEqual(updates.nexus_verdict(self.row(files=[120, 112]), self.kept(files, chain))["state"], "update")
 
+    def test_a_mod_updated_in_place_is_current(self):
+        """MT110: MO2 keeps every file a mod was installed from; after an update it names the old file and the new."""
+        files = [(200, "Quill-4321-1-3-0.7z", "1.3.0", 4, 100), (201, "Quill-4321-1-3-1.7z", "1.3.1", 1, 200)]
+        chain = [(200, 201, "Quill-4321-1-3-0.7z", "Quill-4321-1-3-1.7z")]
+        for kept in (self.kept(files, chain), self.kept(files)):          # with the page's word of what replaced what, and without
+            for ids in ([200, 201], [201, 200]):
+                v = updates.nexus_verdict(self.row(files=ids, version="1.3.1"), kept)
+                self.assertEqual(v["state"], "current", (ids, v["text"]))
+        # The installed file no longer listed, and what replaced it is a file of the same version: no newer file.
+        v = updates.nexus_verdict(self.row(files=[199], version="1.3.1"), self.kept(files[1:], [(199, 201, "Quill-old.7z", "Quill-4321-1-3-1.7z")]))
+        self.assertEqual(v["state"], "current", v["text"])
+        # The same version uploaded again, the installed file's page entry giving no version: the mod's own speaks.
+        again = [(201, "Quill-4321-1-3-1.7z", "", 4, 200), (205, "Quill-4321-v1-3-1.7z", "v1.3.1", 1, 400)]
+        v = updates.nexus_verdict(self.row(files=[201], version="1.3.1"), self.kept(again, [(201, 205, "Quill-4321-1-3-1.7z", "Quill-4321-v1-3-1.7z")]))
+        self.assertEqual(v["state"], "current", v["text"])
+        # A truly newer file is still an update.
+        newer = files + [(202, "Quill-4321-1-3-2.7z", "1.3.2", 1, 300)]
+        v = updates.nexus_verdict(self.row(files=[200, 201], version="1.3.1"), self.kept(newer, chain + [(201, 202, "Quill-4321-1-3-1.7z", "Quill-4321-1-3-2.7z")]))
+        self.assertEqual((v["state"], v["newest"]), ("update", "1.3.2"))
+
     def test_a_download_from_nexus_is_known_by_the_code_its_name_ends_with(self):
         """WHY§151: a page with two main files of one version, and a download whose name states another version."""
         files = [(201, "aa/bb/0123", "1.0", 1, 1000, 7, "Lantern SE V1.0", 10, "Se1InventedA"), (202, "cc/dd/4567", "1.0", 1, 1000, 8, "Lantern AE V1.0", 10, "Ae1InventedB")]

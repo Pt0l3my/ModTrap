@@ -285,3 +285,13 @@ Read at `4ba22f0`; facts only, nothing copied.
   `[PluginPersistance]`.
 - **FACT (§18, the owner's PC).** The failing plugin's file and line are in MO2's log after its message. A Python
   plugin's name, as MO2 knows it, is what its class's `name` method returns (MO2's plugin interface).
+
+## 20. Which file numbers a mod's records keep (2026-12-20)
+
+Read at `4ba22f0`; facts only, nothing copied.
+
+- **FACT (`src/installationmanager.cpp:557-562`).** Installing into a mod folder clears its list `installedFiles`
+  unless the install is a merge into the existing mod.
+- **FACT (`src/modinforegular.cpp:943-953`, `src/organizercore.cpp:909`, `:943`).** After an install from a download,
+  the download's mod and file numbers are added to that list, at its end, once. So a mod merged from two downloads
+  names both files; a mod replaced by an install names only the newer one.

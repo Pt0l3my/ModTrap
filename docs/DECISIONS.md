@@ -143,6 +143,7 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   MT105 (a disabled mod is not shown as one to update). MT106 (the game's own version is read, and an installer's
   questions about it are answered with it). MT107 (an updated mod's plugin stands where the older version's
   stood). MT109 (a file is a newer version only if it is for this game, of the same kind, and of a higher version).
+  MT110 (a file that is installed, or one of the installed version, is never the mod's newer version).
 - **Open.** None. Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
 
@@ -3159,3 +3160,26 @@ file replaced the installed one (by the file's number): [the VR file], version 1
   3. **The version.** A file whose version is the same as, or lower than, the installed one's is not newer,
      whenever it was uploaded. Where the two versions cannot be put in order, this test says nothing.
 - A file the tests turn down is named in the row's text, with why ("not counted as newer: …").
+
+## MT110
+
+**A file that is installed, or one of the installed version, is never the mod's newer version** · *2026-12-20 · The owner's report*
+
+**Owner's words.** "effects 11 is already 1.3.1, but modtrap believes it still needs an update after an update." (The
+picture: the Updates list's row of [the mod], added by ModTrap, installed 1.3.1, "Update out", "A newer file
+replaced the installed one (by the file's number): [the mod's file], version 1.3.1".)
+
+**Settled** (WHY§177, DESIGN§62; the owner may overrule any of it):
+
+- **What went wrong.** Two paths lead to the same row, and no session file came to say which one it was:
+  1. The installed file's page entry gives no version, or the page no longer lists the file, and its author
+     uploaded the same version again as a new file. The version test (MT109) needs the installed file's version
+     and had none, so the new upload counted as newer.
+  2. The mod's records name the older file and the newer one (MO2 keeps both when a download is merged into an
+     existing mod, MO01§20). The older file's replacement was the installed newer file itself.
+- **A file that is installed is never a newer file**, of itself or of another installed file.
+- **The mod's own version stands in** for the installed file's in the version test, where the page lists no version
+  for that file or no longer lists the file: a file of the same or a lower version is not newer.
+- **A current installed file speaks for the mod.** An older installed file is left out where the current one is its
+  own newer version: what replaced it by the page's word, a file of its group, or a main file or update of a higher
+  version. An older main file beside an optional one still speaks for itself, as before.

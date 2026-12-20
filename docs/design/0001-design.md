@@ -1941,3 +1941,12 @@ hold goes `back` where it last stood (`seen.place`); for an update, a plugin the
 `Api._mo2_plugin_learn` after a message (`mo2-failing-plugin.json`); `_mo2_plugin_off` in `_launch`, MO2 closed and
 the setting `mo2_plugin_off` on (`mo2-plugin-switched.json`, a copy of the file kept); `_mo2_plugin_back` from the
 state whenever MO2 is seen closed, nothing in hand and no MO2 running. Each change in the History.
+
+## 62. An installed file is no newer file (MT110, WHY§177)
+
+`updates.nexus_verdict`: `mine_set`, every installed file number; `judge` refuses a candidate in it, and so does the
+fallback that offers a later main file for an old one. Where an installed file is current, an older installed one
+is dropped when `_replaced_by_installed`: one of its successors in the chain is installed, or an installed current
+file shares its group, or an installed main file or update of the same line has a higher version. `same_line(own,
+cand, game, own_version=)`: without the installed file's page entry, the mod's own version takes part in the version
+test.
