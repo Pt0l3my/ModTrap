@@ -650,6 +650,15 @@ class PageTests(unittest.TestCase):
             self.assertIn("await modalBox(", body)                       # each asks first
         self.assertIn('/api/demaster/purge', self.js[self.js.index("const NEEDS_MO2_CLOSED"):self.js.index("const NEEDS_MO2_FREE")])
 
+    def test_the_games_version_disabled_mods_and_an_options_fit_are_shown(self):
+        """MT105, MT106: the game chip names the game's version; a disabled mod has no update state and no button;
+        an installer's option says whether it fits the game, and why."""
+        self.assertIn('$("s-game").textContent = (s.game || "Game unknown") + (gv.version ? " " + gv.version : "") + " · profile " + s.profile;', self.js)
+        self.assertIn('disabled: ["Disabled", ""] };', self.js)
+        self.assertIn('if (!r.get || r.state === "disabled") return null;', self.js)
+        self.assertIn('text: o.suggested ? "fits your game: suggested" : "fits your game" })', self.js)
+        self.assertIn('["mo2_plugin_off", "Switch off the MO2 plugin that raises “Failed to run”, for ModTrap\'s runs only",', self.js)
+
     def test_a_transfer_is_shown_as_it_goes_one_line_for_each_mod(self):
         """MT89, the owner: "So the users can see how each mod gets transferred on that page?" """
         self.assertIn('id="transfer-show"', self.html)

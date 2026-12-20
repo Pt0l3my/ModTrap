@@ -233,7 +233,7 @@ class Updater:
                 why = updates.ask_files(row, net, store)
                 self._task(run, "find", "Nexus was asked about the mod's files now" if not why else "Nexus could not be asked now (%s): what the last scan kept is used" % why,
                            "done" if not why else "skipped")
-            v = updates.verdict(row, store)
+            v = updates.verdict(row, store, updates.game_of(m.instance))
             how = updates.how_to_get(row, v, store, bool(key_text), api.updating.premium)
             page = how.get("open") or how.get("page") or updates.page_of(row)
             if v["state"] != "update" and not page:
@@ -504,8 +504,12 @@ class Updater:
             for p in x["plugins"]:
                 if p.get("keeps") or p.get("active"):
                     self._task(run, "install", "%s: keeps its place in the load order" % p["name"])
+            # Where each plugin went, and why (MT107): the older version's place, its own last place, or a new one.
+            why = {q["name"]: (q.get("proposed") or {}).get("why", "") for q in x["plugins"]}
+            told = {q["name"]: bool(q.get("back") or q.get("takes_place_of")) for q in x["plugins"]}
             for p in done["done"]["plugins"]:
-                self._task(run, "install", "%s: active at position %s" % (p["name"], p["position"]))
+                self._task(run, "install", "%s: active at position %s%s" % (p["name"], p["position"], ", " + why[p["name"]] if told.get(p["name"]) and why.get(p["name"]) else
+                                                                           ": a plugin the older version did not have, placed as a new plugin is" if p["name"] in why else ""))
             run["job"] = done["job"]
             # The owner's setting (MT82): the older version is uninstalled too, by the uninstall of MT66.
             removed = done.get("removed") or {}

@@ -139,12 +139,10 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   install, whoever brings the file; at a demaster noted, checked, said on the Steps and Process tabs, and put
   back). MT108 (search boxes clear with a press; the Updates bar stays in sight; every demaster purged, one
   forgotten, the probe reset, each asking first).
-- **Queued for the next patch, not built yet.** MT105 (a disabled mod is not shown as one to update). MT106 (the
-  game's own version is read, and what is suggested in an update fits it). MT107 (an updated mod's plugin stands
-  exactly where the older version's stood).
-- **Begun, not finished.** MT92 (ModTrap switches the MO2 plugin that raises "Failed to run" off for its own
-  runs, and back afterwards; the owner's "yes", as read in WHY§171): 0.3.93 keeps MO2's own log when the message
-  is closed, to learn which plugin it is; the switch follows. The log has since named the plugin (WHY§173).
+  MT92 (the MO2 plugin that raises "Failed to run" switched off for ModTrap's own runs, and back afterwards).
+  MT105 (a disabled mod is not shown as one to update). MT106 (the game's own version is read, and an installer's
+  questions about it are answered with it). MT107 (an updated mod's plugin stands where the older version's
+  stood). MT109 (a file is a newer version only if it is for this game, of the same kind, and of a higher version).
 - **Open.** None. Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
 
@@ -2692,6 +2690,10 @@ cannot be read from outside MO2, and they name the program that was run (MO01§1
 part of MO2's own log with the session whenever it has closed the message (DESIGN§58). The switch is built when
 a session's file has shown which plugin fails and how MO2's log names it; until then A stands.
 
+**Note of 2026-12-20: built in 0.3.96** (DESIGN§61). As queued, and as follows:
+the plugin is learnt from MO2's log and its own file at the first message (MO01§18, MO01§19), and switched
+off before each of ModTrap's runs from then on. A plugin with a master: the master is switched.
+
 ## MT93
 
 **The transfer says what the open modlist holds now, has a Rescan, and waits rather than stops; a separator can be deleted** · *2026-12-07 · The owner's request*
@@ -3041,6 +3043,9 @@ main file is there", the newer one below it, "added by ModTrap", "Up to date".)
   disabled mod alone with its number is not asked about, and that saves questions.
 - Enabled again, it is looked at as any other mod.
 
+**Note of 2026-12-20: built in 0.3.96** (DESIGN§61). As queued, and as follows:
+an enabled mod of the same page is named beside a disabled one, as its newer version as a rule.
+
 ## MT106
 
 **The game's own version is read, and what is suggested in an update fits it** · *2026-12-12 · The owner's request, queued for the next patch*
@@ -3064,6 +3069,12 @@ executable and then recommend mod version that is matching (or falls into that c
 - To be found out when it is built, not known now: how each such installer names its options, and whether the
   same choice also comes up between files of a mod's page (one file for each game version).
 
+**Note of 2026-12-20: built in 0.3.96** (DESIGN§61). As queued, and as follows:
+the version is read from the game's program file in the game folder MO2's settings name, as MO2 reads it, and
+shown on the game chip. An installer's own conditions on the game's version are tested as MO2 tests them (MO02§8),
+which is where "latest Skyrim" came from: ModTrap took every such condition as met. Between files of a mod's page,
+a file for another edition is no longer taken for a newer version (MT109).
+
 ## MT107
 
 **An updated mod's plugin stands exactly where the older version's stood** · *2026-12-12 · The owner's request, queued for the next patch*
@@ -3085,6 +3096,10 @@ load order when the newer version goes in.
 - **Every update is checked afterwards** as a demaster is (MT104): each plugin of the mod, its place before and
   after, said in the update's own run on the Updater tab, and put back where it is not the same place.
 - Not known yet which of these the owner met: a session file of such an update, or the mod's name, settles it.
+
+**Note of 2026-12-20: built in 0.3.96** (DESIGN§61). As queued, and as follows:
+the session file showed the first case twice (WHY§176). A plugin goes back where ModTrap last saw it stand, by
+the plugins above and below it, noted at every reading; the Updater's run says which plugin went where and why.
 
 ## MT108
 
@@ -3116,3 +3131,31 @@ simply remove the demaster information that it was done."
   says that Revert, not Forget, takes changes out that are still in the modlist.
 - **"Reset the probe…"**, on the same bar: ModTrap forgets that the probe passed, so that it is made again before
   the next demaster. The old result is moved aside in the session's folder, never deleted. It asks first.
+
+## MT109
+
+**A file is the installed one's newer version only if it is for this game, of the same kind, and of a higher version** · *2026-12-20 · The owner's request*
+
+**Owner's words.** "build the queued items for the next patch. it considers the "PPA SkyrimNet CompatVR version 1"
+to be a newer than the already downloaded "PPA SkyrimnetCompete version 3". I don't even have VR. I want you to
+look into the logic in general not just this particular case." (The pictures: the mod's page, its main file
+version 3 and an optional file for VR, version 1, uploaded later; and the Updates list's row "Update out", "A newer
+file replaced the installed one (by the file's number): [the VR file], version 1".)
+
+**Settled** (WHY§176, DESIGN§61; the owner may overrule any of it):
+
+- **What went wrong, in general.** Nexus files of one group, or a chain from one file to another, were taken for
+  the installed file's newer version whenever the later file was current. An author can file an edition for
+  another game, or an optional file, as a new version of the main one; the page then reads as an update that is
+  not one.
+- **Three tests, for every file a group, a chain or the page offers as newer**:
+  1. **The game.** A file whose name has a word for an edition the installed file's name lacks (VR, LE, AE, SE,
+     GOG) is not its newer version unless that is the edition the modlist runs: the game's own version and
+     whether it is VR are read from its program file (MT106). Where the game cannot be read, such a file is
+     "Unclear", never "Update out".
+  2. **The kind of file.** While the installed file is still a current file of its page, a later file of another
+     kind (main, update, optional, miscellaneous) is another file of the mod, not its newer version. Once the page
+     marks the installed file old or archived, a later file of any kind may be.
+  3. **The version.** A file whose version is the same as, or lower than, the installed one's is not newer,
+     whenever it was uploaded. Where the two versions cannot be put in order, this test says nothing.
+- A file the tests turn down is named in the row's text, with why ("not counted as newer: …").

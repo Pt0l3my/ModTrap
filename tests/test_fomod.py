@@ -87,6 +87,74 @@ def nothing_active(name: str) -> str:
     return "Missing"
 
 
+VERSIONS_XML = """<?xml version="1.0"?>
+<config><moduleName>Invented Engine Fix</moduleName>
+<installSteps order="Explicit"><installStep name="Game">
+ <optionalFileGroups order="Explicit">
+  <group name="Your game" type="SelectExactlyOne"><plugins order="Explicit">
+   <plugin name="SE (1.5.97)"><description>For the older game.</description><files><folder source="Core" destination=""/></files>
+    <typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+   <plugin name="AE (1.6.640+)"><description>For the newer game.</description><files><folder source="Purple" destination=""/></files>
+    <typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+   <plugin name="AE 1.6.1130 and later"><description>The newest.</description><files><folder source="White" destination=""/></files>
+    <typeDescriptor><dependencyType><defaultType name="Optional"/><patterns>
+     <pattern><dependencies><gameDependency version="1.6.1130.0"/></dependencies><type name="Recommended"/></pattern>
+    </patterns></dependencyType></typeDescriptor></plugin>
+  </plugins></group>
+  <group name="Extras" type="SelectAny"><plugins order="Explicit">
+   <plugin name="Needs the newest game"><description>x</description><files><folder source="Extras" destination=""/></files>
+    <typeDescriptor><dependencyType><defaultType name="NotUsable"/><patterns>
+     <pattern><dependencies><gameDependency version="1.6.1130"/></dependencies><type name="Recommended"/></pattern>
+    </patterns></dependencyType></typeDescriptor></plugin>
+  </plugins></group>
+ </optionalFileGroups></installStep></installSteps></config>"""
+
+
+class TheGamesVersion(unittest.TestCase):
+    """MT106, the owner: "it does not check what version executable is for the modpack. It should locate and check
+    the executable and then recommend mod version that is matching (or falls into that category)"."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.inst = fomod.read(fomod.find(archive(Path(self.tmp.name) / "a", VERSIONS_XML)))
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def pick(self, game):
+        v = fomod.view(self.inst, {}, nothing_active, game)
+        g = v["steps"][0]["groups"]
+        return [o["name"] for o in g[0]["options"] if o["chosen"]], {o["name"]: o for o in g[0]["options"]}, g[1]["options"][0]
+
+    def test_a_condition_on_the_games_version_is_tested_as_mo2_tests_it_and_the_fitting_option_is_suggested(self) -> None:
+        for version, chosen, extra in (("1.6.1170.0", "AE 1.6.1130 and later", "Recommended"), ("1.6.640.0", "AE (1.6.640+)", "NotUsable"),
+                                       ("1.5.97.0", "SE (1.5.97)", "NotUsable")):
+            with self.subTest(version):
+                names, opts, ext = self.pick({"version": version, "vr": False, "game": "SkyrimSE.exe", "extender_version": "0.2.2.6"})
+                self.assertEqual(names, [chosen])
+                self.assertEqual(ext["type"], extra)                     # MO02§8: met where the version asked for is at most the game's
+                self.assertTrue(opts[chosen]["fits"])
+        names, opts, _ext = self.pick({"version": "1.6.640.0", "vr": False})
+        self.assertTrue(opts["AE (1.6.640+)"]["suggested"])
+        self.assertEqual(opts["AE (1.6.640+)"]["fits_why"], "it is for version 1.6.640 of the game and later, and yours is 1.6.640")
+        self.assertIs(opts["SE (1.5.97)"]["fits"], False)
+        # Where the version could not be read, as before: a condition on it is taken as met, nothing is suggested.
+        names, opts, ext = self.pick(None)
+        self.assertEqual((names, ext["type"], opts["SE (1.5.97)"]["fits"]), (["AE 1.6.1130 and later"], "Recommended", None))
+
+    def test_what_a_name_says_of_the_game(self) -> None:
+        ae, se, vr = {"version": "1.6.1170.0", "vr": False}, {"version": "1.5.97.0", "vr": False}, {"version": "1.4.15.0", "vr": True}
+        cases = {"SE (1.5.97)": (False, True, False), "1.6.640 or older": (False, True, None), "pre-1.6.1130": (False, True, None),
+                 "Skyrim VR": (False, False, True), "CompatVR": (False, False, True), "1.6.629 - 1.6.1130": (False, False, None),
+                 "Main file": (None, None, None), "Legendary Edition": (False, False, False)}
+        for name, want in cases.items():
+            with self.subTest(name):
+                got = tuple(fomod.edition_fit(name, g, ae_beside=True)[0] for g in (ae, se, vr))
+                self.assertEqual(got[:2], want[:2])
+        self.assertIs(fomod.edition_fit("Special Edition", ae)[0], True)        # beside VR alone it is the game that is not VR
+        self.assertIs(fomod.edition_fit("Special Edition", ae, ae_beside=True)[0], False)
+
+
 class Reading(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()

@@ -96,7 +96,7 @@ class TheUpdater(unittest.TestCase):
                          [("Quill 1.4", "Quill", run["job"], True, "Quill 4321 1.4 2026-11-21T00-00Z Zx9InventedQ.zip")])
         # The Updates list: the older version as such, the newer one up to date.
         st = self.api.get("/api/updates", {})[1]
-        self.assertEqual({x["mod"]: x["state"] for x in st["rows"] if x["mod"].startswith("Quill")}, {"Quill": "replaced", "Quill 1.4": "current"})
+        self.assertEqual({x["mod"]: x["state"] for x in st["rows"] if x["mod"].startswith("Quill")}, {"Quill": "disabled", "Quill 1.4": "current"})
         # Taken out again and pressed once more: the file is here, no page is opened, nothing is downloaded.
         self.api.post("/api/add/revert", {"job": run["job"]})
         for _ in range(400):

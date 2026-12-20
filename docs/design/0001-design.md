@@ -1910,3 +1910,34 @@ library passes it over; `_placed` never finds it; its Revert is refused; `jobs_c
 **Reset the probe.** `Changes.probe_reset`, route `/api/probe/reset`: `probe.json` moved aside to
 `probe-reset-<time>.json`, the probe in hand dropped, a History entry "probe reset"; refused while the probe runs.
 Page: `#probe-reset`, `resetProbe()`.
+
+## 61. The game's version; what a newer file is; a plugin's last place; the failing MO2 plugin (MT92, MT105, MT106, MT107, MT109, WHY§176)
+
+**The game's version (MT106).** `gamever.of(inst)`: in `inst.game_dir` (MO2's `gamePath`), `SkyrimVR.exe` or
+`SkyrimSE.exe` and its script extender's loader; each read by `file_version`, the four numbers of the fixed version
+record after "VS_VERSION_INFO" in UTF-16. Kept by size and time. The page's game chip shows it (`game_version` in
+the state). `fomod.view(..., versions)`: a condition on a version is tested as MO2 does (`_version_holds`, MO02§8;
+unread: met, as before); `edition_fit(text, game, ae_beside)` reads an option's name, else its description, for
+versions, ranges ("+", "and later", "or older", "pre-", "x - y") and edition words; in a group of one choice the
+only option that fits, beside one that does not, is chosen where the owner has not answered (`fits`, `fits_why`,
+`suggested`).
+
+**A newer file (MT109).** `updates.same_line(own, cand, game)`: False for another edition the game does not run, for
+another kind of file while the installed one is current, for a version not higher; None for an edition word where
+the game is not known. `nexus_verdict(row, kept, game)` puts every candidate of a group or a chain through it
+(`judge`), keeps those turned down for the text, and leaves out of the page's main files a file for another
+edition. `updates.game_of(inst)` gives the game to the three callers.
+
+**Disabled mods (MT105).** `updating.account`: a disabled mod's state is `disabled`, with the enabled mod of the same
+page named; the scan asks only for mods an enabled mod has; `ask_soon` asks nothing for a disabled mod.
+
+**A plugin's last place (MT107).** `seen.note(session_dir, order)` at every reading: `plugin-places.json`, each
+plugin with the one above and the one below. `adding.analyse(..., seen_places)`: a plugin the load order does not
+hold goes `back` where it last stood (`seen.place`); for an update, a plugin the newer version names otherwise
+`takes_place_of` the older version's plugin of the same kind that it lacks. The Updater's run says which.
+
+**The failing MO2 plugin (MT92).** `mo2plugin.failing(log)`, `plugin_of(file, line)` (the class around the line, its
+`name` and `master`, by `ast`), `enabled`, `set_enabled` (one line of `[PluginPersistance]`, the key by `qt_key`).
+`Api._mo2_plugin_learn` after a message (`mo2-failing-plugin.json`); `_mo2_plugin_off` in `_launch`, MO2 closed and
+the setting `mo2_plugin_off` on (`mo2-plugin-switched.json`, a copy of the file kept); `_mo2_plugin_back` from the
+state whenever MO2 is seen closed, nothing in hand and no MO2 running. Each change in the History.

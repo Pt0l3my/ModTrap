@@ -198,6 +198,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 173 | 2026-12-11 | "Plugin files just showed into the bottom": who moved them, and what a place is | FACT | #demaster #loadorder #install #transfer #mo2 #page |
 | 174 | 2026-12-12 | Three requests for the Updater, queued: what each is read as, and what is not known | DECIDED | #updates #updater #installer #loadorder #decisions |
 | 175 | 2026-12-18 | "Purge" and "remove the pack": what each was read as, by the owner's own answer | DECIDED | #page #demaster #probe #updates #search |
+| 176 | 2026-12-20 | The queued items built; a VR file taken for the main file's newer version | FACT | #updates #updater #installer #loadorder #mo2 #game |
 
 ## Entries
 
@@ -4923,3 +4924,37 @@ them; the addresses were read by a session that can), and the time the second pa
   titles under it, at whatever height the bar wraps to (measured on the page as it is drawn).
 - METHOD. Asking cost one question and saved building the wrong "remove": the reading recommended (take the pack
   out and the mods back on) was not what the owner meant.
+
+### 176. The queued items built; a VR file taken for the main file's newer version
+
+`2026-12-20` · FACT · `#updates #updater #installer #loadorder #mo2 #game` · refs: MT92, MT105, MT106, MT107, MT109, MO01§17, MO01§18, MO01§19, MO02§8, TL01§29, WHY§171, WHY§174, DESIGN§61
+
+- The owner: "build the queued items for the next patch", and an update shown for a file for VR.
+- FACT (the session file, 0.3.95; the code). The installed file was the mod's main file, version 3. The VR file,
+  an optional file of version 1 uploaded six days later, was in the same group. Without a key ModTrap asks the
+  public service, which gives no chain, so the group made the verdict: "the newest current file of the installed
+  file's group, uploaded after it, is its newer version" (TL01§29's LIKELY). Neither the kind of file, nor its
+  version, nor the game it is for was looked at.
+- DECIDED (MT109). Three tests, each enough to turn a file down: the edition its name says against the game read,
+  the kind of file while the installed one is current, the version. The same tests weigh a chain from the older
+  service, and the page's main files where the installed file cannot be told.
+- FACT (the code, MT106). ModTrap took every condition of an installer on the game's version as met, so an option
+  an installer recommends "for 1.6.1130 and later" was recommended on any game. MO2 tests it against the game's
+  version (MO02§8). Now ModTrap reads that version from the game's program file in the folder MO2's settings
+  name, and tests the condition as MO2 does. Where the installer has no such condition, an option whose name says
+  which version it is for is suggested when it is the only one that fits and another is for another version.
+- FACT (the session file, MT107). Two updates of 2026-12-12 placed a plugin as a new one: its older version had been
+  disabled before, and MO2 had taken the plugin off its lists; nothing ModTrap had kept said where it stood. The
+  owner moved both back by hand. DECIDED: ModTrap notes at every reading where each plugin stands (the plugins
+  above and below it), and a plugin that comes back goes there. A plugin the newer version names otherwise takes
+  the older one's place.
+- FACT (the session file, MT92). MO2's log, kept at each message since 0.3.93, named the failing plugin's file and
+  line five times, the same each time. DECIDED: the plugin is read from that file with Python's own parser (never
+  run), its name and its master; switched off in MO2's settings file before each of ModTrap's runs, with a copy
+  kept, and put back as it was once no MO2 runs and nothing of ModTrap's is in hand, also at a later start of
+  ModTrap. A plugin with a master follows its master (MO01§19), so the master is what is switched.
+- DECIDED (MT105). A disabled mod has no update state and is not asked about; an enabled mod of the same page is
+  named beside it.
+- NOT TRIED on the owner's PC: all of it. The edition words are a short list; a word ModTrap does not know is no
+  test. The game's version is read the way Windows shows it in a file's properties; a program file packed so that
+  its resources cannot be read gives none, and then nothing is suggested and the edition test says "Unclear".

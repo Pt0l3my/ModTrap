@@ -361,6 +361,7 @@ const SETTING_TEXT = [
   ["downloads_move", "Move a mod's download from the browser's folder into ModTrap's downloads folder", "A file you download for an update in your browser lands in the browser's Downloads folder. On: ModTrap moves it into its own downloads folder (see the Downloads tab), where it is kept with where it came from and found again instead of being downloaded twice. Off: ModTrap copies it there and leaves yours where it is. A file in MO2's own downloads folder is always used from there and never moved."],
   ["settings_tidy", "After a demaster, take out of other mods' settings files what was only there for the mod", "Settings files of other mods can name a plugin of the mod you took out. Most such lines need nothing done. Two kinds ModTrap can deal with itself: a section headed by the plugin's name (it goes, with the lines under it), and the part of a distributor's line that leaves the mod's things out (that part goes, the rest of the line stays). On: ModTrap does both by itself once the demaster is in place. Off: the Steps tab offers a button for each file. Either way a copy of the file as it was is kept with the demaster, its Revert puts the file back, and the History has it. A file a tool makes (in its output mod) is left to the tool's next run; a file in the game's own folder is never changed; a line ModTrap does not know the meaning of is taken out only when you press its button."],
   ["tidy_lists", "Before a tool is started, take plugins without a file off MO2's plugin lists", "When a mod is disabled, its plugins stay named in MO2's two plugin lists until MO2 next writes them, and a MO2 started for one run does not always get to. A tool that reads the list (Synthesis does) then refuses to run: “Load order had mods that were missing”. With this on, ModTrap takes those lines off both lists before it starts a tool, as MO2 itself does: only with MO2 closed, as one change in the History with its Undo. Nothing else in the lists is touched."],
+  ["mo2_plugin_off", "Switch off the MO2 plugin that raises “Failed to run”, for ModTrap's runs only", "After every program ModTrap starts through MO2, one of the modlist's own MO2 plugins can fail, and MO2 stops at a message “Failed to run”. MO2's own log names that plugin. On: ModTrap switches it off just before each of its own runs, in MO2's settings file with a copy of the file kept first, and back on as it was once the run is over and MO2 has closed; every change is in the History. Off: the plugin is left as it is, and ModTrap closes the message after each run, as before. Your own use of MO2 keeps the plugin as you have it."],
   ["mo2_leave_alone", "Have MO2 leave alone the compiler that crashes inside it", "MO2 hooks every program a tool starts, so that it sees the modlist's files. Synthesis starts the C# compiler to build its patchers; the compiler reads nothing of the modlist, and on some PCs it crashes when hooked. MO2 has its own list of programs it leaves alone (Settings, Workarounds, Executables Blacklist). On: before Synthesis is started, ModTrap adds the compiler (csc.exe and VBCSCompiler.dll) to that list in MO2's settings file if it is not on it, with MO2 closed and a copy of the file kept with the session: before the first start too, so that the first run in a modlist new to this PC does not fail for it. Off: ModTrap changes nothing, and says so when Synthesis's own log shows the compiler crashing."],
   ["conditions_out", "Take conditions that test the mod out", "A plugin that stays can hold a condition that tests a thing of the mod: a line of dialogue said only while a value of the mod is set, an effect only for the mod's people. On: such a condition is taken out with the demaster, where that can be done without joining the other conditions differently; what it stood on is then said or done whenever its other conditions hold, and the plan names every kind taken out. Off: where ModTrap cannot show that nothing changes by it, the plugin is left to you, with a button for each kind. Takes effect at the next dry run."],
   ["script_props", "Take script properties that point at the mod out", "A script on another plugin's record can point at a record of the mod. On: that property is taken out, as a list entry is; the script then finds nothing there. Off: such a plugin is left to you, and the mod stays enabled until you have dealt with it. Takes effect at the next dry run."],
@@ -863,7 +864,7 @@ function updatesChosen(input) {
 }
 
 // The update check (MT37, WHY§101): where each mod came from, and whether a newer file of it is out.
-const UP_STATE = { update: ["Update out", "bad"], maybe: ["Unclear", "warn"], current: ["Up to date", "good"], "not asked": ["Not asked yet", ""], none: ["Cannot be asked", ""], gone: ["Gone from its page", "warn"], replaced: ["Older version", ""] };
+const UP_STATE = { update: ["Update out", "bad"], maybe: ["Unclear", "warn"], current: ["Up to date", "good"], "not asked": ["Not asked yet", ""], none: ["Cannot be asked", ""], gone: ["Gone from its page", "warn"], replaced: ["Older version", ""], disabled: ["Disabled", ""] };
 const UP_ORIGIN = { list: "the list's own", added: "added afterwards", modtrap: "added by ModTrap", "": "" };
 const UP_HOST = { nexus: "Nexus", github: "GitHub", loverslab: "LoversLab", url: "web address", "": "not known" };
 // The update button of one mod (MT40): ModTrap fetches the newer file where it can and takes it to Install mods; where it
@@ -1120,7 +1121,7 @@ async function nexusKeyBox(after) {
 // The update button of one mod's row: on the Updater list and on Installed mods.
 function upGetButton(r) {
 const d = state.updates || {};
-  if (!r.get) return null;
+  if (!r.get || r.state === "disabled") return null;            // a disabled mod is not looked at for updates (MT105)
   const sure = r.state === "update";
   const busy = (d.fetching || {})[r.mod];
   if (busy && busy.state === "going") return el("span", { class: "dim small", title: busy.text || "fetching", text: (busy.pct ? busy.pct + "%" : "…") });
@@ -1548,7 +1549,7 @@ function renderUpdates(listOnly) {
   const instChip = el("button", { type: "button", class: "chip link" + (f.origin === "modtrap" ? " on" : ""), text: "Installed " + num(d.origins.modtrap || 0), title: "Show only the mods installed through ModTrap" });
   instChip.addEventListener("click", () => upFilter("origin", f.origin === "modtrap" ? "" : "modtrap"));
   const bar = [el("div", { class: "chips" }, el("span", { class: "dim", text: "Filter:" }), pick("state", "", "All", d.rows.length),
-    ...["update", "maybe", "current", "replaced", "not asked", "none", "gone"].filter((k) => d.counts[k]).map((k) => pick("state", k, UP_STATE[k][0], d.counts[k])), favChip, instChip),
+    ...["update", "maybe", "current", "replaced", "not asked", "none", "gone", "disabled"].filter((k) => d.counts[k]).map((k) => pick("state", k, UP_STATE[k][0], d.counts[k])), favChip, instChip),
     el("div", { class: "chips" }, el("span", { class: "dim", text: "Mods:" }), pick("origin", "", "All"),
       ...(known ? [pick("origin", "list", "The list's own", d.origins.list), pick("origin", "added", "Added afterwards", d.origins.added)] : []),
       pick("origin", "modtrap", "Installed by ModTrap", d.origins.modtrap),
@@ -1570,7 +1571,7 @@ function renderUpdates(listOnly) {
   // column the mods are one list, without the separators.
   const sort = state.upSort || { key: "priority", desc: false };
   if (sort.key !== "priority") {
-    const rank = { update: 0, maybe: 1, replaced: 2, current: 3, "not asked": 4, none: 5, gone: 6 };
+    const rank = { update: 0, maybe: 1, replaced: 2, current: 3, "not asked": 4, none: 5, gone: 6, disabled: 7 };
     const by = { mod: (a, b) => naturally(a.mod, b.mod), from: (a, b) => naturally((a.host || "~") + " " + String(a.id || ""), (b.host || "~") + " " + String(b.id || "")),
       version: (a, b) => naturally(a.version || "", b.version || ""), update: (a, b) => rank[a.state] - rank[b.state] || naturally(a.newest || "", b.newest || "") }[sort.key];
     const all = groups.flatMap((g) => g.rows);
@@ -1701,7 +1702,12 @@ function renderState(s) {
     $("tray").hidden = true;
     return;
   }
-  $("s-game").textContent = (s.game || "Game unknown") + " · profile " + s.profile;
+  // The game's own version, read from its program file as MO2 reads it (MT106).
+  const gv = s.game_version || {};
+  $("s-game").textContent = (s.game || "Game unknown") + (gv.version ? " " + gv.version : "") + " · profile " + s.profile;
+  $("s-game").title = gv.version ? "The game's version, " + gv.version + ", read from " + gv.file + " in the game folder MO2's settings name, as MO2 itself reads it" +
+    (gv.extender ? "; its script extender's, " + gv.extender : "") + ". An installer's questions about the game's version are answered with it." :
+    "The game's version could not be read from its program file in the game folder MO2's settings name.";
   $("s-mods").textContent = plural(s.mods, "mod") + ", " + s.mods_enabled + " enabled";
   $("s-plugins").textContent = plural(s.plugins, "plugin") + ", " + s.plugins_active + " active" +
     (s.unreadable ? ", " + s.unreadable + " unreadable" : "");
@@ -6743,8 +6749,11 @@ function installerCard(info) {
       // What the older version was installed with (MT84): by the answers noted at its install, or by its files.
       const was = !o.before || !v.before ? null : el("span", { class: "tag was", text: o.before === "record" ? "chosen before" : "in the older version",
         title: o.before === "record" ? "“" + v.before.mod + "” was installed with this option" : "Every file this option installs is in “" + v.before.mod + "”: it was, as far as its files tell, installed with it" });
+      // What the option says of the game, against the game's own version (MT106): the one that fits is suggested.
+      const fit = o.fits === true ? el("span", { class: "tag good", title: "It " + o.fits_why.replace(/^it /, "") + ".", text: o.suggested ? "fits your game: suggested" : "fits your game" })
+        : o.fits === false ? el("span", { class: "tag", title: "It " + o.fits_why.replace(/^it /, "") + ".", text: "for another game version" }) : null;
       return el("label", { class: "iopt" + (o.locked && !o.chosen ? " off" : "") + (o.before ? " before" : "") }, box, el("span", { class: "iwords" }, el("strong", { text: o.name }),
-        word ? el("span", { class: "tag " + cls, text: word }) : null, mark, was, o.description ? el("span", { class: "dim idesc", text: o.description }) : null),
+        word ? el("span", { class: "tag " + cls, text: word }) : null, fit, mark, was, o.fits !== null && o.fits !== undefined && o.fits_why ? el("span", { class: "dim small idesc", text: o.fits_why.charAt(0).toUpperCase() + o.fits_why.slice(1) + "." }) : null, o.description ? el("span", { class: "dim idesc", text: o.description }) : null),
         o.image ? fomodPic(info.id, g.key + "." + o.n, o.name) : null);
     });
     if (g.none_allowed) {
@@ -7027,7 +7036,7 @@ async function loadInstalled() {
   if ((d.total || 0) > d.rows.length) $("installed-head").firstChild.append(el("p", { class: "dim", text: "Shown are the newest " + d.rows.length + " of " + d.total + " installs. The older ones are in the History, each with its Revert." }));
   if (!d.rows.length) { $("installed-list").replaceChildren(el("div", { class: "card" }, el("p", { class: "dim", text: "ModTrap has installed nothing into this modlist yet. Drop a mod's archive on the Installer tool, or update a mod on the Updater list." }))); return; }
   const isort = state.instSort || { key: "priority", desc: false };
-  const rank = { update: 0, maybe: 1, replaced: 2, current: 3, "not asked": 4, none: 5, gone: 6 };
+  const rank = { update: 0, maybe: 1, replaced: 2, current: 3, "not asked": 4, none: 5, gone: 6, disabled: 7 };
   const of = (x) => up.get(x.mod) || {};
   const iby = { priority: (a, b) => (a.priority === null ? 1e9 : a.priority) - (b.priority === null ? 1e9 : b.priority), mod: (a, b) => naturally(a.mod, b.mod),
     from: (a, b) => naturally((of(a).host || "~") + " " + String(of(a).id || ""), (of(b).host || "~") + " " + String(of(b).id || "")),

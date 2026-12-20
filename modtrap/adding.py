@@ -13,7 +13,7 @@ import re
 import time
 from pathlib import Path
 
-from . import model, plugin, steps, tools
+from . import model, plugin, seen, steps, tools
 from .instance import GAME, OVERWRITE, Instance, Mod, fold, ini_value
 
 FULL_SLOTS = 254               # XE02§6: full plugins the game can load
@@ -433,12 +433,14 @@ def staged_mod(name: str, folder: Path) -> Mod:
 
 def analyse(m: model.Model, names: list[str], read=plugin.read, seconds: float = CONFLICT_SECONDS,
             staged: list[Mod] | tuple[Mod, ...] = (), auto: bool = False, updates: dict[str, str] | None = None,
-            before: str = "") -> dict:
+            before: str = "", seen_places: dict | None = None) -> dict:
     """Everything ModTrap can tell about adding these mods without xEdit. `staged` are mods unpacked in
     ModTrap's work folder, not yet in MO2: they are read where they lie. `updates` names, for a staged mod, the
     mod of the modlist it is a newer version of (MT40): it is then judged at that mod's own place, right above
-    it, and not at the place a new mod would get."""
+    it, and not at the place a new mod would get. `seen_places` is where each plugin last stood in the load order
+    (`seen.note`, MT107): a plugin the load order does not hold now goes back there."""
     inst = m.instance
+    order_names = [n for n, _a in inst.load_order]
     memo: dict = {}
     olds = {fold(new): inst.mod(old) for new, old in (updates or {}).items()}
     olds = {k: v for k, v in olds.items() if v is not None and v.kind == "mod"}
@@ -576,6 +578,15 @@ def analyse(m: model.Model, names: list[str], read=plugin.read, seconds: float =
                         nxt = rows_in_order.get(there.position + 1)
                         entry["proposed"] = {"position": there.position, "before": nxt.name if nxt is not None else "",
                                              "why": "where the load order names it already", "stay_after": []}
+                elif (there is None or there.position is None) and not entry["active"] and seen_places:
+                    # Not in the load order now (its mod was disabled, and MO2 took it off its lists): it goes back
+                    # where it last stood (MT107), not where a new plugin goes.
+                    back = seen.place(seen_places, entry["name"], order_names)
+                    if back is not None:
+                        b = m.row(back[0]) if back[0] else None
+                        entry["proposed"] = {"position": b.position if b is not None and b.position is not None else len(order_names),
+                                             "before": back[0], "why": back[1], "stay_after": []}
+                        entry["back"] = True
                 if not entry["active"] and not entry.get("keeps"):
                     new_plugins += 1
                     if is_light(entry["kind"]):
@@ -583,6 +594,24 @@ def analyse(m: model.Model, names: list[str], read=plugin.read, seconds: float =
                     else:
                         full_add += 1
             plugs.append(entry)
+        # A newer version that names a plugin otherwise than the older one did (MT107): where the older version has a
+        # plugin the newer lacks, of the same kind (a master or not), and the newer one has a plugin the load order
+        # does not hold, the new name takes the old one's place, one for one in the order they stood.
+        old = olds.get(fold(x.name))
+        if old is not None:
+            mine_names = {fold(p["name"]) for p in plugs}
+            gone = sorted((r for r in m.provided_by(old) if fold(r.name) not in mine_names and r.position is not None),
+                          key=lambda r: r.position)
+            fresh = [p for p in plugs if not p["active"] and not p.get("keeps") and not p.get("back") and not p["unreadable"]]
+            for p in fresh:
+                twin = next((r for r in gone if is_master(r.kind) == is_master(p["kind"])), None)
+                if twin is None:
+                    continue
+                gone.remove(twin)
+                nxt = rows_in_order.get(twin.position + 1)
+                p["proposed"] = {"position": twin.position, "before": nxt.name if nxt is not None else "",
+                                 "why": "where the older version's %s stood: the newer version names its plugin otherwise" % twin.name, "stay_after": []}
+                p["takes_place_of"] = twin.name
         # Files it shares with other mods.
         trie = _trie(files)
         my_priority = effective(x)

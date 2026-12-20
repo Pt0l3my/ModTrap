@@ -176,6 +176,52 @@ class Adding(unittest.TestCase):
                                                  "meta": {"game": "SkyrimSE", "mod_id": 4321, "file_id": 113, "version": "1.4"}}})
         return addjob.AddJob(inst, m, p, self.work / "jobs" / "add-2", self.work, lambda: self.closed)
 
+    def newer_with(self, files: dict, kept: dict | None = None) -> tuple[addjob.AddJob, dict]:
+        root = Path(self.tmp.name) / "unpacked" / "Quill (1.4)"
+        for rel, data in files.items():
+            write(root / rel, data)
+        inst = instance.load(self.root)
+        m = model.build(inst)
+        rep = adding.analyse(m, [], staged=[adding.staged_mod("Quill (1.4)", root)], updates={"Quill (1.4)": "Quill"}, seen_places=kept)
+        p = addjob.plan(m, rep, {"Quill (1.4)": {"root": str(root), "archive": "Quill-4321-1-4.7z"}})
+        return addjob.AddJob(inst, m, p, self.work / "jobs" / "add-2", self.work, lambda: self.closed), rep
+
+    def test_an_updated_plugin_goes_where_the_older_one_stood_when_mo2_had_dropped_it(self) -> None:
+        """MT107, the owner: "When updating mods the plugin files need to placed exactly where the older version's
+        esp/esm priority number was." The older version was disabled before, and MO2 took its plugin off its lists."""
+        from modtrap import seen
+        order_before = [n for n, _a in instance.load(self.root).load_order]
+        at = order_before.index("Quill.esp")
+        kept = seen.note(self.work, order_before)                                # what ModTrap saw at a reading
+        self.assertEqual(seen.load(self.work)["plugins"]["quill.esp"], ["Quill.esp", order_before[at - 1], order_before[at + 1]])
+        pdir = self.root / "profiles" / "Default"
+        profile.set_mods(pdir, {"Quill": False})
+        for n in ("plugins.txt", "loadorder.txt"):                               # MO2 drops the disabled mod's plugin
+            f = pdir / n
+            f.write_bytes(b"".join(ln for ln in f.read_bytes().splitlines(keepends=True) if b"Quill.esp" not in ln))
+        self.assertNotIn("Quill.esp", [n for n, _a in instance.load(self.root).load_order])
+        j, rep = self.newer_with({"Quill.esp": b((SKY,))}, kept)
+        q = next(p for x in rep["mods"] for p in x["plugins"] if p["name"] == "Quill.esp")
+        self.assertEqual((q["proposed"]["before"], q["proposed"]["why"]), (order_before[at + 1], "where it last stood in the load order: directly after %s" % order_before[at - 1]))
+        j.run()
+        self.assertEqual([n for n, _a in instance.load(self.root).load_order], order_before)      # exactly where it stood
+        # Without what ModTrap saw, it would have gone where a new plugin goes.
+        self.assertIsNone(seen.place({}, "Quill.esp", order_before))
+
+    def test_a_plugin_the_newer_version_names_otherwise_takes_the_older_ones_place(self) -> None:
+        """MT107: the older version's Quill.esp, the newer version's QuillReworked.esp in its place."""
+        order_before = [n for n, _a in instance.load(self.root).load_order]
+        at = order_before.index("Quill.esp")
+        root = Path(self.tmp.name) / "unpacked" / "Quill (1.4)"
+        write(root / "QuillReworked.esp", b((SKY,)))
+        m = model.build(instance.load(self.root))
+        rep = adding.analyse(m, [], staged=[adding.staged_mod("Quill (1.4)", root)], updates={"Quill (1.4)": "Quill"})
+        q = next(p for x in rep["mods"] for p in x["plugins"] if p["name"] == "QuillReworked.esp")
+        self.assertEqual((q["proposed"]["before"], q["takes_place_of"]), (order_before[at + 1], "Quill.esp"))     # directly after Quill.esp
+        self.assertIn("where the older version's Quill.esp stood", q["proposed"]["why"])
+        steps = {st["key"]: st for st in rep["steps"]}
+        self.assertTrue(any("Quill.esp" in i["text"] for i in steps["needs"]["items"]))     # a plugin that needed Quill.esp is said, as before
+
     def test_a_newer_version_goes_right_above_the_old_one_which_is_disabled(self) -> None:
         j = self.newer({"Quill.esp": b((SKY,)), "textures/quill/only.dds": b"newer"})
         self.assertEqual([(x["name"], x["updates"], x["replaces"]) for x in j.plan.mods], [("Quill (1.4)", "Quill", "Quill")])

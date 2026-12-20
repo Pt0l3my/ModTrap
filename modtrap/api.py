@@ -23,7 +23,7 @@ from . import (NAME, VERSION, adding, browse, dryrun, fomod, instance, locate, l
                savelog, sessions, steps, toolrun, tools, unpack)
 from . import console, downloads, dupes, evaluate, loadcheck, modcols, modweb, plugingroups, process, toolcheck, selfupdate, startlink, tabback, updater, updating, version
 from . import updates as updates_mod
-from . import judged, places
+from . import gamever, judged, mo2plugin, places, seen
 from .server import Bad
 
 
@@ -119,6 +119,7 @@ SETTINGS = {
     "tools_self": True,        # a tool with switches of its own to work and close by itself is started with them (WHY§84)
     "tool_versions": True,     # before the patcher framework starts: library versions its last log shows as not fitting are set right (MT27)
     "tool_prebuild": True,     # and patchers its last log shows as not built are built outside MO2 first (MT28)
+    "mo2_plugin_off": True,    # the MO2 plugin MO2's log names after "Failed to run" is switched off for ModTrap's own runs (MT92)
     "mo2_leave_alone": True,   # a compiler a tool's log shows crashing inside MO2 is added to MO2's list of programs it leaves alone (MT32)
     "tidy_lists": True,        # before a tool is started, plugins without a file are taken off MO2's plugin lists (MT90)
     "settings_tidy": False,    # after a demaster, what other mods' settings files hold only for the mod is taken out where ModTrap knows what that means (MT91)
@@ -522,6 +523,10 @@ class Api:
             if run != self._run:
                 return
             self.status, self.message, self.model, self.profile = "ready", "", m, inst.profile
+        try:
+            seen.note(self.store.dir(s.id), [n for n, _a in inst.load_order])       # where each plugin stands now (MT107)
+        except Exception as e:
+            log.warn("where each plugin stands could not be noted: %s", logbook.why(e))
         self._scan_quick(m)
         self._columns(m)
         try:
@@ -2414,6 +2419,17 @@ class Api:
             return fomod.from_folders([str(x) for x in rec.get("options", [])])
         raise fomod.Unreadable("it has no installer ModTrap can read.")
 
+    def _game_said(self, inst) -> dict:
+        """The game's version for the page (MT106): the version, and the file it was read from."""
+        g = gamever.of(inst)
+        return {"version": gamever.short(g["version"]) if g["version"] else "", "file": g["game"], "folder": g["folder"],
+                "extender": gamever.short(g["extender_version"]) if g["extender_version"] else "", "vr": g["vr"]}
+
+    def _game(self) -> dict | None:
+        """The game the modlist runs, as MO2 reads it (MT106): its program file's version and its script extender's."""
+        m = self.model
+        return gamever.of(m.instance) if m is not None else None
+
     def _plugin_state(self, name: str) -> str:
         """A plugin's standing in the load order, in an installer's words (MO02§5)."""
         m = self.model
@@ -2462,7 +2478,7 @@ class Api:
             return
         try:
             from . import sources
-            v = fomod.view(self._installer_of(rec), rec.get("picks") or {}, self._plugin_state)
+            v = fomod.view(self._installer_of(rec), rec.get("picks") or {}, self._plugin_state, self._game())
             key = self._updates_for()[0]
             given = sources.given_load()
             given["choices"].setdefault(key, {})[instance.fold(rec["name"])] = {
@@ -2494,7 +2510,7 @@ class Api:
                 was = next((r for r in self._staged.values() if instance.fold(r.get("name", "")) == instance.fold(old) and r.get("installer") == "fomod"
                             and r.get("state") == "installed" and r.get("raw") and Path(r["raw"]).is_dir()), None)
                 if was is not None:
-                    groups = fomod.chosen(fomod.view(self._installer_of(was), was.get("picks") or {}, self._plugin_state)["steps"])
+                    groups = fomod.chosen(fomod.view(self._installer_of(was), was.get("picks") or {}, self._plugin_state, self._game())["steps"])
             if groups is not None:
                 picks = fomod.prior_picks(inst, groups)
                 kinds = {"%d.%d" % (si, gi): g.type for si, st in enumerate(inst.steps) for gi, g in enumerate(st.groups)}
@@ -2525,7 +2541,7 @@ class Api:
         """The installer's questions as they stand for the answers so far (DESIGN§16.1)."""
         rec, picks = self._installer_rec(body)
         try:
-            v = fomod.view(self._installer_of(rec), picks, self._plugin_state)
+            v = fomod.view(self._installer_of(rec), picks, self._plugin_state, self._game())
         except fomod.Unreadable as e:
             raise Bad(str(e)) from None
         self._installer_marks(rec, v["steps"])
@@ -2587,7 +2603,7 @@ class Api:
         if rec["state"] not in ("installer", "ready"):
             raise Bad("it is not ready to be answered")
         try:
-            v = fomod.view(self._installer_of(rec), picks, self._plugin_state)
+            v = fomod.view(self._installer_of(rec), picks, self._plugin_state, self._game())
             if v["problems"]:
                 raise Bad(" ".join(v["problems"]))
             d = Path(rec["dir"])
@@ -2822,7 +2838,8 @@ class Api:
 
             def work() -> None:
                 try:
-                    found = adding.analyse(m, mods, read=self._cache.read, staged=extra, auto=self.changes is not None, updates=newer, before=before)
+                    found = adding.analyse(m, mods, read=self._cache.read, staged=extra, auto=self.changes is not None, updates=newer, before=before,
+                                           seen_places=seen.load(self.store.dir(self.session.id)) if self.session is not None else None)
                     log.info("add: analysed %d mod(s): %s", len(found["mods"]), found["summary"])
                 except Exception as e:
                     log.warn("analysing the mods to add failed: %s", logbook.why(e))
@@ -2907,8 +2924,10 @@ class Api:
 
     def _launch(self, cmd: list[str], cwd: str):
         """Starts MO2's command for a job. A MO2 that was not open before is then ModTrap's own for this run: it
-        closes by itself afterwards, and until it has, nothing asks the owner whether to close it (WHY§67)."""
+        closes by itself afterwards, and until it has, nothing asks the owner whether to close it (WHY§67). The MO2
+        plugin that fails after every run is switched off for it first, where Settings says so (MT92)."""
         if self.mo2()["state"] == "closed":
+            self._mo2_plugin_off()
             self._mo2_ours = True
         return self.launcher(cmd, cwd)
 
@@ -3109,6 +3128,8 @@ class Api:
             if time.time() - when > 1.5:
                 seen = self.mo2()
                 self._mo2_seen = (time.time(), seen)
+                if seen.get("state") == "closed":
+                    self._mo2_plugin_back()                 # ModTrap's run is over: the plugin's switch as it was (MT92)
             out["mo2"] = seen
         else:
             out["mo2"] = None
@@ -3135,7 +3156,7 @@ class Api:
             real = [x for x in inst.mods if x.kind == "mod"]
             rows = list(m.plugins.values())
             out.update({
-                "game": inst.game_name, "profiles": list(inst.profiles),
+                "game": inst.game_name, "profiles": list(inst.profiles), "game_version": self._game_said(inst),
                 "mods": len(real), "mods_enabled": sum(x.enabled for x in real),
                 "separators": sum(x.kind == "separator" for x in inst.mods),
                 "plugins": sum(r.position is not None for r in rows), "plugins_active": sum(r.active for r in rows),
@@ -3171,10 +3192,107 @@ class Api:
             paths.write_atomic(keep / name, raw)
             log.info("MO2's own log, as it stood when its message was closed, is kept with the session (tool-logs/MO2/%s, its last %d KB): "
                      "it is where MO2 says which of its plugins failed", name, max(1, len(raw) // 1024))
+            self._mo2_plugin_learn(raw.decode("utf-8", "replace"), m.instance.root, self.store.dir(s.id))
         except OSError as e:
             log.info("MO2's own log could not be read after its message was closed: %s", logbook.why(e))
         except Exception:
             pass
+
+    # --- the MO2 plugin that fails after every run (MT92) --------------------------------------------------------------
+    FAILING = "mo2-failing-plugin.json"
+    SWITCHED = "mo2-plugin-switched.json"
+
+    def _mo2_plugin_learn(self, text: str, root: Path, sdir: Path) -> dict | None:
+        """Which MO2 plugin MO2's own log names after its "Failed to run": its file and line read, the plugin around
+        that line found by its name (`mo2plugin`). Kept with the session. Never raises."""
+        try:
+            at = mo2plugin.failing(text)
+            if at is None:
+                return None
+            got = mo2plugin.plugin_of(root / at["rel"], at["line"])
+            known = self._json_of(sdir / self.FAILING)
+            if got is None:
+                if not known:
+                    log.info("MO2's log names %s (line %d, %s) as what failed after the run; which of MO2's plugins that is could not be read from the file, "
+                             "so ModTrap closes the message after each run, as before", at["rel"], at["line"], at["function"])
+                return None
+            switch = got["master"] or got["name"]
+            rec = {"name": switch, "plugin": got["name"], "class": got["class"], "file": at["rel"], "line": at["line"],
+                   "function": at["function"], "when": time.strftime("%Y-%m-%dT%H:%M:%S")}
+            if not known or known.get("name") != switch:
+                log.info("MO2's log names the plugin that fails after every run: “%s”%s (%s, %s). %s", got["name"],
+                         ", which follows the switch of “%s”" % got["master"] if got["master"] else "", at["rel"], at["function"],
+                         "ModTrap switches it off for its own runs and back on afterwards, as Settings says" if self.settings().get("mo2_plugin_off") is not False
+                         else "Settings says to leave it as it is")
+            paths.write_atomic(sdir / self.FAILING, (json.dumps(rec, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
+            return rec
+        except Exception as e:
+            log.info("which MO2 plugin failed could not be read: %s", logbook.why(e))
+            return None
+
+    @staticmethod
+    def _json_of(path: Path) -> dict:
+        try:
+            with open(path, "rb") as f:
+                got = json.loads(f.read(1024 * 1024).decode("utf-8"))
+            return got if isinstance(got, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _mo2_plugin_off(self) -> str:
+        """Before ModTrap starts MO2 for a run: the failing plugin switched off in MO2's settings file, with a copy kept
+        first, where Settings says so and MO2 is closed. What it was is noted, to be put back after. Never raises."""
+        try:
+            m, s = self.model, self.session
+            if m is None or s is None or self.settings().get("mo2_plugin_off") is False:
+                return ""
+            sdir = self.store.dir(s.id)
+            rec = self._json_of(sdir / self.FAILING)
+            if not rec.get("name") or (sdir / self.SWITCHED).is_file() or self.mo2()["state"] != "closed":
+                return ""
+            root = m.instance.root
+            was = mo2plugin.enabled(root, rec["name"])
+            if was == "false":
+                return ""                                   # switched off already, by the owner
+            kept = mo2plugin.set_enabled(root, rec["name"], "false", sdir / "tool-settings")
+            paths.write_atomic(sdir / self.SWITCHED, (json.dumps({"name": rec["name"], "was": was, "root": str(root), "kept": kept,
+                                                                  "when": time.strftime("%Y-%m-%dT%H:%M:%S")}, ensure_ascii=False) + "\n").encode("utf-8"))
+            from . import history
+            history.History(sdir).add("mo2 settings changed", file=mo2plugin.INI, was="the MO2 plugin “%s” switched on" % rec["name"],
+                                      now="switched off for ModTrap's run", kept=kept,
+                                      why="it fails after every program MO2 starts by command, and MO2 then stops at “Failed to run” (MT92)")
+            log.info("the MO2 plugin “%s” is switched off for this run (it fails after every run started by command); it is switched back on "
+                     "once the run is over and MO2 has closed. A copy of MO2's settings file is kept (%s)", rec["name"], kept)
+            return rec["name"]
+        except Exception as e:
+            log.warn("the MO2 plugin that fails after every run could not be switched off: %s; ModTrap closes its message after the run, as before", logbook.why(e))
+            return ""
+
+    def _mo2_plugin_back(self) -> None:
+        """The failing plugin's switch put back as it was, once ModTrap's run is over and no MO2 is running (also at a
+        later start of ModTrap, after one that was ended in between). Never raises."""
+        try:
+            s = self.session
+            if s is None:
+                return
+            sdir = self.store.dir(s.id)
+            if not (sdir / self.SWITCHED).is_file():
+                return
+            if self.in_hand() or self.running(dryrun.MO2_EXE) is not False:
+                return
+            rec = self._json_of(sdir / self.SWITCHED)
+            root = Path(rec.get("root") or "")
+            if rec.get("name") and (root / mo2plugin.INI).is_file():
+                if mo2plugin.enabled(root, rec["name"]) == "false":
+                    mo2plugin.set_enabled(root, rec["name"], rec.get("was"), None)
+                from . import history
+                history.History(sdir).add("mo2 settings changed", file=mo2plugin.INI, was="the MO2 plugin “%s” switched off for ModTrap's run" % rec["name"],
+                                          now="put back as it was" + (" (named on)" if rec.get("was") == "true" else " (MO2's own default: on)"),
+                                          why="ModTrap's run is over (MT92)")
+                log.info("the MO2 plugin “%s” is switched back on, as it was before ModTrap's run", rec["name"])
+            (sdir / self.SWITCHED).unlink()
+        except Exception as e:
+            log.warn("the MO2 plugin ModTrap switched off could not be switched back on yet: %s", logbook.why(e))
 
     def _over_limit(self, m: model.Model) -> list[str]:
         """A modlist with more active plugins than the game loads says so for as long as it has them (MT102): an

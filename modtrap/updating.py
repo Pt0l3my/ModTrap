@@ -310,7 +310,7 @@ class Updating:
             except Exception as e:
                 log.warn("looking for a download failed: %s", logbook.why(e))
         out_rows = []
-        counts = {"update": 0, "maybe": 0, "current": 0, "not asked": 0, "none": 0, "gone": 0, "replaced": 0}
+        counts = {"update": 0, "maybe": 0, "current": 0, "not asked": 0, "none": 0, "gone": 0, "replaced": 0, "disabled": 0}
         origins = {"list": 0, "added": 0, "modtrap": 0, "": 0}
         hosts: dict[str, int] = {}
         key_kept = secret.kept(KEY)
@@ -321,8 +321,18 @@ class Updating:
             if r["host"] == "nexus" and r["enabled"]:
                 for f in r.get("files") or []:
                     holds.setdefault((r.get("game"), r["mod_id"], f), []).append(r["mod"])
+        game = updates.game_of(model.instance)
         for r in rows[:ROWS_MAX]:
-            v = updates.verdict(r, self.store)
+            # A disabled mod has no update state (MT105): it is not looked at for updates, and not counted.
+            v = updates.verdict(r, self.store, game) if r["enabled"] else {
+                "state": "disabled", "text": "Disabled: not looked at for updates. Enabled again, it is looked at as any other mod.",
+                "newest": "", "file": "", "when": "", "asked": ""}
+            if not r["enabled"] and r["host"] == "nexus":
+                # An enabled mod of the same page is, as a rule, its newer version (MT49): said, and a favourite's
+                # mark is shown on that one (MT53).
+                same = next((n for (g, i, _f), ns in holds.items() if g == r.get("game") and i == r["mod_id"] for n in ns if n != r["mod"]), "")
+                if same:
+                    v = dict(v, newer_mod=same, text="Disabled: not looked at for updates. “%s”, enabled, is of the same page at Nexus." % same)
             newer = [n for n in holds.get((r.get("game"), r["mod_id"], v.get("file_id")), []) if n != r["mod"]] \
                 if v["state"] == "update" and r["host"] == "nexus" and v.get("file_id") else []
             if newer:
@@ -663,7 +673,7 @@ class Updating:
             why = updates.ask_files(row, self.net, self.store)
             if why:
                 log.info("the files of “%s” could not be asked afresh at the press (%s); what the last scan kept is used", mod, why)
-        v = updates.verdict(row, self.store)
+        v = updates.verdict(row, self.store, updates.game_of(model.instance))
         how = updates.how_to_get(row, v, self.store, bool(key), self.premium)
         if "open" in how or only_open:
             page = how.get("open") or how.get("page") or ""
@@ -773,7 +783,10 @@ class Updating:
     def ask_soon(self, model, modlist_key: str, added: set[str], mod: str) -> str:
         """One mod asked about without the owner asking (WHY§147): its source was just named, and "not asked yet"
         beside a link just given reads as a link that was not understood. "now" when the question is begun, "after"
-        when it follows the scan that is going."""
+        when it follows the scan that is going; "" for a disabled mod, which is not looked at for updates (MT105)."""
+        x = model.instance.mod(mod) if model is not None else None
+        if x is not None and not x.enabled:
+            return ""
         with self._lock:
             if self.work["state"] == "going":
                 self._after.add(mod)

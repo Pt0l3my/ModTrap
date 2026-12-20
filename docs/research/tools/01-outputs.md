@@ -550,6 +550,10 @@ needs.
 - **FACT (asked).** There is no word of which file replaced which. Files of one line of versions shared a
   `groupId` (every main file of the one mod from its first to its newest; its translation patch another; its
   developer kit a third). **LIKELY**: that is what the group means; it is inferred from the data, not documented.
+- **Later, 2026-12-20. FACT (the owner's PC, MT109).** One group held a mod's main file and, uploaded later, its
+  optional file for Skyrim VR, of a lower version. So a group is the line of files an author chose to file as
+  versions of one another, and an author can file another edition there. ModTrap no longer takes a later file of
+  the group for the newer version without three tests (WHY§176).
 - **FACT (asked).** No header of an answer spoke of an allowance of questions. How many the service allows without
   a key is not known.
 - **FACT (Nexus's page on acceptable use, of 2020).** A program is asked to name itself in `Application-Name` and

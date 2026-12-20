@@ -273,3 +273,15 @@ Read at `4ba22f0`; facts only, nothing copied.
   `At:`, then the path of a Python file under the instance's `plugins` folder, with a line number in brackets
   and the name of the function that failed, the one the plugin registered for "a run has finished" (§17). So the
   failing plugin's file is named; its own name, the one MO2's settings know it by, is not in the log.
+
+## 19. A plugin's switch in MO2's settings file, as it is written (2026-12-20)
+
+- **FACT (`src/plugincontainer.cpp:638-660` at commit `4ba22f0`).** A plugin that has a master is on or off as its
+  master is; only then is its own switch, `persistent(name, "enabled", enabledByDefault)`, looked at.
+- **FACT (Qt, `src/corelib/io/qsettings.cpp:509-533` at tag `v6.7.2` of `github.com/qt/qtbase`, LGPL-3.0; read
+  only).** A key is written to an INI file with "/" as "\\", ASCII letters, digits, "_", "-" and "." as they are,
+  any other character up to 255 as "%" and two capital hex digits, and beyond that as "%U" and four. So the
+  switch of a plugin named "Crash Log Labeler" is the line `Crash%20Log%20Labeler\enabled=…` in the section
+  `[PluginPersistance]`.
+- **FACT (§18, the owner's PC).** The failing plugin's file and line are in MO2's log after its message. A Python
+  plugin's name, as MO2 knows it, is what its class's `name` method returns (MO2's plugin interface).

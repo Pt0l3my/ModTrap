@@ -311,6 +311,14 @@ class GivenByHand(Sources):
                 break
             time.sleep(0.01)
         net.asked.clear()
+        # MT105: a disabled mod is not looked at for updates, even with a link just given; enabled, it is asked at once.
+        got = a.post("/api/updates/link", {"mod": "Old Lantern", "url": "github.com/invented-owner/old-lantern/releases"})[1]
+        self.assertEqual((got["kind"], got["asking"]), ("github", ""))
+        time.sleep(0.2)
+        self.assertEqual(net.asked, [])
+        ml = self.root / "profiles" / "Default" / "modlist.txt"
+        ml.write_bytes(ml.read_bytes().replace(b"-Old Lantern\r\n", b"+Old Lantern\r\n"))
+        a.open(str(self.root), wait=True)
         got = a.post("/api/updates/link", {"mod": "Old Lantern", "url": "github.com/invented-owner/old-lantern/releases"})[1]
         self.assertEqual((got["kind"], got["what"], got["asking"]), ("github", "the GitHub repository invented-owner/old-lantern", "now"))
         for _ in range(500):
@@ -530,7 +538,7 @@ class FetchingANewerFile(unittest.TestCase):
         self.api.changes = changes.Changes(self.api, require_probe=False)
         st = self.scanned(key=False)                       # no key: GitHub is asked, Nexus is not
         rows = {r["mod"]: r for r in st["rows"]}
-        self.assertEqual((rows["Old Lantern"]["host"], rows["Old Lantern"]["state"]), ("loverslab", "none"))
+        self.assertEqual((rows["Old Lantern"]["host"], rows["Old Lantern"]["state"]), ("loverslab", "disabled"))      # MT105
         self.assertEqual((rows["Lantern"]["state"], rows["Lantern"]["fetches"]), ("update", True))
         got = self.api.post("/api/updates/get", {"mod": "Old Lantern"})[1]
         self.assertEqual(got["open"], "https://www.loverslab.com/files/file/1234-old-lantern/")
@@ -910,17 +918,19 @@ class Scan(unittest.TestCase):
     def test_a_scan_asks_what_needs_asking_and_keeps_the_answers(self):
         store = updates.load()
         out = updates.scan(self.rows, "INVENTEDKEY0123456789", self.net, store, now=self.now)
-        self.assertEqual((out["nexus"]["mods"], out["nexus"]["asked"], out["nexus"]["left"], out["nexus"]["day_left"]), (2, 2, 0, 2400))
+        # MT105: "Reed" is disabled, so it is not looked at for updates; only "Quill" is asked about.
+        self.assertEqual((out["nexus"]["mods"], out["nexus"]["asked"], out["nexus"]["left"], out["nexus"]["day_left"]), (1, 1, 0, 2400))
+        self.assertFalse(any("/mods/5000/" in u for u, _h in self.net.asked))
         self.assertEqual((out["github"]["repos"], out["github"]["asked"]), (1, 1))
         # Only the two services, the key only to Nexus, and never in an address.
         for url, headers in self.net.asked:
             self.assertTrue(url.startswith(("https://api.nexusmods.com/v1/", "https://api.nexusmods.com/v2/graphql", "https://api.github.com/")), url)
             self.assertNotIn("INVENTEDKEY", url)
             self.assertEqual("APIKEY" in headers, "/v1/" in url, url)             # the key goes to the service that needs it, and to no other
-        self.assertEqual([updates.verdict(r, store)["state"] for r in self.rows], ["update", "current", "update"])
+        self.assertEqual([updates.verdict(r, store)["state"] for r in self.rows], ["update", "not asked", "update"])     # the disabled one was not asked (MT105)
         # The answers are kept: a second ModTrap reads them without asking.
         again = updates.load()
-        self.assertEqual([updates.verdict(r, again)["state"] for r in self.rows], ["update", "current", "update"])
+        self.assertEqual([updates.verdict(r, again)["state"] for r in self.rows], ["update", "not asked", "update"])
         # A second scan the next day: the month's list shows nothing newer, so no mod is asked about again.
         self.net.asked.clear()
         self.net.answers["/mods/updated?period=1m"] = (200, self.limits, [])
@@ -929,16 +939,16 @@ class Scan(unittest.TestCase):
         self.assertEqual([u for u, _h in self.net.asked if "/files" in u], [])
         # A mod the month's list names with a newer file than at the last asking is asked about again; so is one
         # last asked over four weeks ago.
-        self.net.answers["/mods/updated?period=1m"] = (200, self.limits, [{"mod_id": 5000, "latest_file_update": self.now + 2 * DAY}])
+        self.net.answers["/mods/updated?period=1m"] = (200, self.limits, [{"mod_id": 4321, "latest_file_update": self.now + 2 * DAY}])
         out = updates.scan(self.rows, "INVENTEDKEY0123456789", self.net, again, now=self.now + 3 * DAY)
         self.assertEqual(out["nexus"]["asked"], 1)
         out = updates.scan(self.rows, "INVENTEDKEY0123456789", self.net, again, now=self.now + 40 * DAY)
-        self.assertEqual(out["nexus"]["asked"], 2)
+        self.assertEqual(out["nexus"]["asked"], 1)                         # the disabled one is never asked (MT105)
 
     def test_without_a_key_nexus_is_not_asked_and_github_still_is(self):
         store = updates.load()
         out = updates.scan(self.rows, "", self.net, store, now=self.now)
-        self.assertEqual((out["nexus"]["asked"], out["nexus"]["left"]), (0, 2))
+        self.assertEqual((out["nexus"]["asked"], out["nexus"]["left"]), (0, 1))
         self.assertIn("none is kept", out["nexus"]["why_stopped"])
         self.assertEqual([u for u, _h in self.net.asked if "/v1/" in u], [])            # the keyed service is not asked without a key
         self.assertEqual(out["github"]["asked"], 1)
@@ -948,18 +958,18 @@ class Scan(unittest.TestCase):
         low = {"x-rl-daily-remaining": "250", "x-rl-hourly-remaining": "90"}
         self.net.answers["/mods/updated?period=1m"] = (200, low, [])
         out = updates.scan(self.rows, "INVENTEDKEY0123456789", self.net, store, now=self.now)
-        self.assertEqual((out["nexus"]["asked"], out["nexus"]["left"]), (0, 2))
+        self.assertEqual((out["nexus"]["asked"], out["nexus"]["left"]), (0, 1))
         self.assertIn("250 question(s) left for today", out["nexus"]["why_stopped"])
         out = updates.scan(self.rows, "INVENTEDKEY0123456789", self.net, updates.load(), now=self.now, per_scan=1)
         self.net.answers["/mods/updated?period=1m"] = (401, {}, None)
         out = updates.scan(self.rows, "INVENTEDKEY0123456789", self.net, updates.load(), now=self.now)
         self.assertIn("did not accept the key", out["nexus"]["why_stopped"])
-        # The enabled mod is asked about before the disabled one when only one fits.
+        # The enabled mod is asked about; the disabled one is not looked at for updates at all (MT105).
         self.net.answers["/mods/updated?period=1m"] = (200, self.limits, [])
         self.net.asked.clear()
         out = updates.scan(self.rows, "INVENTEDKEY0123456789", self.net, {"format": "modtrap-updates/1", "nexus": {}, "github": {}, "last": {}},
                            now=self.now, per_scan=1)
-        self.assertEqual((out["nexus"]["asked"], out["nexus"]["left"]), (1, 1))
+        self.assertEqual((out["nexus"]["asked"], out["nexus"]["left"]), (1, 0))
         self.assertEqual([u.rsplit("/mods/", 1)[1] for u, _h in self.net.asked if "/files" in u], ["4321/files"])
 
     def test_the_real_net_goes_nowhere_but_the_two_services(self):
@@ -1220,6 +1230,55 @@ class TheDownloadsOwnName(unittest.TestCase):
         self.assertEqual([(n, m) for n, m, _v, _ in self.staged], [("Quill Main File 6.11.zip", "Quill")])
 
 
+
+class WhatIsANewerFile(unittest.TestCase):
+    """MT109, the owner: "it considers the "PPA SkyrimNet CompatVR version 1" to be a newer than the already
+    downloaded "PPA SkyrimnetCompete version 3". I don't even have VR. I want you to look into the logic in general".
+    Invented names, of the same shape."""
+
+    AE = {"vr": False, "parts": (1, 6, 1170, 0), "said": "1.6.1170"}
+
+    def kept(self, *files):
+        return {"asked": 1766200000, "chain": [], "files": [list(f) for f in files]}
+
+    def row(self, installed=100, version="3"):
+        return {"host": "nexus", "game": "skyrimspecialedition", "mod_id": 7, "files": [installed], "archive": "x", "version": version}
+
+    def test_a_file_for_another_edition_of_another_kind_or_of_a_lower_version_is_not_newer(self) -> None:
+        main = (100, "", "3", 1, 1000, 55, "Lantern Compat", 1, "")
+        vr = (101, "", "1", 3, 2000, 55, "Lantern CompatVR", 1, "")          # same group, uploaded later, optional, for VR, lower
+        for game, why in ((self.AE, "it is for Skyrim VR (its name says VR), and the modlist runs Skyrim 1.6.1170"),
+                          ({"vr": True, "parts": (1, 4, 15, 0), "said": "1.4.15"}, "it is an optional file, and the installed file is a main file"),
+                          (None, "it is an optional file, and the installed file is a main file")):
+            with self.subTest(game=game):
+                v = updates.nexus_verdict(self.row(), self.kept(main, vr), game)
+                self.assertEqual(v["state"], "current")
+                self.assertIn(why, v["text"])
+        # Each test on its own: of the same kind and edition, but a lower version; of the same kind, for VR.
+        low = (101, "", "2", 1, 2000, 55, "Lantern Compat", 1, "")
+        self.assertIn("its version, 2, is lower than the installed file's, 3", updates.nexus_verdict(self.row(), self.kept(main, low), self.AE)["text"])
+        same = (101, "", "3", 1, 2000, 55, "Lantern Compat", 1, "")
+        self.assertEqual(updates.nexus_verdict(self.row(), self.kept(main, same), self.AE)["state"], "current")
+        vr_main = (101, "", "4", 1, 2000, 55, "Lantern Compat VR", 1, "")
+        self.assertEqual(updates.nexus_verdict(self.row(), self.kept(main, vr_main), self.AE)["state"], "current")
+        unsure = updates.nexus_verdict(self.row(), self.kept(main, vr_main), None)        # the game not read: it cannot be told
+        self.assertEqual(unsure["state"], "maybe")
+        self.assertIn("its name says VR, which the installed file's does not", unsure["text"])
+        # The real thing: a later main file of the same group and a higher version is the newer version.
+        newer = (101, "", "4", 1, 2000, 55, "Lantern Compat", 1, "")
+        v = updates.nexus_verdict(self.row(), self.kept(main, vr, newer), self.AE)
+        self.assertEqual((v["state"], v["newest"]), ("update", "4"))
+        # An installed file the page marks old: a later file of another kind may still be its newer version.
+        old = (100, "", "3", 4, 1000, 55, "Lantern Compat", 1, "")
+        opt = (101, "", "4", 3, 2000, 55, "Lantern Compat", 1, "")
+        self.assertEqual(updates.nexus_verdict(self.row(), self.kept(old, opt), self.AE)["state"], "update")
+
+    def test_a_chain_from_one_file_to_another_is_weighed_the_same_way(self) -> None:
+        main = (100, "", "3", 1, 1000, 0, "Lantern Compat", 1, "")
+        vr = (101, "", "1", 3, 2000, 0, "Lantern CompatVR", 1, "")
+        kept = dict(self.kept(main, vr), chain=[[100, 101, "", ""]])
+        self.assertEqual(updates.nexus_verdict(self.row(), kept, self.AE)["state"], "current")
+
 class AnOlderVersionReplaced(unittest.TestCase):
     """MT49: a mod whose newer file is installed as another, enabled mod is shown as the older version it is, with
     no update asked for; the newer one is up to date."""
@@ -1268,10 +1327,12 @@ class AnOlderVersionReplaced(unittest.TestCase):
         self.api.open(str(self.root), wait=True)
         st = self.state()
         rows = {r["mod"]: r for r in st["rows"]}
-        self.assertEqual((rows["Quill"]["state"], rows["Quill"]["get"], rows["Quill"]["enabled"]), ("replaced", "", False))
-        self.assertEqual(rows["Quill"]["text"], "Its newer file (1.4) is installed as “Quill 1.4”, which is enabled. This older version is disabled and kept")
+        # MT105: an older version that is disabled has no update state at all; one that is enabled is told as before.
+        self.assertEqual((rows["Quill"]["state"], rows["Quill"]["get"], rows["Quill"]["enabled"]), ("disabled", "", False))
+        self.assertEqual(rows["Quill"]["text"], "Disabled: not looked at for updates. “Quill 1.4”, enabled, is of the same page at Nexus.")
+        self.assertEqual(st["counts"]["update"], 0)
         self.assertEqual((rows["Quill 1.4"]["state"], rows["Quill 1.4"]["version"]), ("current", "1.4"))
-        self.assertEqual((st["counts"]["update"], st["counts"]["replaced"]), (0, 1))
+        self.assertEqual((st["counts"]["update"], st["counts"]["replaced"], st["counts"]["disabled"]), (0, 0, 2))      # the older version, and the fixture's other disabled mod
         # A favourite's mark goes on to the newer version (MT53): where both carry it, only the newer one shows it.
         self.api.post("/api/updates/favourite", {"mod": "Quill", "on": True})
         self.api.post("/api/updates/favourite", {"mod": "Quill 1.4", "on": True})
