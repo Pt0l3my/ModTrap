@@ -146,8 +146,9 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   MT110 (a file that is installed, or one of the installed version, is never the mod's newer version).
 - **2026-12-24.** MT111 (a Chat tab: the owner's own Claude Code with ModTrap's tools). MT112 (the bridge, for the owner's
   own Claude Code window). MT113 (what Claude Code can read). MT114 (nothing is changed without the owner's Allow, and
-  what leaves is cleaned). MT115 (the workshop: a change to ModTrap written in a copy, put in by the owner). MT116 (mod
-  names and cleaned lines of logs may go to Anthropic while Chat is on). MT119 (a list of known crashes, ModTrap's own).
+  what leaves is cleaned). MT115 (the workshop: a change to ModTrap written in a copy, put in by the owner).
+  MT116 (mod names and cleaned lines of logs may go to Anthropic while Chat is on, as built). MT119 (a list of known
+  crashes, ModTrap's own).
 - **Open.** MT117 (what of Concord is still to come: the look-ups at Nexus next), MT118 (the owner's own Claude Code window can reach more than the Chat tab). Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
 
@@ -3265,9 +3266,11 @@ owner's own account, cleaned as MT114 has it. The owner asked for just that, but
 - **Recommendation:** yes, as built: off at first, said plainly on the tab, cleaned. The sentence in `CLAUDE.md` then gets
   "but for what the owner's own Claude Code reads (MT114)".
 
-**Answered, 2026-12-24: yes, as built.** Asked "With Chat on, may mod names and cleaned log lines go to Anthropic through
-your Claude account?", the owner: "Allow as built". It covers what the Chat tab and the bridge hand to the owner's own
-Claude Code, cleaned as MT114 has it, and nothing else that would send ModTrap's output anywhere. `CLAUDE.md` says so now.
+**Answered, 2026-12-24: yes, as built.** Asked in two sessions. "Is it all right for mod names and log lines to go to
+Anthropic when Chat is on?", the owner: "Yes, as built". "With Chat on, may mod names and cleaned log lines go to
+Anthropic through your Claude account?", the owner: "Allow as built". It covers what the Chat tab and the bridge hand to
+the owner's own Claude Code, cleaned as MT114 has it, and nothing else that would send ModTrap's output anywhere.
+`CLAUDE.md` has the exception now.
 
 ## MT117
 
