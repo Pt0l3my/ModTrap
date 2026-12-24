@@ -28,6 +28,7 @@ SYSTEM = re.compile(r"^(ntdll|kernel32|kernelbase|ucrtbase|vcruntime\w*|msvcp\w*
                     r"d3d11|d3d12\w*|dxgi|nvwgf2um\w*|nvlddmkm|nvoglv64|amdxx64|atidxx64|xaudio2\w*|usvfs_x64|bcryptprimitives|sechost|msvcrt|clr|coreclr|mscorlib\w*)\.dll$", re.IGNORECASE)
 GAME = re.compile(r"^(SkyrimSE|SkyrimVR|TESV)\.exe$", re.IGNORECASE)
 PLACE = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_ .'()\-]*?\.(?:exe|dll))\s*\+\s*(?:0x)?([0-9A-Fa-f]{2,16})\b", re.IGNORECASE)
+FUNCTION = re.compile(r"->\s*(\d{1,7})\+(?:0x)?([0-9A-Fa-f]{1,8})\b")       # the game's function by its number in Address Library, and how far into it
 CODE = re.compile(r"(EXCEPTION_[A-Z_]+|0xC[0-9A-Fa-f]{7})")
 PLUGIN = re.compile(r"([^\"\\/:*?<>|\t\[\]]+?\.es[pml])\b", re.IGNORECASE)
 FORM = re.compile(r"\b(?:0x)?([0-9A-Fa-f]{8})\b")
@@ -46,6 +47,12 @@ def _place(line: str) -> str:
     return "%s+%s" % (name, m.group(2).upper().lstrip("0") or "0")
 
 
+def _function(line: str) -> str:
+    """The number of the game's function that some loggers write after a place in it, as `12345+1A`; "" without one."""
+    m = FUNCTION.search(line)
+    return "%s+%s" % (m.group(1), m.group(2).upper().lstrip("0") or "0") if m else ""
+
+
 def _section(line: str) -> str:
     """Which part of a crash log a heading begins, or "" for a line that is no heading."""
     s = line.strip().rstrip(":").strip().lower()
@@ -60,10 +67,11 @@ def _section(line: str) -> str:
 
 
 def parse(text: str) -> dict | None:
-    """One crash log: {"code", "at", "calls": [places], "plugins": [names, most named first], "forms", "game", "logger"};
-    None where no fault is found in it."""
+    """One crash log: {"code", "at", "function", "calls": [places], "functions": [of each call, or ""], "plugins":
+    [names, most named first], "forms", "game", "logger"}; None where no fault is found in it."""
     fault = None
     calls: list[str] = []
+    functions: list[str] = []
     named: dict[str, list] = {}
     forms: list[str] = []
     where = ""
@@ -74,7 +82,7 @@ def parse(text: str) -> dict | None:
             break
         if fault is None and "xception" in line and (_place(line) or CODE.search(line)):
             code = CODE.search(line)
-            fault = {"code": code.group(1) if code else "", "at": _place(line)}
+            fault = {"code": code.group(1) if code else "", "at": _place(line), "function": _function(line)}
             continue
         head = _section(line)
         if head:
@@ -84,6 +92,7 @@ def parse(text: str) -> dict | None:
             p = _place(line)
             if p:
                 calls.append(p)
+                functions.append(_function(line))
         elif where in ("registers", "stack", "objects"):
             for name in PLUGIN.findall(line):
                 name = name.strip(" '(),-")
@@ -96,16 +105,22 @@ def parse(text: str) -> dict | None:
     if fault is None:
         return None
     if not fault["at"] and calls:
-        fault["at"] = calls[0]
-    return {**fault, "calls": calls, "plugins": [e[0] for e in sorted(named.values(), key=lambda e: -e[1])][:25], "forms": forms[:20],
+        fault["at"], fault["function"] = calls[0], functions[0]
+    return {**fault, "calls": calls, "functions": functions, "plugins": [e[0] for e in sorted(named.values(), key=lambda e: -e[1])][:25], "forms": forms[:20],
             "game": game.group(1) if game else "", "logger": " ".join(x for x in (logger.group(1), logger.group(2)) if x).strip() if logger else ""}
+
+
+def anchor(p: dict) -> tuple[str, str]:
+    """The place a crash is known by, and the number of the game's function there where the log gives one."""
+    at, function = p["at"], p["function"]
+    if SYSTEM.match(at.partition("+")[0]):
+        at, function = next(((c, f) for c, f in zip(p["calls"], p["functions"]) if not SYSTEM.match(c.partition("+")[0])), (at, function))
+    return at, function or next((f for c, f in zip(p["calls"], p["functions"]) if f and c.lower() == at.lower()), "")
 
 
 def mark(p: dict) -> str:
     """The crash's mark: eight letters and digits, the same for every log of the same fault."""
-    at = p["at"]
-    if SYSTEM.match(at.partition("+")[0]):
-        at = next((c for c in p["calls"] if not SYSTEM.match(c.partition("+")[0])), at)
+    at = anchor(p)[0]
     return hashlib.sha256((p["code"] + "|" + at.lower()).encode("utf-8")).hexdigest()[:8]
 
 
@@ -181,9 +196,10 @@ def groups(inst: Instance, keep: Path | None = None, docs: Path | None = None, m
         key = mark(p)
         g = out.get(key)
         if g is None:
-            g = out[key] = {"crash": key, "exception": p["code"], "at": p["at"], "times": 0, "last": row["when"], "first": row["when"], "logs": [],
+            g = out[key] = {"crash": key, "parsed": p, "whens": [], "exception": p["code"], "at": p["at"], "times": 0, "last": row["when"], "first": row["when"], "logs": [],
                             "extender_plugins": suspects(p), "plugins_named": p["plugins"], "game": p["game"], "logger": p["logger"], "calls": p["calls"][:12], "forms": p["forms"]}
         g["times"] += 1
+        g["whens"].append(row["when"])
         g["first"] = min(g["first"], row["when"])
         g["logs"].append(row["id"])
     for key, g in out.items():
@@ -194,4 +210,4 @@ def groups(inst: Instance, keep: Path | None = None, docs: Path | None = None, m
     return {"crashes": sorted(out.values(), key=lambda g: -g["last"]), "logs": len(logs), "read": min(len(logs), READ), "not_understood": unread}
 
 
-__all__ = ["groups", "mark", "marks", "parse", "set_mark", "suspects", "without_machine"]
+__all__ = ["anchor", "groups", "mark", "marks", "parse", "set_mark", "suspects", "without_machine"]

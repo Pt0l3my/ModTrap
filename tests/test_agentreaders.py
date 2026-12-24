@@ -1,6 +1,7 @@
 """The readers behind Claude Code's tools (MT113, DESIGN§64): crash logs, the game's other logs, the script extender's
 plugins, saves, the mods' files. Every log, plugin and save here is invented and written by this code."""
 
+import json
 import os
 import struct
 import tempfile
@@ -8,8 +9,9 @@ import time
 import unittest
 import zlib
 from pathlib import Path
+from unittest import mock
 
-from modtrap import crashlogs, dllcheck, gamelogs, instance, model, modfiles, saves
+from modtrap import crashlogs, dllcheck, gamelogs, instance, knowncrashes, model, modfiles, paths, saves
 from tests import _fixtures as fx
 
 CRASH = """Skyrim SSE v1.6.1170
@@ -155,6 +157,138 @@ class CrashLogs(Readers):
         self.assertNotIn("Invented System", got)
         self.assertIn("PROBABLE CALL STACK", got)
         self.assertIn("Lantern.esp", got)
+
+
+def crash_text(at: str, calls: list[tuple[str, str]], game: str = "1.6.1170", code: str = "EXCEPTION_ACCESS_VIOLATION") -> str:
+    """An invented crash log: the place, the call stack as (place, the function's number and offset or "")."""
+    return "Skyrim SSE v%s\nCrashLoggerSSE v1-15-0-0\n\nUnhandled exception \"%s\" at 0x7FF6A1B2C3D4 %s\n\nPROBABLE CALL STACK:\n" % (game, code, at) + "".join(
+        "\t[%d] 0x7FF6A1B2C3D4 %s%s\tmov rax, [rcx]\n" % (i, p, " -> " + n if n else "") for i, (p, n) in enumerate(calls)) + "\nREGISTERS:\n"
+
+
+class KnownCrashes(Readers):
+    """Every crash here is invented."""
+    WAY = [("SkyrimSE.exe+0123ABC", "12345+0x1A"), ("SkyrimSE.exe+0200000", "20000+0x10"), ("SkyrimSE.exe+0300000", "30000+0x20"), ("LanternGlow.dll+00AA", ""), ("SkyrimSE.exe+0400000", "40000+0x5")]
+
+    def setUp(self) -> None:
+        super().setUp()
+        patched = mock.patch.dict(os.environ, {"MODTRAP_HOME": str(Path(self.tmp.name) / "home")})
+        patched.start()
+        self.addCleanup(patched.stop)
+        self.file = paths.home() / knowncrashes.FILE
+
+    def read(self, at: str, calls: list[tuple[str, str]], **more) -> dict:
+        return crashlogs.parse(crash_text(at, calls, **more))
+
+    def learn(self, p: dict | None, **more) -> dict:
+        return knowncrashes.learn(p, **{"title": "The lantern's glow", "cause": "Too many lights", "fix": "Lantern 2.0", **more})[0]
+
+    def how(self, p: dict) -> list[tuple[str, str]]:
+        return [(e["title"], x["level"]) for e, x in knowncrashes.matches(p, knowncrashes.entries())]
+
+    def test_a_function_s_number_is_read_beside_the_place(self) -> None:
+        p = self.read("SkyrimSE.exe+0123ABC", self.WAY)
+        self.assertEqual(p["functions"], ["12345+1A", "20000+10", "30000+20", "", "40000+5"])
+        self.assertEqual(crashlogs.anchor(p), ("SkyrimSE.exe+123ABC", "12345+1A"))
+        p = self.read("ntdll.dll+0011", [("ntdll.dll+0011", ""), *self.WAY])                  # inside Windows: known by the first place outside it
+        self.assertEqual(crashlogs.anchor(p), ("SkyrimSE.exe+123ABC", "12345+1A"))
+
+    def test_the_same_crash_is_known_again(self) -> None:
+        e = self.learn(self.read("SkyrimSE.exe+0123ABC", self.WAY))
+        self.assertEqual(self.how(self.read("SkyrimSE.exe+0123ABC", self.WAY)), [(e["title"], knowncrashes.SAME)])
+        self.assertEqual(self.how(self.read("SkyrimSE.exe+0123ABC", self.WAY, code="EXCEPTION_STACK_OVERFLOW")), [])
+        self.assertEqual(self.how(self.read("SkyrimSE.exe+0999999", self.WAY[1:])), [])
+
+    def test_the_same_function_in_another_build_is_alike_but_only_in_one_line_of_builds(self) -> None:
+        self.learn(self.read("SkyrimSE.exe+0123ABC", self.WAY))
+        moved = [("SkyrimSE.exe+0123F00", "12345+0x2B"), ("SkyrimSE.exe+0200F00", "20000+0x10"), ("SkyrimSE.exe+0300F00", "30000+0x20"), ("LanternGlow.dll+00AA", ""), ("SkyrimSE.exe+0400F00", "40000+0x5")]
+        p = self.read("SkyrimSE.exe+0123F00", moved, game="1.6.640")
+        self.assertEqual(self.how(p), [("The lantern's glow", knowncrashes.ALIKE)])
+        self.assertIn("5 of the 5 steps", knowncrashes.matches(p, knowncrashes.entries())[0][1]["words"])
+        self.assertEqual(self.how(self.read("SkyrimSE.exe+0123F00", moved, game="1.5.97")), [])      # its numbers mean other functions
+
+    def test_a_place_in_the_game_reached_another_way_is_only_perhaps_the_same(self) -> None:
+        """Many different faults end at the same place in the game."""
+        self.learn(self.read("SkyrimSE.exe+0123ABC", self.WAY))
+        other = [self.WAY[0], *(("SkyrimSE.exe+0%d00000" % i, "%d0000+0x1" % i) for i in range(5, 9))]
+        got = knowncrashes.matches(self.read("SkyrimSE.exe+0123ABC", other), knowncrashes.entries())
+        self.assertEqual(got[0][1]["level"], knowncrashes.MAYBE)
+        self.assertIn("1 of the 5 steps", got[0][1]["words"])
+        self.assertIn("another cause", got[0][1]["words"])
+
+    def test_a_mod_s_own_file_is_known_and_another_place_in_it_is_perhaps(self) -> None:
+        self.learn(self.read("LanternGlow.dll+00AA", [("LanternGlow.dll+00AA", ""), *self.WAY[:3]]))
+        self.assertEqual(self.how(self.read("LanternGlow.dll+00AA", [("LanternGlow.dll+00AA", "")])), [("The lantern's glow", knowncrashes.SAME)])
+        self.assertEqual(self.how(self.read("lanternglow.dll+00BB", [("lanternglow.dll+00BB", "")])), [("The lantern's glow", knowncrashes.MAYBE)])
+        self.assertEqual(self.how(self.read("ntdll.dll+0011", [("ntdll.dll+0011", "")])), [])
+
+    def test_the_likest_comes_first_and_the_confirmed_before_the_rest(self) -> None:
+        p = self.read("SkyrimSE.exe+0123ABC", self.WAY)
+        self.learn(self.read("SkyrimSE.exe+0123F00", [("SkyrimSE.exe+0123F00", "12345+0x2B"), *self.WAY[1:]]), title="Another build")
+        first = self.learn(p, title="First thought")
+        second = self.learn(p, title="The other cause", ident="new")
+        knowncrashes.confirm(first["id"], True)
+        self.assertEqual([t for t, _ in self.how(p)], ["First thought", "The other cause", "Another build"])
+        knowncrashes.confirm(first["id"], False)
+        knowncrashes.confirm(second["id"], True)
+        self.assertEqual([t for t, _ in self.how(p)][0], "The other cause")
+
+    def test_an_entry_grows_until_the_owner_confirms_it(self) -> None:
+        a, b = self.read("SkyrimSE.exe+0123ABC", self.WAY), self.read("LanternGlow.dll+00BB", [("LanternGlow.dll+00BB", "")])
+        e = self.learn(a)
+        with self.assertRaisesRegex(knowncrashes.Refused, "on the list already"):
+            self.learn(a, title="Again")
+        got, fresh = knowncrashes.learn(b, fix="Lantern 2.1", ident=e["id"])
+        self.assertEqual((fresh, got["title"], got["cause"], got["fix"], len(got["signs"])), (False, "The lantern's glow", "Too many lights", "Lantern 2.1", 2))
+        self.assertEqual(self.how(b), [("The lantern's glow", knowncrashes.SAME)])
+        knowncrashes.confirm(e["id"], True)
+        with self.assertRaisesRegex(knowncrashes.Refused, "the owner confirmed"):
+            knowncrashes.learn(None, cause="Something else", ident=e["id"])
+        self.assertEqual(knowncrashes.entries()[0]["cause"], "Too many lights")
+        knowncrashes.confirm(e["id"], False)
+        knowncrashes.learn(None, cause="Something else", ident=e["id"])
+        self.assertEqual(knowncrashes.entries()[0]["cause"], "Something else")
+        knowncrashes.forget(e["id"])
+        self.assertEqual(knowncrashes.entries(), [])
+
+    def test_what_is_missing_or_too_long_is_said(self) -> None:
+        p = self.read("SkyrimSE.exe+0123ABC", self.WAY)
+        for given, word in (({"title": " "}, "title and the cause"), ({"cause": ""}, "title and the cause"), ({"cause": "x" * 2001}, "shorter"), ({"ident": "00000000"}, "no known crash")):
+            with self.assertRaisesRegex(knowncrashes.Refused, word):
+                self.learn(p, **given)
+        with self.assertRaisesRegex(knowncrashes.Refused, "which crash"):
+            self.learn(None)
+        self.assertFalse(self.file.exists())
+
+    def test_a_list_that_cannot_be_read_is_never_written_over(self) -> None:
+        fx.write(self.file, "{ half a file")
+        for act in (lambda: self.learn(self.read("SkyrimSE.exe+0123ABC", self.WAY)), lambda: knowncrashes.confirm("00000000", True), knowncrashes.entries):
+            self.assertRaisesRegex(knowncrashes.Refused, "cannot be read", act)
+        self.assertEqual(self.file.read_text(), "{ half a file")
+        self.assertIn("cannot be read", knowncrashes.brief()["trouble"])
+        fx.write(self.file, json.dumps({"format": "modtrap-known-crashes/2", "crashes": []}))          # of a later ModTrap
+        self.assertRaises(knowncrashes.Refused, knowncrashes.entries)
+
+    def test_what_is_no_entry_is_passed_over_and_kept(self) -> None:
+        e = self.learn(self.read("SkyrimSE.exe+0123ABC", self.WAY))
+        data = json.loads(self.file.read_text(encoding="utf-8"))
+        data["crashes"] += [{"id": "mine", "title": "written by hand"}, 7]
+        data["crashes"][0]["signs"] += [{"crash": 5}, None]
+        fx.write(self.file, json.dumps(data))
+        self.assertEqual([(x["id"], len(x["signs"])) for x in knowncrashes.entries()], [(e["id"], 1)])
+        knowncrashes.confirm(e["id"], True)
+        self.assertEqual(json.loads(self.file.read_text(encoding="utf-8"))["crashes"][1:], [{"id": "mine", "title": "written by hand"}, 7])
+
+    def test_how_often_it_was_here_and_since(self) -> None:
+        now = time.time()
+        self.crash("crash-1.log", "", now - 500, crash_text("SkyrimSE.exe+0123ABC", self.WAY))
+        self.crash("crash-2.log", "", now + 500, crash_text("SkyrimSE.exe+0123ABC", self.WAY))
+        self.crash("crash-3.log", "", now + 900, crash_text("LanternGlow.dll+00BB", [("LanternGlow.dll+00BB", "")]))
+        groups = crashlogs.groups(self.inst(), self.keep, self.docs)["crashes"]
+        e = self.learn(self.read("SkyrimSE.exe+0123ABC", self.WAY))
+        maybe = self.learn(self.read("LanternGlow.dll+00CC", [("LanternGlow.dll+00CC", "")]), title="In the file itself")
+        got = knowncrashes.seen(knowncrashes.entries(), groups)
+        self.assertEqual((got[e["id"]]["times"], got[e["id"]]["since"], round(got[e["id"]]["last"] - now)), (2, 1, 500))
+        self.assertNotIn(maybe["id"], got)                                                    # perhaps the same: not counted
 
 
 class GameLogs(Readers):

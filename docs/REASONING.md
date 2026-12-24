@@ -204,6 +204,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 179 | 2026-12-24 | Claude Code run for each message, and what it sends by itself | FACT | #server #safety |
 | 180 | 2026-12-24 | The account's name left ModTrap where it stood outside a path | FACT | #safety |
 | 181 | 2026-12-24 | The Allow read by a second pair of eyes: five gaps, one shape for all four changes | FACT | #safety #page |
+| 182 | 2026-12-24 | Knowing a crash again: what holds across builds, and why a place in the game proves little | LIKELY | #tools |
 
 ## Entries
 
@@ -5033,3 +5034,20 @@ them; the addresses were read by a session that can), and the time the second pa
   So the check moved to where the change is made: `look` and `expect` at the page's own endpoints, the same for all.
 - `loadcheck.plan_plugins` is the plan that was missing. The Plugins tab still asks nothing (MT58): only the Allow uses
   the warnings.
+
+### 182. Knowing a crash again: what holds across builds, and why a place in the game proves little
+`2026-12-24` · LIKELY · `#tools` · refs: MT119, MT113, DESIGN§67
+
+- The mark of MT113 holds for one build only, so an update of the game would have made every known crash unknown.
+- LIKELY. Crash Logger writes a second place after the first, `SkyrimSE.exe+141CB50 -> 107328+0x2A8` in a log quoted in a
+  public guide on reading crash logs. The first number is read here as the function's number in Address Library, which
+  stays the same between builds of one line. Taken from quoted logs, not from the logger's source.
+- A place in the game's program is where many different faults end, a null pointer handed down by any mod among them. So
+  the same place alone is told as the same crash only where the call stack does not speak against it. The bound, half of
+  the kept steps, is a first setting: to be looked at once there are real logs of solved crashes.
+- A place in a mod's own DLL says more, but moves with each version of it, and a DLL has more than one fault: another
+  place in it is "perhaps", and not counted.
+- Ruled out: a list of crashes gathered from the web or from memory to begin with. Each entry would be a claim nobody
+  here has checked, told to the owner as knowledge.
+- Found beside it: an answer in the Chat was called done a moment before it was kept. A test failed one time in several
+  by it; ModTrap closed in that moment would have lost the answer. It is kept first now.

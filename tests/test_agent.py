@@ -15,7 +15,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from modtrap import agent, agentdefs, agenttools, api, changes, chat, gamelogs, handover, loadcheck, logbook, mcp, paths, selfupdate, server, version, workshop
+from modtrap import agent, agentdefs, agenttools, api, changes, chat, gamelogs, handover, knowncrashes, loadcheck, logbook, mcp, paths, selfupdate, server, version, workshop
 from modtrap.server import Bad
 from tests import _fixtures as fx
 
@@ -178,6 +178,111 @@ class TheTools(Base):
         self.assertIn("Quill needs Bramble", self.tool("notes", do="read")["text"])
         self.assertNotIn(MAIL, agenttools.notes_file(self.api).read_text(encoding="utf-8"))
         self.assertTrue(agenttools.notes_file(self.api).is_relative_to(paths.home()))
+
+
+class TheKnownCrashes(Base):
+    """The list Claude writes on and the owner confirms (MT119). The crashes are invented."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        meta = "[General]\nmodid=%d\ngameName=SkyrimSE\nversion=%s\nrepository=Nexus\n"
+        fx.write(self.root / "mods" / "Quill" / "meta.ini", meta % (4711, "1.0"))
+        self.api.open(str(self.root), wait=True)
+        self.crash("crash-1.log", time.time() - 3600)
+
+    def crash(self, name: str, when: float, at: str = "QuillPen.dll+00AA") -> None:
+        p = fx.write(self.docs / "My Games" / "Skyrim Special Edition" / "SKSE" / name,
+                     "Skyrim SSE v1.6.1170\nUnhandled exception \"EXCEPTION_ACCESS_VIOLATION\" at 0x7FF6A1B2C3D4 %s\n\nPROBABLE CALL STACK:\n\t[0] 0x7FF6A1B2C3D4 %s\n" % (at, at))
+        os.utime(p, (when, when))
+
+    def said(self, **args) -> dict:
+        got = self.tool("crashes", **args)
+        self.assertFalse(got["error"], got["text"])
+        return json.loads(got["text"])
+
+    def learnt(self, **more) -> str:
+        mark = self.said(do="list")["crashes"][0]["crash"]
+        got = self.tool("crashes", **{"do": "learn", "crash": mark, "title": "The pen runs dry", "cause": "Quill 1.0 reads past its ink; ask " + MAIL, "fix": "Quill 1.1", "mods": ["quill"], **more})
+        self.assertFalse(got["error"], got["text"])
+        self.assertIn("until the owner confirms", got["text"])
+        return self.page("known")["known"][0]["id"]
+
+    def page(self, what: str, **body) -> dict:
+        return self.api.post("/api/chat/" + what, body)[1]
+
+    def test_claude_puts_it_on_the_list_and_finds_it_again(self) -> None:
+        before = self.lists()
+        ident = self.learnt()
+        row = self.said(do="list")["crashes"][0]
+        self.assertEqual(row["known"], "%s “The pen runs dry” (the same crash)" % ident)
+        got = self.said(do="show", crash=row["crash"])["known"][0]
+        self.assertEqual((got["fix"], got["mods"]), ("Quill 1.1", [{"mod": "Quill", "version_then": "1.0", "in_this_modlist": "enabled, version 1.0"}]))
+        self.assertIn("the owner has not confirmed it", got["standing"])
+        self.assertIn("1 time(s)", got["in_this_modlist"])
+        self.assertNotIn(MAIL, (paths.home() / knowncrashes.FILE).read_text(encoding="utf-8"))
+        self.assertEqual(self.said(do="known", find="INK")["found"], 1)
+        self.assertEqual(self.said(do="known", find="lantern")["found"], 0)
+        self.assertEqual(self.said(do="known", known=ident)["title"], "The pen runs dry")
+        self.assertEqual(self.lists(), before)
+
+    def test_a_mod_is_found_by_its_number_where_it_has_another_name(self) -> None:
+        ident = self.learnt()
+        folder = self.root / "mods"
+        (folder / "Quill").rename(folder / "The Quill")
+        f = self.root / "profiles/Default/modlist.txt"
+        f.write_bytes(f.read_bytes().replace(b"+Quill\r\n", b"-The Quill\r\n"))
+        self.api.open(str(self.root), wait=True)
+        self.assertEqual(self.said(do="known", known=ident)["mods"][0]["in_this_modlist"], "disabled, version 1.0, here named “The Quill”")
+        fx.write(folder / "The Quill" / "meta.ini", "[General]\nmodid=9\ngameName=SkyrimSE\n")
+        self.api.open(str(self.root), wait=True)
+        self.assertEqual(self.said(do="known", known=ident)["mods"][0]["in_this_modlist"], "not in this modlist")
+
+    def test_only_the_owner_confirms_and_then_claude_changes_nothing_of_it(self) -> None:
+        ident = self.learnt()
+        self.assertEqual(self.api.chat.public()["known"]["open"], 1)
+        self.page("known/confirm", id=ident, yes=True)
+        self.assertEqual((self.api.chat.public()["known"]["count"], self.api.chat.public()["known"]["open"]), (1, 0))
+        got = self.tool("crashes", do="learn", known=ident, fix="Delete everything")
+        self.assertTrue(got["error"])
+        self.assertIn("the owner confirmed", got["text"])
+        self.assertEqual(self.page("known")["known"][0]["fix"], "Quill 1.1")
+        self.assertIn("confirmed", self.said(do="list")["crashes"][0]["known"])
+        self.assertTrue(self.tool("crashes", do="confirm", known=ident)["error"])
+
+    def test_a_confirmed_one_that_comes_again_is_told(self) -> None:
+        ident = self.learnt()
+        self.page("known/confirm", id=ident, yes=True)
+        self.assertEqual(self.page("known/seen")["seen"][ident]["since"], 0)
+        self.crash("crash-2.log", time.time() + 60)
+        self.assertEqual(self.page("known/seen")["seen"][ident]["since"], 1)
+        self.assertIn("1 since the owner confirmed it", self.said(do="known", known=ident)["in_this_modlist"])
+
+    def test_wrong_words_are_told(self) -> None:
+        mark = self.said(do="list")["crashes"][0]["crash"]
+        for args, word in (({"crash": mark}, "title and the cause"), ({"crash": "00000000", "title": "x", "cause": "y"}, "no crash of that mark"), ({"title": "x", "cause": "y"}, "which crash"),
+                           ({"crash": mark, "title": "x", "cause": "y", "mods": ["Quil"]}, "names like it: “Quill”"), ({"known": "00000000", "fix": "z"}, "no known crash")):
+            got = self.tool("crashes", do="learn", **args)
+            self.assertTrue(got["error"], args)
+            self.assertIn(word, got["text"])
+        for body in ({"id": "00000000", "yes": True}, {"id": 5, "yes": True}, {"id": "00000000"}):
+            self.assertRaises(Bad, self.page, "known/confirm", **body)
+        self.assertRaises(Bad, self.page, "known/forget", id="../../x")
+
+    def test_the_logs_are_read_even_where_the_list_cannot_be(self) -> None:
+        fx.write(paths.home() / knowncrashes.FILE, "not a list")
+        got = self.said(do="list")
+        self.assertIn("cannot be read", got["trouble"])
+        self.assertEqual(got["different_crashes"], 1)
+        self.assertIn("cannot be read", self.said(do="show", crash=got["crashes"][0]["crash"])["trouble"])
+        self.assertIn("cannot be read", self.api.chat.public()["known"]["trouble"])
+        self.assertTrue(self.tool("crashes", do="known")["error"])
+
+    def test_the_owner_has_the_list_with_claude_code_off(self) -> None:
+        ident = self.learnt()
+        self.api.settings_set({"name": "agent_on", "value": False})
+        self.assertEqual(self.api.chat.public()["known"]["count"], 1)
+        self.page("known/forget", id=ident)
+        self.assertEqual(self.page("known")["known"], [])
 
 
 class TheOwnersAllow(Base):
@@ -555,6 +660,20 @@ class TheChat(Base):
         self.assertEqual(two["args"][two["args"].index("--resume") + 1], "11111111-2222-4333-8444-555555555555")
         self.assertNotIn("hello", " ".join(one["args"]))                               # the message goes on the standard input
         self.assertEqual(list(Path(one["cwd"]).iterdir()), [])                         # it runs where nothing is
+
+    def test_a_step_is_called_what_it_did(self) -> None:
+        crash = agentdefs.BY_NAME["crashes"]
+        self.assertEqual(agentdefs.said(crash, "learn"), "wrote on the list of known crashes")
+        self.assertEqual(agentdefs.said(crash, "show"), "read the crash logs")
+        self.assertEqual(agentdefs.said(crash, ["learn"]), "read the crash logs")
+        for name, do in agentdefs.SAID:
+            self.assertIn(do, agentdefs.BY_NAME[name]["schema"]["properties"]["do"]["enum"])
+
+    def test_an_answer_is_kept_before_it_is_called_done(self) -> None:
+        real, seen = self.api.chat._keep, []
+        self.api.chat._keep = lambda: (seen.append(self.api.chat.going), real())
+        self.send("hello")
+        self.assertEqual(seen[-1], True)
 
     def test_what_claude_code_may_do_is_modtrap_s_tools_alone(self) -> None:
         self.send("one")

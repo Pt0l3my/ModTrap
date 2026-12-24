@@ -46,8 +46,11 @@ TOOLS = (
           {"plugin": STR, "form": STR, "limit": INT}),
     _tool("crashes", "read the crash logs",
           "Skyrim's crash logs, all read at once and grouped: logs of the same fault are one crash. do=list; show (crash: its mark; everything on it, with the mods behind the DLLs and plugins named); "
-          "read (log: its id; the log's own text); mark_fixed / mark_open (crash, note): a crash marked fixed is told as come back if it happens again.",
-          {"do": _one("list", "show", "read", "mark_fixed", "mark_open"), "crash": STR, "log": STR, "note": STR, "find": STR, "start": INT, "limit": INT}, ("do",)),
+          "read (log: its id; the log's own text); mark_fixed / mark_open (crash, note): a crash marked fixed is told as come back if it happens again. "
+          "ModTrap also keeps a list of known crashes for every modlist on this PC, and list and show tell when a crash is like one. do=known: that list (find; or known: an entry's id, for all of it); "
+          "learn: put a crash on it (crash, title, cause, fix, mods), or change an entry (known: its id). Only what the evidence bears out, in words that serve someone who was not here; a guess is called one.",
+          {"do": _one("list", "show", "read", "mark_fixed", "mark_open", "known", "learn"), "crash": STR, "log": STR, "note": STR, "find": STR, "start": INT, "limit": INT,
+           "known": STR, "title": STR, "cause": STR, "fix": STR, "mods": _names("the mods it is about, exactly as listed")}, ("do",)),
     _tool("game_logs", "read Skyrim's logs",
           "Skyrim's other logs: the script extender's and its plugins' (kind skse), Papyrus (papyrus), Mod Organizer's own (mo2). do=list; read (log: its id; the end of it, or from line start; find filters); "
           "papyrus (the newest Papyrus log, or log: errors grouped by script and counted, with the mod that provides each script).",
@@ -76,12 +79,19 @@ TOOLS = (
           {"do": _one("list", "find", "read", "edit", "new", "discard", "check", "diff"), "file": STR, "text": STR, "old": STR, "new": STR, "start": INT, "limit": INT}, ("do",)),
 )
 BY_NAME = {t["name"]: t for t in TOOLS}
+# What some calls of a tool are called in the chat, where its own label would say something else than what was done.
+SAID = {("crashes", "known"): "looked at the known crashes", ("crashes", "learn"): "wrote on the list of known crashes",
+        ("crashes", "mark_fixed"): "marked a crash as fixed", ("crashes", "mark_open"): "marked a crash as open again"}
+
+
+def said(tool: dict, do: object) -> str:
+    return SAID.get((tool["name"], do), tool["label"]) if isinstance(do, str) else tool["label"]
 
 
 def listing() -> list[dict]:
     """The tools as the protocol names them."""
     return [{"name": t["name"], "description": t["description"], "inputSchema": t["schema"],
-             "annotations": {"readOnlyHint": not t["acts"] and t["name"] not in ("notes", "modtrap_code"), "destructiveHint": False, "openWorldHint": False}} for t in TOOLS]
+             "annotations": {"readOnlyHint": not t["acts"] and t["name"] not in ("notes", "crashes", "modtrap_code"), "destructiveHint": False, "openWorldHint": False}} for t in TOOLS]
 
 
 INSTRUCTIONS = (
@@ -97,8 +107,9 @@ INSTRUCTIONS = (
 CHAT = (
     "You are Claude, in the Chat tab of ModTrap, talking with the person whose PC and modlist this is.\n\n" + INSTRUCTIONS +
     "- Answer first, then the evidence, short. Markdown with **bold**, lists, `code` and tables works; no pictures, no links but web addresses in full.\n"
-    "- For a crash: crashes list, then show; look up the FormIDs with records and the DLLs with skse_plugins; read notes first and add what was found.\n"
+    "- For a crash: crashes list, then show; look up the FormIDs with records and the DLLs with skse_plugins; read notes first and add what was found. "
+    "Once the cause is found, or the owner says what fixed it, put it on the list of known crashes with learn; the owner confirms it on this tab.\n"
     "- For a fault in ModTrap or a wish for it: read its log and its code, make the smallest change in the workshop, run check, and tell what it changes and how to try it. "
     "Then the owner decides on the card beside this chat. ModTrap's rules hold for your change too: it never changes files of the game or of a mod, copies before it changes, and records every change.\n")
 
-__all__ = ["BY_NAME", "CHAT", "INSTRUCTIONS", "SERVER", "TOOLS", "listing"]
+__all__ = ["BY_NAME", "CHAT", "INSTRUCTIONS", "SERVER", "TOOLS", "listing", "said"]

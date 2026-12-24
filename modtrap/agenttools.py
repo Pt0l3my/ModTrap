@@ -12,9 +12,10 @@ import re
 import time
 from pathlib import Path
 
-from . import adding, agent as agent_mod, crashlogs, dllcheck, dupes, gamelogs, logbook, modfiles, paths, plugin, saves
+from . import adding, agent as agent_mod, crashlogs, dllcheck, dupes, gamelogs, knowncrashes, logbook, modfiles, paths, plugin, saves
 from .instance import fold
 
+journal = logbook.get("agent")             # not `log`: that is a tool here
 ToolError = agent_mod.ToolError
 NOTES_CAP = 60_000
 READY_WAIT = 180.0
@@ -343,7 +344,58 @@ def _keep(a) -> Path | None:
     return a.api.store.dir(s.id) if s is not None else None
 
 
+def _known_mods(a, m, mods: list[dict]) -> list[dict]:
+    """The mods an entry of the known crashes is about, as they stand in this modlist: found by name, else by their number
+    at Nexus, since another modlist may call them otherwise."""
+    out, rows = [], None
+    for x in mods:
+        mod = m.instance.mod(x["name"])
+        if mod is None and x["nexus"]:
+            if rows is None:
+                rows = a.api.updating.rows(m, *a.api._updates_for())[0]
+            hit = next((r for r in rows if r["host"] == "nexus" and r["mod_id"] == x["nexus"] and r.get("game") == x["game"]), None)
+            mod = m.instance.mod(hit["mod"]) if hit else None
+        here = "not in this modlist"
+        if mod is not None:
+            version = (a.api._source_row(m, mod.name) or {}).get("version", "")
+            here = "%s%s%s" % ("enabled" if mod.enabled else "disabled", ", version " + version if version else "", ", here named “%s”" % mod.name if fold(mod.name) != fold(x["name"]) else "")
+        out.append({"mod": x["name"], **({"version_then": x["version"]} if x["version"] else {}), "in_this_modlist": here})
+    return out
+
+
+def _known(a, m, e: dict, seen: dict | None, how: dict | None = None) -> dict:
+    """An entry of the known crashes, whole."""
+    after = "since the owner confirmed it" if e["confirmed"] else "since it was written"
+    return {"known": e["id"], "title": e["title"], **({"likeness": how["words"]} if how else {}), "cause": e["cause"], "fix": e["fix"] or "none known yet", "mods": _known_mods(a, m, e["mods"]),
+            "standing": "the owner confirmed on %s that this was the fix" % _when(e["confirmed"]) if e["confirmed"] else "Claude's finding of %s; the owner has not confirmed it" % _when(e["when"]),
+            "in_this_modlist": "%d time(s), the last on %s; %d %s" % (seen["times"], _when(seen["last"]), seen["since"], after) if seen else "not in its crash logs"}
+
+
+def _learn(a, m, args: dict, g: dict | None) -> str:
+    mods = None
+    if "mods" in args:
+        if len(args["mods"]) > 12:
+            raise ToolError("name at most 12 mods: the ones it is about, not all that were named")
+        mods = []
+        for name in args["mods"]:
+            mod = _mod(m, name)
+            row = a.api._source_row(m, mod.name) or {}
+            nexus = row.get("host") == "nexus"
+            mods.append({"name": mod.name, "nexus": row["mod_id"] if nexus else 0, "game": row.get("game", "") if nexus else "", "version": row.get("version", "")})
+    clean = a.clean()
+    e, fresh = knowncrashes.learn(g["parsed"] if g else None, *(clean.text(args.get(k, "")) for k in ("title", "cause", "fix")), mods, args.get("known", ""))
+    journal.info("Claude Code %s: “%s”", "put a crash on the list of known crashes" if fresh else "changed an entry of the known crashes", e["title"])
+    return ("on the list as %s, for every modlist on this PC" % e["id"] if fresh else "%s is changed" % e["id"]) + ". It stands there as your finding until the owner confirms on the Chat tab that it was the fix."
+
+
 def crashes(a, args: dict) -> object:
+    try:
+        return _crashes(a, args)
+    except knowncrashes.Refused as e:
+        raise ToolError(str(e)) from None
+
+
+def _crashes(a, args: dict) -> object:
     m = a.api._need()
     do = args["do"]
     if do == "read":
@@ -353,25 +405,49 @@ def crashes(a, args: dict) -> object:
         return "%s, written %s\n%s" % (row["name"], _when(row["when"]), _window(crashlogs.without_machine(gamelogs.text(row["path"])[0]), args))
     got = crashlogs.groups(m.instance, _keep(a), memo=a.memo)
     by = {g["crash"]: g for g in got["crashes"]}
+    if do == "known":
+        known = knowncrashes.entries()
+        seen = knowncrashes.seen(known, got["crashes"])
+        if args.get("known"):
+            e = next((x for x in known if x["id"] == args["known"]), None)
+            if e is None:
+                raise ToolError("there is no known crash of that id: list them first")
+            return _known(a, m, e, seen.get(e["id"]))
+        find = args.get("find", "").lower()
+        rows = [e for e in known if not find or any(find in x.lower() for x in (e["title"], e["cause"], e["fix"], *(y["name"] for y in e["mods"])))]
+        return {"known_crashes": len(known), "found": len(rows), "rows": [{"known": e["id"], "title": e["title"], "confirmed": bool(e["confirmed"]), "mods": [x["name"] for x in e["mods"]],
+                                                                            "times_in_this_modlist": seen.get(e["id"], {}).get("times", 0)} for e in rows[:_limit(args, 40, 300)]]}
+    try:
+        known, trouble = knowncrashes.entries(), ""
+    except knowncrashes.Refused as e:                       # the logs are read all the same
+        known, trouble = [], str(e)
     if do == "list":
         rows = got["crashes"][:_limit(args, 40, 200)]
         mods = _dll_mods(m, [d for g in rows for d in g["extender_plugins"][:4]])
-        return {"crash_logs": got["logs"], "read": got["read"], "different_crashes": len(by), "not_understood": got["not_understood"][:20],
+        like = {g["crash"]: knowncrashes.matches(g["parsed"], known)[:1] for g in rows}
+        return {**({"trouble": trouble} if trouble else {}), "crash_logs": got["logs"], "read": got["read"], "different_crashes": len(by), "not_understood": got["not_understood"][:20],
                 "crashes": [{"crash": g["crash"], **({"state": g["state"]} if g["state"] else {}), "times": g["times"], "last": _when(g["last"]), "first": _when(g["first"]), "exception": g["exception"], "at": g["at"],
+                             **{"known": "%s “%s” (%s%s)" % (e["id"], e["title"], how["level"], ", confirmed" if e["confirmed"] else "") for e, how in like[g["crash"]]},
                              "extender_plugins_in_the_call_stack": ["%s (%s)" % (d, mods.get(d, "in no enabled mod")) for d in g["extender_plugins"][:4]], "plugins_named": g["plugins_named"][:5]} for g in rows],
                 **({} if got["logs"] else {"note": "no crash log was found: Skyrim writes none by itself, a crash logger (an SKSE plugin) does"})}
     g = by.get(args.get("crash", ""))
+    if do == "learn" and (g is not None or "crash" not in args):
+        return _learn(a, m, args, g)
     if g is None:
         raise ToolError("there is no crash of that mark: list them first")
     if do == "show":
         mods = _dll_mods(m, g["extender_plugins"])
+        like = knowncrashes.matches(g["parsed"], known)[:3]
+        seen = knowncrashes.seen([e for e, _how in like], got["crashes"])
         named = []
         for p in g["plugins_named"]:
             r = m.row(p)
             named.append({"plugin": p, "mod": r.source if r is not None and r.source else None, "active": bool(r is not None and r.active)})
-        return {**{k: g[k] for k in ("crash", "state", "exception", "at", "times", "game", "logger", "calls", "forms") if g.get(k)}, "note": g.get("note", ""), "last": _when(g["last"]), "first": _when(g["first"]),
+        return {**{k: g[k] for k in ("crash", "state", "exception", "at", "times", "game", "logger", "calls", "forms") if g.get(k)}, **({"trouble": trouble} if trouble else {}),
+                **({"known": [_known(a, m, e, seen.get(e["id"]), how) for e, how in like]} if like else {}), "note": g.get("note", ""), "last": _when(g["last"]), "first": _when(g["first"]),
                 "extender_plugins": [{"file": d, "mod": mods.get(d)} for d in g["extender_plugins"]], "plugins_named_most_often_first": named, "logs": g["logs"][:12],
-                "reading": "The mark holds for this build of the game and of the plugins. What stands on the stack was in use; it is not thereby the cause."}
+                "reading": "The mark holds for this build of the game and of the plugins. What stands on the stack was in use; it is not thereby the cause."
+                + (" What is known is an earlier finding: see that it fits here before you lean on it." if like else "")}
     keep = _keep(a)
     if keep is None:
         raise ToolError("there is no session to keep that in")

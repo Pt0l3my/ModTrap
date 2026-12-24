@@ -2004,3 +2004,17 @@ Three ways in, one place that answers: `agent.Agent.call({"tool", "args"})` → 
 mark). `edit` replaces a text that stands exactly once; `check` compiles and runs nothing; `diff` against the program in
 use; `pack` makes a release file of the package in use with the copy's program in it, which `Api.self_apply` puts in
 (MT58). A copy made from an older version is refused. `GUARDS` are the files pointed out first.
+
+## 67. The known crashes (MT119)
+
+- `knowncrashes.py` holds the list: `known-crashes.json` in ModTrap's folder. Where the file cannot be read, or is of a
+  later format, it is never written over; what in it is no entry is passed over and kept.
+- A sign is made by `sign_of`: the crash's mark, the exception, the place, the first 12 steps of the call stack, and the
+  game's function numbers (`crashlogs._function`), which some loggers write after a place as `-> 12345+0x1A` (WHY§182).
+- `like` grades a crash against a sign. "The same crash": the same mark. "Alike": the same function number in the game's
+  program, in one line of builds (1.5, 1.6 and VR number them apart). "Perhaps": another place in the same mod's DLL; or
+  a place in the game reached another way, fewer than half of the kept steps being alike.
+- The tool `crashes` tells the likest entry in `list` and up to three in `show`, each mod of an entry found in this
+  modlist by name, else by its number at Nexus. `known` reads the list, `learn` writes on it.
+- The page's presses are `/api/chat/known`, `/seen`, `/confirm` and `/forget`; the bridge's key reaches none of them. They
+  work with Claude Code switched off. `seen` is asked for apart, since the first look through many logs takes seconds.

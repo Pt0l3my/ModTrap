@@ -1,6 +1,6 @@
 // The Chat tab (MT111, DESIGN§63): the owner's own Claude Code, with ModTrap's tools. Shares app.js's helpers.
 // Everything Claude, a mod or a log says is put on the page as text, never as markup.
-const chat = { rev: 0, epoch: null, rows: new Map(), d: null, timer: 0, busy: false, asksText: "", sideText: "", waited: 0, sending: false, opened: new Set() };
+const chat = { rev: 0, epoch: null, rows: new Map(), d: null, timer: 0, busy: false, asksText: "", sideText: "", waited: 0, sending: false, opened: new Set(), known: null, seen: null, knownMark: null };
 const CHAT_WARNINGS = 12, CHAT_LINES = 40;                         // of an ask, what is shown at once
 const CHAT_FIRST = [
   "What is ModTrap doing right now, and is anything wrong with this modlist?",
@@ -184,7 +184,7 @@ function chatAsks(d) {
 
 // --- beside the conversation: a change to ModTrap, Claude's memory, the owner's own window -----------------------------------
 function chatSide(d) {
-  const text = JSON.stringify([d.on, d.workshop, d.notes, d.package, d.going]);
+  const text = JSON.stringify([d.on, d.workshop, d.notes, d.package, d.going, d.known]);
   if (text === chat.sideText) return;
   chat.sideText = text;
   const parts = [], w = d.workshop;
@@ -217,7 +217,9 @@ function chatSide(d) {
     el("ul", {}, el("li", { text: "It reads, through ModTrap: the modlist, its plugins and records, settings files of mods, ModTrap's log and history, Skyrim's crash, SKSE and Papyrus logs, MO2's logs, and which plugins your saves need." }),
       el("li", { text: "Your folders' paths, your Windows name, this PC's name, e-mail addresses, keys and passwords are taken out before anything is given to it. Names of mods and plugins stay." }),
       el("li", { text: "It changes nothing by itself. Enabling, moving, undoing, a dry run or an update check are shown here first and wait for your Allow." }),
+      el("li", { text: "It writes two things of ModTrap's own, both shown below: what it keeps in mind about this modlist, and the known crashes." }),
       el("li", { text: "It has no other tools: it cannot open files, run commands or go on the web (but for a web search, if you tick it above)." }))));
+  parts.push(chatKnown(d));
   if (d.notes) {
     const clear = el("button", { type: "button", text: "Clear these" });
     clear.addEventListener("click", async () => {
@@ -234,6 +236,68 @@ function chatSide(d) {
   parts.push(el("details", { class: "chat-more" }, el("summary", { text: "Use the same tools in your own Claude Code window" }),
     el("p", { class: "dim", text: "One command, pasted once into a terminal, gives the Claude Code you use there ModTrap's tools too, while ModTrap is running. What acts still waits here for your Allow. A Claude Code with its own leave to run commands can do more on this PC than this chat can; that leave is yours to give there." }), line));
   $("chat-side").replaceChildren(...parts);
+}
+// The known crashes (MT119): what a crash was and what fixed it, for every modlist on this PC. The entries are asked for
+// when the list is opened, and how often each is in this modlist's crash logs after that: many logs take a while.
+function chatKnown(d) {
+  const k = d.known, body = el("div", { class: "chat-known" });
+  const box = el("details", { class: "chat-more" }, el("summary", { text: "Known crashes" + (k.count ? ": " + k.count + (k.open ? ", " + k.open + " not confirmed yet" : "") : "") }), body);
+  box.open = chat.opened.has("known");
+  if (box.open) chatKnownFill(body, k);
+  box.addEventListener("toggle", () => {
+    if (box.open === chat.opened.has("known")) return;
+    if (box.open) { chat.opened.add("known"); chat.seen = null; chatKnownFill(body, k); } else chat.opened.delete("known");
+  });
+  return box;
+}
+async function chatKnownFill(body, k) {
+  if (k.trouble) { body.replaceChildren(el("p", { class: "would-needs", text: k.trouble + "." })); return; }
+  if (!k.count) {
+    body.replaceChildren(el("p", { class: "dim", text: "None yet. When you and Claude find out what a crash was, Claude puts it here with what fixed it. The list holds for every modlist on this PC and stays on it; a later crash of the same kind is then recognised." }));
+    return;
+  }
+  const show = () => body.replaceChildren(el("p", { class: "dim", text: "For every modlist on this PC." }), ...chat.known.map((e) => chatKnownOne(e)));
+  if (chat.known && chat.knownMark === k.mark) show(); else body.replaceChildren(el("p", { class: "dim", text: "Looking…" }));
+  try {
+    if (!chat.known || chat.knownMark !== k.mark) {
+      chat.known = (await api("/api/chat/known", {})).known;
+      chat.knownMark = k.mark;
+      chat.seen = null;
+      show();
+    }
+    if (!chat.seen) {
+      const mark = k.mark, got = chat.d && chat.d.modlist ? await api("/api/chat/known/seen", {}) : { seen: {}, logs: -1 };
+      if (mark !== chat.knownMark) return;                         // the list has changed meanwhile: that look tells it
+      chat.seen = got;
+      show();
+    }
+  } catch (e) { body.append(el("p", { class: "would-needs", text: e.message })); }
+}
+function chatKnownOne(e) {
+  const s = chat.seen && chat.seen.seen[e.id], back = s && e.confirmed && s.since;
+  const press = (what, given) => async (ev) => {
+    ev.target.disabled = true;
+    try { await api("/api/chat/known/" + what, { id: e.id, ...given }); } catch (err) { toast(err.message); ev.target.disabled = false; }
+    chatPoll();
+  };
+  const word = e.confirmed ? el("button", { type: "button", text: "Take that back" }) : el("button", { type: "button", class: "primary", text: "This fixed it" });
+  word.addEventListener("click", press("confirm", { yes: !e.confirmed }));
+  const drop = el("button", { type: "button", text: "Forget it" });
+  drop.addEventListener("click", async (ev) => {
+    if (await confirmBox("Forget the known crash “" + e.title + "”? It goes from the list of every modlist on this PC. Nothing in a modlist changes.", "Forget it", "Keep it")) await press("forget", {})(ev);
+  });
+  const here = !chat.seen ? "Looking through this modlist's crash logs…" : chat.seen.logs < 0 ? "" : !s ? "Not in this modlist's crash logs."
+    : "In this modlist " + plural(s.times, "time") + ", the last on " + s.last + ". " + (s.since ? plural(s.since, "time") : "Not once") + " since " + (e.confirmed ? "you confirmed it." : "it was written down.");
+  const box = el("details", { class: "chat-rest" }, el("summary", { text: e.title }),
+    el("p", { class: e.confirmed ? "good" : "dim", text: e.confirmed ? "You confirmed on " + e.confirmed + " that this was the fix." : "Claude's finding of " + e.when + ", not confirmed yet." }),
+    here ? el("p", { class: back ? "would-needs" : "dim", text: here + (back ? " So this was not all of it." : "") }) : null,
+    el("div", { class: "chat-text small" }, el("p", {}, el("strong", { text: "What it was" })), ...chatMarkdown(e.cause), el("p", {}, el("strong", { text: "What fixes it" })), ...chatMarkdown(e.fix || "Not known yet.")),
+    e.mods.length ? el("p", { class: "dim small", text: "About: " + e.mods.join(", ") }) : null,
+    e.places.length ? el("p", { class: "dim small mono", text: e.places.join(", ") }) : null,
+    el("div", { class: "actions chat-wrap" }, word, drop));
+  box.open = chat.opened.has("k" + e.id);
+  box.addEventListener("toggle", () => { if (box.open) chat.opened.add("k" + e.id); else chat.opened.delete("k" + e.id); });
+  return box;
 }
 function chatDiff(text) {
   return el("pre", { class: "terminal chat-diff" }, ...String(text).split("\n").map((l) =>

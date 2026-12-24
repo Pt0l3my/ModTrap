@@ -147,8 +147,8 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
 - **2026-12-24.** MT111 (a Chat tab: the owner's own Claude Code with ModTrap's tools). MT112 (the bridge, for the owner's
   own Claude Code window). MT113 (what Claude Code can read). MT114 (nothing is changed without the owner's Allow, and
   what leaves is cleaned). MT115 (the workshop: a change to ModTrap written in a copy, put in by the owner). MT116 (mod
-  names and cleaned lines of logs may go to Anthropic while Chat is on).
-- **Open.** MT117 (what of Concord is still to come), MT118 (the owner's own Claude Code window can reach more than the Chat tab). Followed meanwhile, for the owner to confirm: MT12 (no
+  names and cleaned lines of logs may go to Anthropic while Chat is on). MT119 (a list of known crashes, ModTrap's own).
+- **Open.** MT117 (what of Concord is still to come: the look-ups at Nexus next), MT118 (the owner's own Claude Code window can reach more than the Chat tab). Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
 
 ## MT1
@@ -3280,6 +3280,9 @@ the running game through a plugin of its own.
 - **Recommendation:** ModTrap's own list of known crashes, begun from the crashes Claude and the owner solve; then the
   look-ups at Nexus. LOOT and the game plugin only if missed.
 
+**Note of 2026-12-24: the list of known crashes is decided and built** (MT119). The owner: "Build the crash list". The rest
+stays open.
+
 ## MT118
 
 **May the owner's own Claude Code window reach more than the Chat tab does?** · *2026-12-24 · **Open***
@@ -3288,3 +3291,24 @@ In the Chat tab Claude Code has no commands, so the Allow holds. A Claude Code w
 commands could, as any program on the PC could before this, open ModTrap's page itself and press what the page presses.
 
 - **Recommendation:** leave it: that leave is given in Claude Code, and ModTrap says so beside the line it copies.
+
+## MT119
+
+**ModTrap's own list of known crashes** · *2026-12-24 · Decided by the owner, from MT117*
+
+**Owner's words.** "Build the crash list", to MT117's recommendation: ModTrap's own list, begun from the crashes Claude and
+the owner solve.
+
+- **One list for every modlist on the PC**, in ModTrap's own folder. It begins empty: ModTrap ships no entries, and takes
+  none from another tool's list. An entry is a title, what the crash was, what fixes it, the mods it is about, and the
+  signs by which the crash is known again.
+- **Claude writes, the owner confirms.** An entry is told as Claude's finding until the owner presses "This fixed it" on
+  the Chat tab. From then on Claude cannot change it, unless the owner takes that back. The owner can forget any entry.
+  Writing on the list asks for no Allow: it changes nothing in a modlist.
+- **A likeness is never told as more than it is:** the same crash; the same function of the game in another build; or
+  only perhaps the same, with how many steps of the call stack are alike.
+- **ModTrap says what the logs show:** how often it was in this modlist, and whether it came again after the owner
+  confirmed the fix.
+- The list stays on the PC, but for what Claude Code reads of it (MT116), and is not part of a saved session.
+- Not built, and to be asked first: entries shipped with ModTrap or shared between people. They would name real mods and
+  places in real files in a public repository.

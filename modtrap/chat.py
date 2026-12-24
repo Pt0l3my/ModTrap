@@ -21,7 +21,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import agent as agent_mod, agentdefs, agenttools, logbook, mcp, paths, version
+from . import agent as agent_mod, agentdefs, agenttools, crashlogs, knowncrashes, logbook, mcp, paths, version
 from .server import Bad
 
 log = logbook.get("chat")
@@ -185,6 +185,7 @@ class Chat:
             out["workshop"] = None
         out["package"] = self.api._self_root() is not None
         out["notes"] = agenttools.notes_text(self.api) if on else ""
+        out["known"] = knowncrashes.brief()
         return out
 
     def do(self, what: str, body: dict) -> tuple[dict, object]:
@@ -209,6 +210,8 @@ class Chat:
             self.agent.asks.decide(body.get("id"), body.get("allow"))
         elif what == "notes/clear":
             agenttools.notes_file(self.api).unlink(missing_ok=True)
+        elif what in ("known", "known/seen", "known/confirm", "known/forget"):
+            return self.known(what, body), None
         elif what == "work/diff":
             return {"diff": self.agent.workshop.diff()}, None
         elif what == "work/discard":
@@ -219,6 +222,29 @@ class Chat:
         else:
             raise Bad("that is not something the chat does")
         return self.brief(), after
+
+    def known(self, what: str, body: dict) -> dict:
+        """The list of known crashes for the page (MT119). It is there with Claude Code switched off too."""
+        def day(t: float) -> str:
+            return time.strftime("%Y-%m-%d", time.localtime(t)) if t else ""
+        try:
+            if what == "known/confirm":
+                if not isinstance(body.get("yes"), bool):
+                    raise Bad("yes or no was not said")
+                e = knowncrashes.confirm(body.get("id"), body["yes"])
+                log.info("the fix of a known crash was %s: “%s”", "confirmed" if e["confirmed"] else "opened again", e["title"])
+            elif what == "known/forget":
+                log.info("a known crash was forgotten: “%s”", knowncrashes.forget(body.get("id"))["title"])
+            rows = knowncrashes.entries()
+        except knowncrashes.Refused as e:
+            raise Bad(str(e)) from None
+        if what == "known/seen":                            # apart from the list: the first look through many crash logs takes a while
+            m = self.api._need()
+            s = self.api.session
+            got = crashlogs.groups(m.instance, self.api.store.dir(s.id) if s is not None else None, memo=self.agent.memo)
+            return {"seen": {k: dict(v, last=time.strftime("%Y-%m-%d %H:%M", time.localtime(v["last"]))) for k, v in knowncrashes.seen(rows, got["crashes"]).items()}, "logs": got["logs"]}
+        return {"known": [{**{k: e[k] for k in ("id", "title", "cause", "fix")}, "mods": [x["name"] + (" " + x["version"] if x["version"] else "") for x in e["mods"]],
+                           "places": [s["at"] for s in e["signs"]], "when": day(e["when"]), "confirmed": day(e["confirmed"])} for e in rows]}
 
     def put_in_place(self) -> tuple[dict, object]:
         """The workshop's change, put in as an update of ModTrap's own (MT58, MT115), at the owner's press."""
@@ -353,10 +379,10 @@ class Chat:
             else:
                 self._add("note", LOGIN if turn.refused or _login(said) else "Claude Code could not answer: %s" % self.agent.clean().text(said)[:500], bad=True)
             log.warn("Claude Code gave no answer (code %s)", code)
+        self._keep()                                        # before it is called done: whoever sees that finds it kept
         with self._lock:
             self.proc, self.going = None, False
             self.rev += 1
-        self._keep()
 
     def _end(self, proc: subprocess.Popen) -> None:
         """Ends the Claude Code this chat started, and what that started (the bridge); nothing else."""
@@ -467,8 +493,8 @@ class _Turn:
         short = name.rsplit("__", 1)[-1]
         known = agentdefs.BY_NAME.get(short)
         given = b.get("input") if isinstance(b.get("input"), dict) else {}
-        some = ", ".join("%s: %s" % (k, (", ".join(map(str, v)) if isinstance(v, list) else str(v)).replace("\n", " ")[:80]) for k, v in given.items() if k not in ("old", "new", "why") and v not in ("", None))
-        self.tools[str(b.get("id"))] = self.chat._add("tool", "", tool=known["label"] if known else "searched the web" if name == "WebSearch" else name, given=some[:240], going=True)
+        some = ", ".join("%s: %s" % (k, (", ".join(map(str, v)) if isinstance(v, list) else str(v)).replace("\n", " ")[:80]) for k, v in given.items() if k not in ("old", "new", "why", "cause", "fix") and v not in ("", None))
+        self.tools[str(b.get("id"))] = self.chat._add("tool", "", tool=agentdefs.said(known, given.get("do")) if known else "searched the web" if name == "WebSearch" else name, given=some[:240], going=True)
 
     def close(self) -> None:
         if self.text is not None:

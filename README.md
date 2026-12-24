@@ -91,7 +91,9 @@ the modlist, ModTrap's log, Skyrim's crash, script extender and Papyrus logs, an
 write a change to ModTrap itself in a copy, for you to look at. It is off until you switch it on. What Claude reads goes to
 Anthropic through your own account, after ModTrap has taken out your folders, your Windows name, addresses, keys and
 passwords, by rules that catch the usual forms. Whatever would change the modlist is shown to you first and waits for
-your Allow. One line, copied from the tab, gives the same tools to your own Claude Code window.
+your Allow. One line, copied from the tab, gives the same tools to your own Claude Code window. Once you and Claude have
+found out what a crash was, it goes on a list of known crashes on your PC, for all your modlists, and a later crash like it
+is recognised; the list begins empty.
 
 To try it on Windows from the package (`ModTrap-<version>-win64.zip`, built by `tools/build_exe.py`): unpack it and
 start `ModTrap.exe`, which starts it with `--allow-changes`. **It needs Python 3.10 or newer installed on the PC**
