@@ -14,7 +14,7 @@ import time
 import unittest
 from pathlib import Path
 
-from modtrap import api, changes, instance, logbook, model
+from modtrap import agenttools, api, changes, instance, logbook, model
 from modtrap.server import Bad
 
 from . import _fixtures as fx
@@ -451,6 +451,12 @@ class DemasterThroughThePage(unittest.TestCase):
         original.write_bytes(plugin.build(("Skyrim.esm",)))
         job = self.api.state()["demaster"]["jobs"][0]
         self.assertEqual([(x["plugin"], x["ok"], x["original"]) for x in job["remade"]], [("Generated.esp", True, "Tool Output")])
+        # The check of ModTrap's own mod says so, and so does what Claude is told (MT124).
+        seen = self.api.mod_evaluate({"mod": "ModTrap - Bramble"})
+        self.assertEqual((seen["verdict"], seen["findings"][0]["key"]), ("problem", "copy-hides-new"))
+        told = agenttools.status(self.api.agent, {})["demasters_in_place"][0]
+        self.assertEqual((told["mod_of_modtrap"], told["taken_out"]), ("ModTrap - Bramble", ["Bramble"]))
+        self.assertIn("ModTrap's older copy hides it", told["changed_under_a_copy_since"][0])
         self.mo2_running = True
         with self.assertRaises(Bad):
             self.api.post("/api/demaster/retire", {"job": job["job"]})          # MO2 is open
@@ -464,6 +470,8 @@ class DemasterThroughThePage(unittest.TestCase):
         self.assertEqual((m.row("Generated.esp").source, m.issues), ("Tool Output", []))      # the new one counts, in its place
         job = self.api.state()["demaster"]["jobs"][0]
         self.assertEqual((job["retired"], job["remade"], job["stale"]), (["Generated.esp"], [], []))
+        told = agenttools.status(self.api.agent, {})["demasters_in_place"][0]
+        self.assertEqual((told["copies_moved_aside_since"], "changed_under_a_copy_since" in told), (["Generated.esp"], False))
         self.assertEqual(self.api.get("/api/history", {})[1]["events"][0]["kind"], "copy retired")
         # After a tool's run that ModTrap started this happens by itself, unless the owner's setting says no.
         self.api.changes.retire_remade()                                          # nothing left to retire: no harm

@@ -1092,7 +1092,7 @@ class Api:
         for e in twins:
             e["mine"] = (mine or {}).get("version") or ""
         started = time.monotonic()
-        out = evaluate.mod(m, mod, duplicates=twins)
+        out = evaluate.mod(m, mod, duplicates=twins, remade=self.changes.remade_in(mod.name) if self.changes is not None else [])
         log.info("“%s” weighed at priority %d: %s (%s), %.1f s%s", mod.name, mod.priority, out["verdict"],
                  ", ".join("%d %s" % (n, k) for k, n in _tally(out["findings"]).items()) or "nothing found", time.monotonic() - started, ", cut short" if out["cut"] else "")
         return out

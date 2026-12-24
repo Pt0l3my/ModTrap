@@ -152,6 +152,7 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   MT120 (a saved session is cleaned by the same rules as what Claude reads). MT121 (the page's look and layout:
   a column of pages, a Home page, the owner's colours). MT122 (a page of its own for the crash logs).
   MT123 (a User guide in pictures and steps, on a page of its own).
+  MT124 (what a report on the owner's modlist showed: the check of ModTrap's own mod, files for another version of the game).
 - **Open.** MT117 (what of Concord is still to come: the look-ups at Nexus next), MT118 (the owner's own Claude Code window can reach more than the Chat tab). Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
 
@@ -3417,3 +3418,25 @@ the owner's.
   documentation to copy. A press looks whether Claude Code is there and asks it whether it is signed in; only the yes or no
   is taken from its answer, which names the account too.
 - The guides' words and drawings are ModTrap's own. The mods in them are invented.
+
+## MT124
+
+**What a report on the owner's own modlist showed to be wrong in ModTrap** · *2026-12-24 · From the owner's report*
+
+The owner handed over a report their Claude wrote in the Chat tab, on their real modlist, "from modtrap chat". Among
+its words: ModTrap's own check calls the demaster's mod "likely to cause a fault"; "ModTrap does not warn about this of
+its own accord" (a tool run after a demaster); "Three must **not** be taken on this game"; one plugin "lost 58 masters that
+were not the target".
+
+**Settled** (WHY§190, DESIGN§72; the owner may overrule any of it):
+
+- **ModTrap's own mod is weighed as what it is.** That its copies win over the originals, a tool's output among them, is no
+  fault. The check says of each copy what it stands for and which masters went out. A fault is only a copy that hides a
+  plugin made anew since.
+- **What a tool changed under a copy is told where it is seen**: on Home, in that check, and to Claude. Until now it stood on
+  the Library page alone. That ModTrap moves its copy aside after a tool it started itself (WHY§80) is as it was.
+- **A file whose name speaks of another version of the game is "Unclear", never "Update out"**, with why. The versions from
+  1.7 on are known as such now, in installers' options too.
+- **The script extender is for one version of the game only**, so a newer one is "Unclear" unless its name has the modlist's.
+- **Masters that go out beside the mod are told** while the new plugins are verified: xEdit takes out every master that no
+  record of the plugin needs.

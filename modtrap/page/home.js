@@ -127,6 +127,9 @@ function homeCards() {
   else if (at("failed")) card("bad", "The demaster stopped at: " + at("failed").title, "", go("process", "See why"));
   else if (at("yours")) card("yours", "Demaster: " + at("yours").title, at("yours").tasks.filter((t) => t.state === "yours").slice(0, 3).map((t) => t.text).join("; "), go("process", "Go on"));
   else if (libWaiting().length) card("yours", plural(libWaiting().length, "mod") + " ticked to be demastered", libWaiting().slice(0, 4).join(", ") + (libWaiting().length > 4 ? " and " + (libWaiting().length - 4) + " more" : ""), go("selection", "See what depends on " + (libWaiting().length === 1 ? "it" : "them")));
+  const jobs = ((state.demaster || {}).jobs || []).filter((j) => j.state === "installed"), anew = jobs.flatMap((j) => (j.remade || []).filter((x) => x.ok)), held = jobs.flatMap((j) => (j.remade || []).filter((x) => !x.ok));
+  if (anew.length) card("yours", plural(anew.length, "plugin") + " made anew by a tool " + (anew.length === 1 ? "is" : "are") + " hidden", anew.slice(0, 3).map((x) => x.plugin).join(", ") + ". ModTrap's older copy from the demaster still wins, and is no longer needed.", go("selection", "Retire the copy"));
+  if (held.length) card("warn", plural(held.length, "plugin") + " changed since the demaster", held.slice(0, 3).map((x) => x.plugin).join(", ") + ". ModTrap's copy has to stay for now, so the change is not in the game.", go("selection", "See why"));
   const adding = (state.adding || []).length + (state.staged || []).length + (state.uploads || []).length;
   if (adding) card("yours", plural(adding, "mod") + " on the Installer tool", "Not in the modlist yet, or not taken off the page.", go("add", "Open it"));
   const many = bulk().items.filter((x) => x.state !== "installed").length;

@@ -115,6 +115,28 @@ class AModWeighed(unittest.TestCase):
         self.assertNotIn("over-output", f)                                # the output is above it: as it should be
         self.assertIn("shared:meshes:loses", f)
 
+    def test_modtraps_own_mod_is_no_fault_for_winning_over_a_tools_output(self):
+        """MT124, the owner's report: the check called the demaster's mod "likely to cause a fault"."""
+        top = self.root / "mods" / "ModTrap - Trapped"
+        fx.write(top / "Generated.esp", pf(()))
+        lst = self.root / "profiles" / "Default" / "modlist.txt"
+        lst.write_bytes(lst.read_bytes().replace(b"+Tool Output", b"+ModTrap - Trapped\r\n+Tool Output"))
+        m = model.build(instance.load(self.root))
+        got = evaluate.mod(m, m.instance.mod("ModTrap - Trapped"))
+        f = {x["key"]: x for x in got["findings"]}
+        self.assertEqual(got["verdict"], "clean", got["summary"])
+        self.assertNotIn("over-output", f)
+        self.assertEqual(f["own-demaster"]["items"], ["Generated.esp, in place of the one of “Tool Output”: 1 master to 0. Out: 1 active one that nothing in the plugin needs any longer, which xEdit takes out with them"])
+        got = evaluate.mod(m, m.instance.mod("ModTrap - Trapped"), remade=[{"plugin": "Generated.esp", "ok": True, "why": "", "original": "Tool Output"}])
+        self.assertEqual((got["verdict"], [x["key"] for x in got["findings"]][0]), ("problem", "copy-hides-new"))          # that is one
+        got = evaluate.mod(m, m.instance.mod("ModTrap - Trapped"), remade=[{"plugin": "Generated.esp", "ok": False, "why": "it still names it", "original": "Tool Output"}])
+        self.assertEqual(got["verdict"], "look")
+        other = self.root / "mods" / "Above"                                                                            # any other mod up there: a fault, as before
+        fx.write(other / "Generated.esp", pf(()))
+        lst.write_bytes(lst.read_bytes().replace(b"+Tool Output", b"+Above\r\n+Tool Output"))
+        m = model.build(instance.load(self.root))
+        self.assertIn("over-output", {x["key"] for x in evaluate.mod(m, m.instance.mod("Above"))["findings"]})
+
     def test_the_same_mod_twice_is_told_by_its_page_and_its_files_name(self):
         rows = [{"mod": "Newcomer", "host": "nexus", "mod_id": 777, "game": "skyrimspecialedition", "version": "2.0", "archive": "Newcomer-777-2-0-1700000000.7z", "enabled": True},
                 {"mod": "Newcomer (2)", "host": "nexus", "mod_id": 777, "game": "skyrimspecialedition", "version": "1.0", "archive": "Newcomer-777-1-0-1600000000.7z", "enabled": True},

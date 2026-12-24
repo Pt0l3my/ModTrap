@@ -332,7 +332,11 @@ class Demaster:
                 self.board.mark("change", "v:" + name, process.YOURS, "not put in place: " + why, text=name)
             else:
                 good.append(name)
-                self.board.mark("change", "v:" + name, process.DONE, "verified", text=name)
+                kept = {fold(x) for x in h.masters} | tf
+                idle = [x for x in before.masters if fold(x) not in kept]          # xEdit takes out every master no record needs (MT124)
+                if idle:
+                    log.info("%s: %d other master(s) that nothing in it needs any longer went out too: %s%s", name, len(idle), ", ".join(idle[:8]), " and %d more" % (len(idle) - 8) if len(idle) > 8 else "")
+                self.board.mark("change", "v:" + name, process.DONE, "verified" + ("; %d other master(s) it no longer needs went out too" % len(idle) if idle else ""), text=name)
             self.board.mark("change", "verify", process.GOING, "%d of %d verified" % (len(good), len(self.plan.demaster)))
         self.board.mark("change", "verify", process.DONE, "%d of %d verified" % (len(good), len(self.plan.demaster)))
         self.written = good

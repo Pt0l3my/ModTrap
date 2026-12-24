@@ -298,10 +298,11 @@ EDITION_WORDS = (
     # game that is not VR, at any version.
     (re.compile(r"(?<![a-z0-9])(se|special edition)(?![a-z0-9])"), lambda g: not g["vr"] and g["v"] is not None and (g["v"][:2] <= (1, 5) or not g["ae_beside"])),
 )
-AE_WORDS = re.compile(r"(?<![a-z0-9])(ae|anniversary)(?![a-z0-9])|1\.6\.\d")
+AE_WORDS = re.compile(r"(?<![a-z0-9])(ae|anniversary)(?![a-z0-9])|1\.(?:6\.\d|[7-9]\.\d\d)")
 LATER = r"(?:\+|(?: and| or)? ?(?:later|newer|above|up|higher|onwards?|or later|and up))"
 EARLIER = r"(?:(?: and| or)? ?(?:earlier|older|below|lower|before|or earlier|and below))"
-GAME_V = r"(1\.[56]\.\d{1,4}(?:\.\d+)?)"
+# From 1.7 on the last part has had two digits at least; "1.7.2" is as likely a mod's own version (MT124).
+GAME_V = r"(1\.(?:[56]\.\d{1,4}|[7-9]\.\d{2,4})(?:\.\d+)?)"
 
 
 def _camel(text: str) -> str:

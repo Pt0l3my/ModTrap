@@ -76,6 +76,14 @@ def status(a, args: dict) -> dict:
     dm = st.get("demaster") or {}
     if dm.get("state"):
         out["demaster"] = {"state": dm["state"], "message": dm.get("message", "")}
+    placed = [{"mod_of_modtrap": j["mod_name"], "when": j["when"], "taken_out": j["mods"], "demastered_copies": j["plugins"], **({"copies_moved_aside_since": j["retired"]} if j["retired"] else {}),
+               **({"changed_under_a_copy_since": ["%s: %s" % (x["plugin"], "a tool made it anew in “%s”, and ModTrap's older copy hides it: the owner can retire the copy on the Library page" % x["original"] if x["ok"] else x["why"])
+                                                  for x in j["remade"]]} if j["remade"] else {})} for j in dm.get("jobs") or [] if j["state"] == "installed"][:6]
+    if placed:
+        out["demasters_in_place"] = placed
+        out["about_demasters"] = ("The copies are meant to win over the originals, which stay as they were. " + (
+            "A tool started from ModTrap that makes such a plugin anew without the mod: ModTrap moves its copy aside by itself. " if st["settings"].get("retire_copies") is not False else
+            "The owner has switched off that ModTrap moves its copy aside after a tool's run. ") + "A tool run from MO2: what it changed under a copy is told here.")
     going = [{"stage": s.get("title"), "tasks": [t.get("title") or t.get("text") for t in s.get("tasks", []) if t.get("state") in ("going", "running", "failed", "waiting")]}
              for s in st.get("process") or [] if s.get("state") in ("going", "running", "failed")]
     if going:

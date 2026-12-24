@@ -28,7 +28,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import gamever, logbook, paths, sources
+from . import fomod, gamever, logbook, paths, sources
 
 log = logbook.get("updates")
 
@@ -353,6 +353,43 @@ def _edition_of(word: str, game: dict | None) -> bool | None:
     return v[:2] >= (1, 6) if word == "ae" else v[:2] <= (1, 5) if word == "se" else None
 
 
+_GAME_NAMED = re.compile(r"(?<![\d.])" + fomod.GAME_V + r"(?![\d])")
+
+
+def _game_named(label: str, version: str) -> set[tuple]:
+    """The versions of the game that a file's name speaks of; a number that is the file's own version is none."""
+    return {gamever.parts(x)[:3] for x in _GAME_NAMED.findall(label or "") if not (version and order(x, version) == 0)}
+
+
+def _other_game_version(mine: str, mine_version: str, cand: dict, game: dict | None) -> str:
+    """Why a file may be for another version of the game than the modlist's (MT124), by its name; "" where its name
+    does not say so. The installed file's name is weighed too: where that one speaks of the same versions, or of another
+    version than the game's as well and the new one of none above the game's, such a number tells nothing."""
+    v = (game or {}).get("parts")
+    named = _game_named(cand["label"], cand.get("version") or "")
+    if not v or not named:
+        return ""
+    of_game = {"version": game["said"], "vr": game.get("vr")}
+    fit, why = fomod.edition_fit(cand["label"], of_game)
+    if fit is not False:
+        return ""
+    had = _game_named(mine, mine_version)
+    if named <= had or had and tuple(v[:3]) not in had and max(named) <= tuple(v[:3]):
+        return ""
+    return why
+
+
+def _exact(row: dict) -> bool:
+    """Is this mod made for one version of the game exactly, whatever its files' names say (the script extender)?"""
+    of = sources.data().get("one_game_version", {})
+    return row.get("mod_id") in of.get(row.get("game") or "", []) if row.get("host") == "nexus" else (row.get("repo") or "").lower() in of.get("github", [])
+
+
+def _exact_why(game: dict | None) -> str:
+    return "it is made for one version of the game only, and %s: see on its page that it is for yours before you take it" % (
+        "yours is " + game["said"] if game and game.get("said") else "yours could not be read")
+
+
 def same_line(own: dict | None, cand: dict, game: dict | None = None, own_label: str = "", own_version: str = "") -> tuple[bool | None, str]:
     """Is the file `cand` a newer version of the installed file `own` (MT109)? (True, "") it may be; (False, why) it
     is another file of the mod; (None, why) it cannot be told. Nexus files of one group, or a chain from one to the
@@ -362,7 +399,9 @@ def same_line(own: dict | None, cand: dict, game: dict | None = None, own_label:
       the installed file's newer version, unless it is the edition the modlist runs;
     - a file of another kind (main, optional, update, miscellaneous) than the installed one, while the installed one
       is still current, is another file of the mod;
-    - a file whose version is the same as, or lower than, the installed one's is not newer, whenever it was uploaded."""
+    - a file whose version is the same as, or lower than, the installed one's is not newer, whenever it was uploaded;
+    - a file whose name speaks of another version of the game than the modlist's may not run there: it cannot be told
+      from its name alone whether it is for older ones too, so it is the owner's to look (MT124)."""
     mine = _words(own["label"] if own else own_label)
     theirs = _words(cand["label"])
     unknown = ""
@@ -388,6 +427,7 @@ def same_line(own: dict | None, cand: dict, game: dict | None = None, own_label:
         if o is not None and o >= 0:
             return False, "its version, %s, is %s the installed %s, %s" % (cand["version"], "the same as" if o == 0 else "lower than",
                                                                           "file's" if (own or {}).get("version") else "mod's", mine_v)
+    unknown = unknown or _other_game_version(own["label"] if own else own_label, mine_v or "", cand, game)
     if unknown:
         return None, unknown
     return True, ""
@@ -505,6 +545,8 @@ def nexus_verdict(row: dict, kept: dict | None, game: dict | None = None) -> dic
         if cand is None or cand["id"] in mine_set:
             return None                                  # a file that is installed is no newer file of itself (MT110)
         ok, why = same_line(own, cand, game, own_version=row.get("version") or "")
+        if ok is True and _exact(row) and not (game and game.get("parts") and tuple(game["parts"][:3]) in _game_named(cand["label"], cand["version"] or "")):
+            ok, why = None, _exact_why(game)
         if ok is True:
             return cand
         if why and len(passed) < 4:
@@ -541,8 +583,8 @@ def nexus_verdict(row: dict, kept: dict | None, game: dict | None = None) -> dic
         elif own is None or own["state"] not in active:
             later = next((f for f in mains if (own is None or f["time"] > own["time"]) and f["id"] not in mine_set
                           and same_line(own, f, game, own_version=row.get("version") or "")[0] is not False), None)
-            if later is not None:
-                unsure, unsure_why = later, ""
+            if later is not None and (unsure is None or later["id"] != unsure["id"]):       # else what was found of it stands, with why
+                unsure, unsure_why = later, same_line(own, later, game, own_version=row.get("version") or "")[1]
     if best is not None:
         return {"state": "update", "text": "a newer file replaced the installed one (%s): %s, version %s, of %s" % (
             how, best["label"], best["version"] or "(none given)", _day(best["time"])),
@@ -639,6 +681,8 @@ def verdict(row: dict, store: dict, game: dict | None = None) -> dict:
         v = nexus_verdict(row, store["nexus"].get("%s/%d" % (row["game"], row["mod_id"])), game)
     elif row["host"] == "github" and row.get("repo"):
         v = github_verdict(row, store["github"].get(row["repo"].lower()))
+        if v["state"] == "update" and _exact(row):
+            v = dict(v, state="maybe", text="%s; %s" % (v["text"], _exact_why(game)))
     else:
         why = {"": "no record on this PC says where this mod came from", "url": "it came from a web address that cannot be asked for versions",
                "loverslab": "it came from LoversLab, which gives a program no way to ask for versions: open its page in your browser, where you are logged in"}

@@ -1515,6 +1515,13 @@ class Changes:
         except Exception:
             return {}
 
+    def remade_in(self, mod_name: str) -> list[dict]:
+        """What was made anew under the copies of a demaster that is in place, by the name of ModTrap's mod (MT124)."""
+        try:
+            return next((j["remade"] for j in self.demaster_jobs() if j["state"] == "installed" and j["mod_name"] == mod_name), [])
+        except Exception:                                   # no session, or its records cannot be read: nothing is known of it
+            return []
+
     def _remade(self, job_dir: Path, plugins: list[str], trapped: list[str]) -> list[dict]:
         """The demastered plugins whose original a tool has made anew, each with whether ModTrap's copy of it can be
         retired: the original as it is now names no ticked plugin as a master, and every master it names is in the

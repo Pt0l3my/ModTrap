@@ -19,7 +19,7 @@ import struct
 import time
 from pathlib import Path
 
-from . import adding, logbook, model, pex, plugin, steps
+from . import adding, logbook, model, pex, plugin, sources, steps
 from .instance import Mod, fold
 
 log = logbook.get("evaluate")
@@ -465,7 +465,7 @@ def shared(m: model.Model, mod: Mod, mine: list[str], stop: float) -> tuple[list
         side = "This mod's files are the ones loaded" if wins else "The other mod's files are the ones loaded, not this mod's"
         findings.append(_finding("shared:%s:%s" % (kind, "wins" if wins else "loses"), level, title + (": this mod wins" if wins else ": this mod loses"),
                                  "%s. Why it matters: %s." % (side, why), lines))
-    if outputs:
+    if outputs and not mod.name.startswith(sources.MOD_PREFIX):      # a demaster's copies are there to win over them (MT124)
         findings.insert(0, _finding("over-output", "bad", "It overwrites what a tool made",
                                     "At this place the mod wins over files a tool of the modlist built, so the game loads the mod's files and not what the tool made "
                                     "from the whole list. A mod belongs below the tools' outputs; the tool then has to run again.", outputs))
@@ -479,7 +479,46 @@ def shared(m: model.Model, mod: Mod, mine: list[str], stop: float) -> tuple[list
     return findings, counts, cut
 
 
-def mod(m: model.Model, target: Mod, seconds: float = SECONDS, duplicates: list[dict] | None = None) -> dict:
+def _demaster(m: model.Model, target: Mod, mine: list[str], remade: list[dict]) -> list[dict]:
+    """What the mod ModTrap makes for a demaster is (MT124): copies that are to win over the plugins they stand for, so that
+    is no fault of it. A fault is a copy that hides a plugin a tool has made anew since. `remade` is the demaster's own
+    word on that (changes._remade)."""
+    lines = []
+    for f in sorted((x for x in mine if "/" not in x and x.lower().endswith((".esp", ".esm", ".esl"))), key=str.lower):
+        under = max((o for o in m.instance.mods if o.kind == "mod" and o.enabled and o.folder is not None and o.priority < target.priority and any(fold(p) == fold(f) for p in o.plugins)),
+                    key=lambda o: o.priority, default=None)
+        if under is None:
+            lines.append("%s: no enabled mod below has it any more" % f)
+            continue
+        said = "%s, in place of the one of “%s”" % (f, under.name)
+        try:
+            now, was = plugin.read(target.folder / f).masters, plugin.read(under.folder / next(p for p in under.plugins if fold(p) == fold(f))).masters
+            kept = {fold(x) for x in now}
+            out = [x for x in was if fold(x) not in kept]
+            off = [x for x in out if (r := m.row(x)) is None or not r.active]
+            idle = len(out) - len(off)
+            said += ": %s to %s" % (_n(len(was), "master"), len(now)) + (". Out: %s" % ", ".join(off[:6]) + (" and %d more" % (len(off) - 6) if len(off) > 6 else "") if off else "") + (
+                "%s %s that nothing in the plugin needs any longer, which xEdit takes out with them" % (", and" if off else ". Out:", _n(idle, "active one")) if idle else "")
+        except (plugin.Unreadable, OSError):
+            pass
+        lines.append(said)
+    out = [_finding("own-demaster", "good", "ModTrap's own mod: the copies of a demaster",
+                    "These copies are to win over the plugins they were made from, those a tool made among them: that is what the demaster is. When such a tool is started from "
+                    "ModTrap and makes its plugin anew without the mod, ModTrap moves its older copy aside by itself. When it is run from MO2, ModTrap says here and on its Home "
+                    "page that the copy hides the new one.", lines)]
+    ok, held = [x for x in remade if x["ok"]], [x for x in remade if not x["ok"]]
+    if ok:
+        out.append(_finding("copy-hides-new", "bad", "An older copy hides what a tool made anew",
+                            "The tool's new plugin stands without the mod, but ModTrap's older copy still wins over it. “Retire ModTrap's copy”, on the Library page, moves the copy "
+                            "aside; it is kept.", ["%s, made anew in “%s”" % (x["plugin"], x["original"]) for x in ok]))
+    if held:
+        out.append(_finding("copy-must-stay", "warn", "Changed since the demaster, but the copy must stay for now",
+                            "The original was changed after ModTrap made its copy, and as it is now it would not stand without the mod. What the change brought is not in the game. "
+                            "Make the plugin again with the mod disabled, or make the demaster again.", ["%s: %s" % (x["plugin"], x["why"]) for x in held]))
+    return out
+
+
+def mod(m: model.Model, target: Mod, seconds: float = SECONDS, duplicates: list[dict] | None = None, remade: list[dict] | None = None) -> dict:
     """The whole weighing of one mod at the place it has: {"mod", "verdict", "summary", "findings", "counts", "cut"}."""
     stop = time.monotonic() + seconds
     out: dict = {"mod": target.name, "verdict": "clean", "summary": "", "findings": [], "counts": {}, "cut": False, "files": 0}
@@ -489,7 +528,7 @@ def mod(m: model.Model, target: Mod, seconds: float = SECONDS, duplicates: list[
     mine, cut = steps.walk(target.folder)
     mine = [f for f in mine if f.lower() != "meta.ini"]
     out["files"] = len(mine)
-    findings: list[dict] = []
+    findings: list[dict] = _demaster(m, target, mine, remade or []) if target.name.startswith(sources.MOD_PREFIX) else []
     for d in duplicates or []:
         findings.append(_finding("duplicate", "warn" if d.get("enabled") and target.enabled else "info", "The same mod is in the modlist already",
                                  "“%s” (%s%s, priority %d) is the same mod%s. This one is %s. Two copies of a mod overwrite each other file for file; where their plugins "

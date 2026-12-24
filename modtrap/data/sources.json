@@ -11,5 +11,6 @@
  "active_states": [1, 2, 3, 5],
  "old_state": 4,
  "gone_states": [6, 7],
+ "one_game_version": {"skyrimspecialedition": [30379], "github": ["ianpatt/skse64"]},
  "state_words": {"1": "main file", "2": "update", "3": "optional file", "4": "old version", "5": "miscellaneous", "6": "removed", "7": "archived"}
 }

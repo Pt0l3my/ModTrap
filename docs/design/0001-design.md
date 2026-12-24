@@ -2119,3 +2119,14 @@ them; `guide.css` the looks. No guide is a page of its own to the rest of ModTra
 - The chosen guide is kept with the session; how far each was scrolled, as long as the page is open.
 - `tests/test_guide.py` holds the guides to the page: every page has its place in a guide, every place and every button named
   is there, and every picture's numbers are steps.
+
+## 72. After a report on the real modlist (MT124, WHY§190)
+
+- `evaluate._demaster`: the findings for a mod named with `sources.MOD_PREFIX`: "own-demaster" (good), one line for each copy
+  with the mod it stands over and the masters that went out; "copy-hides-new" (bad) and "copy-must-stay" (warn) from
+  `Changes.remade_in(mod)`, which `Api.mod_evaluate` hands over. "over-output" is not made for such a mod.
+- `updates._other_game_version`: `fomod.edition_fit` on the file's name, where it names a version of the game that is not the
+  file's own number. Nothing is held back where the installed file's name has the same versions, or where that one is
+  for another version as well and the new one for none above the game's. `updates._exact`: the mods in
+  `sources.json`, "one_game_version".
+- `agenttools.status`: "demasters_in_place" and "about_demasters". `home.js`: a card for each of the two cases.

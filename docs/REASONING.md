@@ -212,6 +212,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 187 | 2026-12-24 | A message of MO2's passed over in the first 20 seconds after the PC started | FACT | #mo2 |
 | 188 | 2026-12-24 | The Crashes page: marks that a session kept, "fixed" said in two places, and what 200 logs cost | FACT | #page #tools |
 | 189 | 2026-12-24 | The User guide: words held to the page by tests, no web address in the page, and a sign-in asked of Claude Code | FACT | #page #tools |
+| 190 | 2026-12-24 | A report on the real modlist, claim by claim: what was ModTrap's fault, and what the report could not know | FACT | #demaster #updates #tools #game |
 
 ## Entries
 
@@ -5170,3 +5171,21 @@ them; the addresses were read by a session that can), and the time the second pa
 - Later, 2026-12-24: the first guide said that only installing and demastering wait for the probe. Every change of the lists
   does (`Changes.gate`, in `_list_job` too); the other session's check found it. The test holds names and places to the
   page, not what a sentence claims: that is still for somebody to read.
+
+### 190. A report on the real modlist, claim by claim: what was ModTrap's fault, and what the report could not know
+`2026-12-24` · FACT · `#demaster #updates #tools #game` · refs: MT109, MT114, MT124, WHY§56, WHY§80, DESIGN§72
+
+- FACT (the owner's PC, 0.3.108). The Chat's tools answer there: some 3,800 plugins, 20 crash logs told apart as 14 crashes,
+  144 saves. The first proof of them outside invented lists.
+- RIGHT: `evaluate.shared` called any mod above a tool's output a fault, ModTrap's own mod too. RIGHT: the name of a file for
+  the game's 1.7 was no test, for `fomod.GAME_V` knew 1.5 and 1.6 only, and `same_line` looked at edition words alone.
+- WRONG, for want of being told: that nothing warns of a copy that hides a tool's new plugin. The Library's card does
+  (WHY§56), and after a tool ModTrap started the copy goes by itself (WHY§80). But Claude was told of neither, and the owner saw
+  it only on that page.
+- The masters that went out beside the mod: `CleanMasters` in `ModTrapApply.pas` takes out all that no record needs. The
+  report could only guess at it. A master holds its plugin below it in the load order; the plugin keeps its place, so
+  nothing moves, but nothing holds it there any longer either.
+- "Revert restored 0 files" is no failure: a demaster changes no original, so there is none to restore.
+- "Unclear" and not "not for this game": a name with one version in it can be a file for older ones too.
+- LIKELY: the script extender's number at Nexus and its repository, from general knowledge, not looked up.
+- Not known: why `plugins.txt` was newer than `loadorder.txt` with another order at some hundred readings.

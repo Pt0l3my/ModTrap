@@ -1251,6 +1251,44 @@ class TheDownloadsOwnName(unittest.TestCase):
 
 
 
+class ForAnotherVersionOfTheGame(unittest.TestCase):
+    """MT124, the owner's report of 2026-12-24: files for the game's 1.7 were shown as updates of a 1.6.1170 modlist."""
+
+    AE = {"vr": False, "parts": (1, 6, 1170, 0), "said": "1.6.1170"}
+
+    def verdict(self, label: str, version: str = "7.1", mine: str = "Lantern Fixes", mine_version: str = "7.0", game: dict | None = None, **row) -> dict:
+        files = [[100, "", mine_version, 4, 1000, 55, mine, 1, ""], [101, "", version, 1, 2000, 55, label, 1, ""]]
+        r = {"host": "nexus", "game": "skyrimspecialedition", "mod_id": 7, "files": [100], "archive": "x", "version": mine_version, **row}
+        return updates.nexus_verdict(r, {"asked": 1766200000, "chain": [], "files": files}, game or self.AE)
+
+    def test_a_file_that_names_another_version_of_the_game_is_for_the_owner_to_look_at(self) -> None:
+        for label in ("Lantern Fixes 7.1 beta for Skyrim AE 1.7.99", "All in One (1.7.104.0) v13", "Lantern Fixes for 1.5.97", "Lantern Fixes 1.7.99+"):
+            v = self.verdict(label)
+            self.assertEqual(v["state"], "maybe", label)
+            self.assertIn("yours is 1.6.1170", v["text"])
+        for label in ("Lantern Fixes for 1.6.1170", "Lantern Fixes 1.6.640 and later", "Lantern Fixes (1.6.1170 and 1.7.99)", "Lantern Fixes 1.5.97 - 1.7.104", "Lantern Fixes"):
+            self.assertEqual(self.verdict(label)["state"], "update", label)
+        self.assertEqual(self.verdict("Lantern Fixes for 1.7.99", game={"vr": False, "parts": (1, 7, 99, 0), "said": "1.7.99"})["state"], "update")
+        self.assertEqual(self.verdict("Lantern Fixes for 1.7.99", game={"vr": False, "parts": None, "said": ""})["state"], "update")       # the game not read: as before
+
+    def test_a_number_that_tells_nothing_of_the_game_holds_nothing_back(self) -> None:
+        self.assertEqual(self.verdict("Lantern Fixes 1.6.12", "1.6.12", mine_version="1.6.11")["state"], "update")          # its own version
+        self.assertEqual(self.verdict("Lantern Fixes v1.7.2", "8")["state"], "update")                                     # two numbers short of a game's
+        self.assertEqual(self.verdict("Lantern Fixes for 1.6.640", mine="Lantern Fixes for 1.6.640")["state"], "update")    # the installed one says the same
+        self.assertEqual(self.verdict("Lantern Fixes for 1.6.659", mine="Lantern Fixes for 1.6.640")["state"], "update")
+        self.assertEqual(self.verdict("Lantern Fixes for 1.7.99", mine="Lantern Fixes for 1.6.640")["state"], "maybe")      # above the game's: still said
+
+    def test_the_script_extender_is_for_one_version_of_the_game(self) -> None:
+        v = self.verdict("Script Extender build 2.3.1", "2.3.1", mine_version="2.2.6", mod_id=30379)
+        self.assertEqual(v["state"], "maybe")
+        self.assertIn("one version of the game only, and yours is 1.6.1170", v["text"])
+        self.assertEqual(self.verdict("Script Extender for 1.6.1170", "2.2.7", mine_version="2.2.6", mod_id=30379)["state"], "update")
+        row = {"host": "github", "repo": "ianpatt/skse64", "tag": "v2.2.6", "version": "2.2.6", "mod": "x", "archive": "", "mo2_newest": "", "game": "", "mod_id": 0, "files": []}
+        store = {"nexus": {}, "github": {"ianpatt/skse64": {"asked": 1766200000, "tag": "v2.3.1", "published": "2026-12-01"}, "someone/lantern": {"asked": 1766200000, "tag": "v2.3.1", "published": "2026-12-01"}}}
+        self.assertEqual(updates.verdict(row, store, self.AE)["state"], "maybe")
+        self.assertEqual(updates.verdict(dict(row, repo="someone/lantern"), store, self.AE)["state"], "update")
+
+
 class WhatIsANewerFile(unittest.TestCase):
     """MT109, the owner: "it considers the "PPA SkyrimNet CompatVR version 1" to be a newer than the already
     downloaded "PPA SkyrimnetCompete version 3". I don't even have VR. I want you to look into the logic in general".
