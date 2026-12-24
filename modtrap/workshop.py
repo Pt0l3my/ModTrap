@@ -23,7 +23,7 @@ from . import paths, selfupdate, version
 FILE_CAP = 1024 * 1024
 KINDS = version.KINDS + (".md", ".txt")
 # What keeps ModTrap safe: a change to one of these is pointed out before it is put in place.
-GUARDS = ("agent.py", "agentdefs.py", "agenttools.py", "chat.py", "chat.js", "mcp.py", "workshop.py", "server.py", "api.py", "secret.py", "savelog.py", "safe.py", "handover.py", "selfupdate.py", "changes.py",
+GUARDS = ("agent.py", "agentdefs.py", "agenttools.py", "shelf.py", "chat.py", "chat.js", "mcp.py", "workshop.py", "server.py", "api.py", "secret.py", "savelog.py", "safe.py", "handover.py", "selfupdate.py", "changes.py",
           "listjob.py", "demaster.py", "__main__.py")
 
 

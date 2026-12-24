@@ -21,7 +21,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import agent as agent_mod, agentdefs, agenttools, crashpage, knowncrashes, logbook, mcp, paths, version
+from . import agent as agent_mod, agentdefs, agenttools, crashpage, knowncrashes, logbook, mcp, paths, shelf, version
 from .server import Bad
 
 log = logbook.get("chat")
@@ -146,6 +146,14 @@ class Chat:
                 del self.rows[:len(self.rows) - KEPT]
             return row
 
+    def share(self, files: list[dict], note: str) -> bool:
+        """Files Claude made, put into the conversation that goes; False where none goes (it was asked from the owner's own
+        Claude Code window)."""
+        with self._lock:
+            if self.going:
+                self._add("file", note, files=[dict(f) for f in files])
+            return self.going
+
     def _change(self, row: dict, **what) -> None:
         with self._lock:
             self.rev += 1
@@ -213,6 +221,7 @@ class Chat:
         out["package"] = self.api._self_root() is not None
         out["notes"] = agenttools.notes_text(self.api) if on else ""
         out["known"] = knowncrashes.brief()
+        out["files"] = self.agent.shelf.rows()
         return out
 
     def do(self, what: str, body: dict) -> tuple[dict, object]:
@@ -240,6 +249,8 @@ class Chat:
             self.agent.asks.decide(body.get("id"), body.get("allow"))
         elif what == "notes/clear":
             agenttools.notes_file(self.api).unlink(missing_ok=True)
+        elif what in ("files/look", "files/delete"):
+            return self.files(what, body), None
         elif what in ("known", "known/seen", "known/confirm", "known/forget"):
             return self.known(what, body), None
         elif what == "work/diff":
@@ -252,6 +263,26 @@ class Chat:
         else:
             raise Bad("that is not something the chat does")
         return self.brief(), after
+
+    def files(self, what: str, body: dict) -> dict:
+        """The files Claude made, for the page (MT125): one looked at, one deleted, or all of them."""
+        try:
+            if what == "files/look":
+                return self.agent.shelf.look(body.get("name"), body.get("inside"))
+            if body.get("all") is True:
+                log.info("the owner deleted the files Claude made: %d", self.agent.shelf.forget_all())
+            else:
+                log.info("the owner deleted a file Claude made: %s", self.agent.shelf.forget(body.get("name")))
+        except shelf.Refused as e:
+            raise Bad(str(e)) from None
+        return self.brief()
+
+    def file(self, name: object) -> Path:
+        """Where a file Claude made stands, for the server to hand to the page."""
+        try:
+            return self.agent.shelf.path(name)
+        except shelf.Refused as e:
+            raise Bad(str(e)) from None
 
     def known(self, what: str, body: dict) -> dict:
         """The list of known crashes for the page (MT119). It is there with Claude Code switched off too."""
@@ -520,7 +551,7 @@ class _Turn:
         short = name.rsplit("__", 1)[-1]
         known = agentdefs.BY_NAME.get(short)
         given = b.get("input") if isinstance(b.get("input"), dict) else {}
-        some = ", ".join("%s: %s" % (k, (", ".join(map(str, v)) if isinstance(v, list) else str(v)).replace("\n", " ")[:80]) for k, v in given.items() if k not in ("old", "new", "why", "cause", "fix") and v not in ("", None))
+        some = ", ".join("%s: %s" % (k, (", ".join(map(str, v)) if isinstance(v, list) else str(v)).replace("\n", " ")[:80]) for k, v in given.items() if k not in ("old", "new", "why", "cause", "fix", "note") and not (k == "text" and short == "make_files") and v not in ("", None))
         self.tools[str(b.get("id"))] = self.chat._add("tool", "", tool=agentdefs.said(known, given.get("do")) if known else "searched the web" if name == "WebSearch" else name, given=some[:240], going=True)
 
     def close(self) -> None:

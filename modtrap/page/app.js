@@ -177,11 +177,14 @@ function modalBox(text, opts) {
       if (before && before.focus) before.focus();
       resolve(answer);
     };
+    // What stands in the box to be opened or pressed (`inner`) has the keyboard too, but for what is closed away.
+    const own = () => !o.inner ? [] : [...box.querySelectorAll("summary, button")].filter((x) => x !== yes && x !== no && !x.closest("details:not([open]) > :not(summary)"));
     const key = (ev) => {
       if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); done(input ? null : false); }
+      else if (ev.key === "Enter" && own().includes(document.activeElement)) return;
       else if (ev.key === "Enter" && (input || document.activeElement !== no)) { ev.preventDefault(); ev.stopPropagation(); done(input ? input.value : true); }
       else if (ev.key === "Tab") {                       // the question keeps the keyboard until it is answered
-        const stops = [input, yes, o.only ? null : no].filter(Boolean);
+        const stops = [...own(), input, yes, o.only ? null : no].filter(Boolean);
         const i = stops.indexOf(document.activeElement);
         ev.preventDefault();
         stops[(i + (ev.shiftKey ? stops.length - 1 : 1)) % stops.length].focus();
@@ -2732,13 +2735,14 @@ async function saveSession() {
   tick();
 }
 
-async function fetchSaved(name) {
+const fetchSaved = (name) => fetchFile("/api/save/download", name || "ModTrap-session.7z");
+async function fetchFile(path, name) {
   // The download needs this page's token, which a plain link cannot send: the file is fetched, then handed to the
   // browser's own "save" from memory.
-  const r = await fetch("/api/save/download", { headers: { "X-ModTrap-Token": TOKEN } });
+  const r = await fetch(path, { headers: { "X-ModTrap-Token": TOKEN } });
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "the download failed (" + r.status + ")");
   const url = URL.createObjectURL(await r.blob());
-  const a = el("a", { href: url, download: name || "ModTrap-session.7z" });
+  const a = el("a", { href: url, download: name });
   document.body.append(a);
   a.click();
   a.remove();

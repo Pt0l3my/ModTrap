@@ -22,9 +22,10 @@ import tempfile
 import threading
 import time
 import unicodedata
+from pathlib import Path
 from typing import Callable
 
-from . import agentdefs, logbook, paths, savelog, workshop
+from . import agentdefs, logbook, paths, savelog, shelf, workshop
 from .server import Bad
 
 log = logbook.get("chat")
@@ -311,10 +312,15 @@ class Agent:
         self.api = api
         self.asks = Asks()
         self.workshop = workshop.Workshop()
+        self.shelf = shelf.Shelf(self._shelf)   # the files Claude makes for the owner
         self.memo: dict = {}                    # logs and files already read, by path, size and time
         self.acting = threading.Lock()          # one change at a time
         self.here = threading.local()           # .gone: whether the one who asked on this thread is still there
         self.last = 0.0                         # when a tool was last called, from anywhere
+
+    def _shelf(self) -> Path | None:
+        s = self.api.session
+        return self.api.store.dir(s.id) / "chat-files" if s is not None else None
 
     def on(self) -> bool:
         return bool(self.api.settings().get("agent_on"))
@@ -340,10 +346,10 @@ class Agent:
         self.last = time.time()
         try:
             args = _checked(tool, args)
-            if name != "modtrap_code":                  # there <user> is a word of the code, and the owner's name has no place
+            if name not in agentdefs.AS_WRITTEN:
                 args = self.clean().back(args, self._named)
             got, error = agenttools.HANDLERS[name](self, args), False
-        except (ToolError, Bad, workshop.Refused) as e:
+        except (ToolError, Bad, shelf.Refused, workshop.Refused) as e:
             got, error = str(e), True
         except Exception as e:
             log.error("the tool “%s” failed: %s", name, logbook.why(e))

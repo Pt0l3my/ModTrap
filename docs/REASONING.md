@@ -213,6 +213,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 188 | 2026-12-24 | The Crashes page: marks that a session kept, "fixed" said in two places, and what 200 logs cost | FACT | #page #tools |
 | 189 | 2026-12-24 | The User guide: words held to the page by tests, no web address in the page, and a sign-in asked of Claude Code | FACT | #page #tools |
 | 190 | 2026-12-24 | A report on the real modlist, claim by claim: what was ModTrap's fault, and what the report could not know | FACT | #demaster #updates #tools #game |
+| 191 | 2026-12-24 | Files Claude makes: a name it must not put back, no web page among them, and archives that can be read before they are sent | FACT | #tools #safety #page |
 
 ## Entries
 
@@ -5189,3 +5190,21 @@ them; the addresses were read by a session that can), and the time the second pa
 - "Unclear" and not "not for this game": a name with one version in it can be a file for older ones too.
 - LIKELY: the script extender's number at Nexus and its repository, from general knowledge, not looked up.
 - Not known: why `plugins.txt` was newer than `loadorder.txt` with another order at some hundred readings.
+
+### 191. Files Claude makes: a name it must not put back, no web page among them, and archives that can be read before they are sent
+`2026-12-24` · FACT · `#tools #safety #page` · refs: MT125, MT114, MT120, DESIGN§73, WHY§48, WHY§123
+
+- FACT: what Claude gives a tool has the owner's real name put in for `<user>` (`Clean.back`), so that a mod of that name is found.
+  For a text to be kept that is the wrong way round: the report made to be sent to a mod's author would name the owner. So this
+  tool, like the one for ModTrap's code, takes its texts as they stand, and cleans them once more. A test holds it.
+- A file that is shown to others is the first thing here that leaves by the owner's own hand, after the rules had their look. A
+  list of names in an archive is no look: each text in it can be read on the page, unpacked by ModTrap's own reader.
+- REJECTED: .html. A page opened from the downloads runs its scripts, and what stands in a report can come from a mod's text. REJECTED:
+  an Allow before each file: it changes nothing of the modlist, and the press that matters is the owner's Save.
+- REJECTED: a mod's own files as something to pack. Claude can write what matters of a settings file into the report; a mod's
+  files are not to be passed on.
+- FACT: cleaning takes about a second for 3 MB of log here, so all of a modlist's crash logs go in one call. Of a log over 24 MB
+  its last part is taken, and its first line says so.
+- FACT: both archives were read back by ModTrap's own reader or Python's, and the .7z by 7-Zip 23.01 ("Everything is Ok"), saved
+  from a real browser; the call came over the real bridge, from a stand-in for Claude Code.
+- Not proven: that Claude reaches for the tool at the right moments, on the owner's PC with the real Claude Code; Windows; Firefox.

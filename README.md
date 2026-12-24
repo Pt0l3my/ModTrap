@@ -94,7 +94,9 @@ Anthropic through your own account, after ModTrap has taken out your folders, yo
 passwords, by rules that catch the usual forms. Whatever would change the modlist is shown to you first and waits for
 your Allow. One line, copied from the tab, gives the same tools to your own Claude Code window. Once you and Claude have
 found out what a crash was, it goes on a list of known crashes on your PC, for all your modlists, and a later crash like it
-is recognised; the list begins empty.
+is recognised; the list begins empty. It also makes files for you to keep or to send on: texts such as a report in `.md`, copies
+of logs, and `.zip` or `.7z` archives of them, with the same private parts taken out. They show in the talk, where you can look
+inside and save them; ModTrap sends them nowhere.
 
 The **Crashes** page tells the modlist's crash logs apart without Claude Code: which crash came how often and when last,
 whether it came again after you called it fixed, in which mod's file it fell, and whether it is one of the known crashes.

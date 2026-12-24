@@ -153,6 +153,7 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   a column of pages, a Home page, the owner's colours). MT122 (a page of its own for the crash logs).
   MT123 (a User guide in pictures and steps, on a page of its own).
   MT124 (what a report on the owner's modlist showed: the check of ModTrap's own mod, files for another version of the game).
+  MT125 (files that Claude makes in the Chat: texts, logs, .zip and .7z, for the owner to save).
 - **Open.** MT117 (what of Concord is still to come: the look-ups at Nexus next), MT118 (the owner's own Claude Code window can reach more than the Chat tab). Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
 
@@ -3440,3 +3441,25 @@ were not the target".
 - **The script extender is for one version of the game only**, so a newer one is "Unclear" unless its name has the modlist's.
 - **Masters that go out beside the mod are told** while the new plugins are verified: xEdit takes out every master that no
   record of the plugin needs.
+
+## MT125
+
+**Files that Claude makes in the Chat** · *2026-12-24 · From the owner's message*
+
+The owner: "can you also add tools for the chat agent to write files such as .md .zip .log .7z, text files and to be able to
+compress them and share in chat."
+
+**Built** (DESIGN§73, WHY§191; the choices are ModTrap's, and the owner may overrule any of them):
+
+- **One tool more, `make_files`**: Claude writes texts, adds to them and changes them, copies logs, packs texts and logs into a
+  .zip or a .7z, and shares a file in the talk. There it is a card with "Look inside" and "Save"; beside the talk
+  stands a list of all of them.
+- **No Allow for it.** It writes into one folder of ModTrap's own, nothing of the modlist or the game, and nothing leaves the
+  PC by it: what is saved is saved by the owner's press. This is as with Claude's notes and the known crashes (MT116, MT119).
+- **What goes in is cleaned by the same rules as what Claude reads** (MT114, MT120), and a crash log goes in without its part on
+  the PC: such a file is made to be sent to someone. The page says that rules can miss something, and lets the owner read
+  every file, inside an archive too, before that.
+- **Texts and archives only**: .md .txt .log .csv .json .ini .toml .yaml .yml .xml .diff .patch, .zip and .7z. Nothing that runs when it is
+  opened, and no web page: a page opened from the PC may run what stands in it.
+- **No mod's files go in.** Of the modlist, only its three lists (mods, plugins, load order) can be packed.
+- **The owner deletes them, Claude cannot.** They stay with the session, up to 200 files and 512 MB.

@@ -1970,7 +1970,7 @@ Three ways in, one place that answers: `agent.Agent.call({"tool", "args"})` → 
   key from `running.json` at every call and posts to `/api/agent/call`, which wants that key, no Origin and this PC's Host.
 - **The tools**: named in `agentdefs.TOOLS` with their schemas, done in `agenttools.HANDLERS`. `_checked` holds arguments to
   the schema and names what is wrong. An answer is at most 45,000 characters: Claude Code puts longer ones in a file.
-  All fourteen are about 2,400 tokens, sent with each conversation.
+  All fifteen (MT125's among them) are about 2,900 tokens, sent with each conversation.
 
 ## 64. The readers (MT113, CC01§5, CC01§6)
 
@@ -2130,3 +2130,21 @@ them; `guide.css` the looks. No guide is a page of its own to the rest of ModTra
   for another version as well and the new one for none above the game's. `updates._exact`: the mods in
   `sources.json`, "one_game_version".
 - `agenttools.status`: "demasters_in_place" and "about_demasters". `home.js`: a card for each of the two cases.
+
+## 73. The files Claude makes (MT125, WHY§191)
+
+- `shelf.Shelf`: one folder, `chat-files` in the session's own. `fault(name)` is the only judge of a name: bare, not one of
+  Windows' own, an ending of `TEXTS` or `PACKED`. `path(name)` finds a file among those listed, never by joining what was asked
+  for; a link or a folder is not listed. "Save this session" does not take that folder.
+- `pack` writes `.packing.tmp` beside the place and swaps it in, so that a pack that fails, or is given up, leaves the old one. The
+  .7z is written by `sevenz.Writer` (WHY§48), the .zip by Python's own.
+- `agenttools.make_files`: `write`, `append`, `edit`, `read`, `list`, `copy`, `pack`, `share`. Logs go by the ids of `gamelogs.listing`,
+  with `*`, beside `modtrap/log.txt` and `modlist/` with its three lists. In an archive they stand under their ids. Each is read,
+  cleaned and packed before the next, so that one at a time is in memory.
+- `agentdefs.AS_WRITTEN`: tools whose arguments `Clean.back` leaves alone. Else a `<user>` that Claude writes would become the
+  owner's name in the very file made to be shown to others. Only the ids of logs go through it.
+- `share` adds a row `{"who": "file", "files": [...]}` to the talk that goes. Asked for from the owner's own Claude Code window, with
+  no talk going, it only stands in the list, and Claude is told so.
+- Page: `GET /api/chat/file?name=` (this page's token; always `attachment`, never a type a browser opens; the file stays),
+  `POST /api/chat/files/look` (`name`, and `inside` for one file of an archive), `POST /api/chat/files/delete` (`name` or `all`).
+- `modalBox` takes `inner`: what stands in the box to be opened or pressed is then reached by the keyboard too.

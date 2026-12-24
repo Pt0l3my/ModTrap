@@ -38,6 +38,7 @@ AGENT_HEADER = "X-ModTrap-Agent"
 AGENT_MAX = 2 * 1024 * 1024
 LOCATE_PATH = "/api/locate"
 SAVE_PATH = "/api/save/download"  # the packed session, handed out once (WHY§48)
+FILE_PATH = "/api/chat/file"      # a file Claude made for the owner (MT125); it stays where it is
 UPLOAD_PATH = "/api/add/upload"   # a dropped mod archive, as its bytes (DESIGN§16.1)
 LIST_PATH = "/api/updates/upload" # the list of a dropped Wabbajack file, as its bytes (DESIGN§20)
 SELF_PATH = "/api/selfupdate/upload"   # a ModTrap release file, as its bytes (MT58)
@@ -217,9 +218,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def send_file(self, path, name: str) -> None:
-        """A file as a download, sent once and then removed (the packed session, WHY§48). Its name is ModTrap's
-        own: letters, digits, dots, dashes."""
+    def send_file(self, path, name: str, keep: bool = False) -> None:
+        """A file as a download: sent once and then removed (the packed session, WHY§48), or kept. Always as something to
+        save, never as something to open. The header's name is letters, digits, dots, dashes; the page knows the whole one."""
         try:
             size = os.path.getsize(path)
             f = open(path, "rb")
@@ -227,7 +228,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(404, {"error": "the file to download is no longer there"})
         try:
             self.send_response(200)
-            self.send_header("Content-Type", "application/x-7z-compressed")
+            self.send_header("Content-Type", "application/x-7z-compressed" if name.lower().endswith(".7z") else "application/octet-stream")
             self.send_header("Content-Length", str(size))
             self.send_header("Content-Disposition", 'attachment; filename="%s"' % re.sub(r"[^A-Za-z0-9._-]", "-", name))
             self.send_header("Cache-Control", "no-store")
@@ -244,10 +245,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(block)
         finally:
             f.close()
-            try:
-                os.remove(path)
-            except OSError:
-                pass
+            if not keep:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
 
     def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
         """The standard library's own errors (a bad request line, a method it lacks) with ModTrap's headers."""
@@ -329,6 +331,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if got is None:
                     return self.send(404, {"error": "there is nothing to download: press “Save this session” again"})
                 return self.send_file(got[0], got[1])
+            if path == FILE_PATH and self.app.api is not None and getattr(self.app.api, "chat", None) is not None:
+                got = self.app.api.chat.file(query.get("name"))
+                return self.send_file(got, got.name, keep=True)
             if path.startswith("/api/") and self.app.api is not None:
                 code, body = self.app.api.get(path, query)
                 return self.send(code, body)

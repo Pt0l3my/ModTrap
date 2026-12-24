@@ -29,6 +29,22 @@
 .chat-mark { color: var(--good); }
 .chat-note { margin: 0 0 14px; color: var(--dim); font-style: italic; }
 .chat-note.bad { color: var(--warn); font-style: normal; }
+.chat-files { max-width: 640px; margin: 0 0 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 8px 14px; }
+.chat-files > p { margin: 2px 0 6px; }
+.chat-file { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.chat-file + .chat-file { border-top: 1px solid var(--line); }
+.chat-kind { flex: none; min-width: 40px; text-align: center; font: 600 11px/1 Consolas, ui-monospace, monospace; text-transform: uppercase; color: var(--accent); border: 1px solid var(--line); border-radius: 6px; padding: 7px 4px; }
+.chat-name { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.chat-file.gone { color: var(--dim); }
+.chat-file button { flex: none; }
+#chat-side .chat-file { flex-wrap: wrap; }
+#chat-side .chat-name { flex-basis: 60%; }
+.chat-look { max-height: 62vh; overflow: auto; }
+pre.chat-look { white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 8px; margin: 0 0 10px; }
+.chat-holds { max-height: 56vh; overflow: auto; margin-bottom: 10px; }
+.chat-holds details { padding: 2px 0; }
+.chat-holds summary { cursor: pointer; overflow-wrap: anywhere; }
+.chat-holds .chat-look { max-height: 40vh; margin: 6px 0 4px 16px; }
 #chat-asks { padding: 0 20px; max-height: 46vh; overflow: auto; flex: none; }
 .chat-ask { margin: 8px 0; }
 .chat-ask ul { margin: 6px 0; padding-left: 20px; }
@@ -57,5 +73,5 @@
 .chat-diff .del { color: var(--bad); }
 .chat-diff .at { color: var(--accent); }
 .chat-diff .file { color: var(--dim); font-weight: 600; }
-.modal.wide:has(.chat-diff) { max-width: 1100px; }
+.modal.wide:has(.chat-diff), .modal.wide:has(.chat-look, .chat-holds) { max-width: 1100px; }
 @media (max-width: 900px) { #tab-chat .split { flex-direction: column; } #chat-side { max-width: none; max-height: 34vh; border-left: 0; border-top: 1px solid var(--line); } }

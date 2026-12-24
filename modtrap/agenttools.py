@@ -5,6 +5,8 @@ as the page, and what acts goes through the same endpoints, after the owner's Al
 from __future__ import annotations
 
 import difflib
+import fnmatch
+import functools
 import hashlib
 import json
 import os
@@ -12,7 +14,7 @@ import re
 import time
 from pathlib import Path
 
-from . import adding, agent as agent_mod, crashlogs, dllcheck, dupes, gamelogs, knowncrashes, logbook, modfiles, paths, plugin, saves
+from . import adding, agent as agent_mod, crashlogs, dllcheck, dupes, gamelogs, knowncrashes, logbook, modfiles, paths, plugin, saves, shelf
 from .instance import fold
 
 journal = logbook.get("agent")             # not `log`: that is a tool here
@@ -577,6 +579,125 @@ def notes(a, args: dict) -> str:
     return "kept"
 
 
+# --- files for the owner -----------------------------------------------------------------------------------------------
+
+LISTS = ("modlist.txt", "plugins.txt", "loadorder.txt")
+PICKED = 400                                # logs one call takes
+
+
+def _file_name(a, name: object) -> str:
+    """A name for a file or for a place in an archive, without the owner's name in it."""
+    return re.sub(r"<([\w ]+)>", r"\1", a.clean().text(name)) if isinstance(name, str) else ""
+
+
+def _sources(a) -> list[dict]:
+    """The logs and lists a file can be made of, newest first within a kind: {"id", "when", "read"}. `read` gives the text
+    as it stands on the PC: it is cleaned by who asks for it."""
+    inst = a.api._need().instance
+
+    def text(path: Path, crash: bool = False) -> str:
+        got, cut = gamelogs.text(path)
+        return ("(The beginning of this log was left out for its size.)\n" if cut else "") + (crashlogs.without_machine(got) if crash else got)
+
+    out = [{"id": r["id"], "when": r["when"], "read": functools.partial(text, r["path"], r["kind"] == "crash")} for r in gamelogs.listing(inst)]
+    out.append({"id": "modtrap/log.txt", "when": time.time(),
+                "read": lambda: "\n".join("%s %-5s %-8s %s" % (ln.get("t", ""), ln.get("level", ""), ln.get("source", ""), ln.get("text", "")) for ln in logbook.dump()) + "\n"})
+    for name in LISTS:
+        path = inst.profiles_dir / inst.profile / name
+        if path.is_file():
+            out.append({"id": "modlist/" + name, "when": path.stat().st_mtime, "read": functools.partial(text, path)})
+    return out
+
+
+def _picked(a, wanted: list[str], among: list[dict]) -> list[dict]:
+    """Those of these ids, * standing for anything; one that is no log's is told."""
+    out: list[dict] = []
+    for w in a.clean().back(wanted, lambda: [r["id"] for r in among]):
+        low = w.replace("\\", "/").lower()
+        got = [r for r in among if r["id"].lower() == low] or [r for r in among if "*" in low and fnmatch.fnmatchcase(r["id"].lower(), low.replace("[", "[[]"))]
+        if not got:
+            raise ToolError("there is no file or log “%s” here. Logs go by their ids from crashes and game_logs, such as crash/*%s" % (w[:80], _near(w, [r["id"] for r in among])))
+        out += [r for r in got if r not in out]
+    if len(out) > PICKED:
+        raise ToolError("that is %d logs, and one call takes %d" % (len(out), PICKED))
+    return out
+
+
+def _stopped(a) -> None:
+    gone = getattr(a.here, "gone", None)
+    if gone is not None and gone():
+        raise ToolError("It was given up before it was done. Nothing was kept of it.")
+
+
+def _pack(a, name: str, wanted: list[str]) -> str:
+    made = {r["name"].casefold(): r for r in a.shelf.rows()}
+    if name.casefold() in [w.casefold() for w in wanted]:
+        raise ToolError("an archive cannot be packed into itself")
+    logs = [w for w in wanted if w.casefold() not in made]
+    rows, clean, left = _picked(a, logs, _sources(a)) if logs else [], a.clean(), []
+
+    def items():
+        for r in [made[w.casefold()] for w in dict.fromkeys(wanted) if w.casefold() in made]:
+            yield r["name"], r["when"], functools.partial(shelf.blocks_of, a.shelf.path(r["name"]))
+        for r in rows:
+            _stopped(a)
+            try:
+                data = clean.text(r["read"]()).encode("utf-8", "replace")
+            except OSError as e:
+                left.append("%s (%s)" % (r["id"], logbook.why(e)))
+                continue
+            yield _file_name(a, r["id"]), r["when"], lambda data=data: [data]
+    got = a.shelf.pack(name, items())
+    journal.info("Claude Code packed %d file(s) into “%s” (%s)", got["files"], got["name"], _size(got["size"]))
+    return "“%s” holds %d file(s), %s packed to %s.%s It is not in the chat until you share it." % (
+        got["name"], got["files"], _size(got["unpacked"]), _size(got["size"]), " Could not be read, and left out: %s." % "; ".join(left[:8]) if left else "")
+
+
+def _size(n: int) -> str:
+    return "%.1f MB" % (n / 1048576) if n >= 1048576 else "%d KB" % ((n + 1023) // 1024)
+
+
+def make_files(a, args: dict) -> object:
+    do, name, wanted = args["do"], _file_name(a, args.get("name", "")), args.get("files", [])
+    if do == "list":
+        return {"files": ["%s | %s | %s" % (r["name"], _when(r["when"]), _size(r["size"])) for r in a.shelf.rows()], "reading": "name | when | size. The owner sees them beside the chat, and deletes them there."}
+    if do == "read":
+        got = a.shelf.look(name)
+        return {"holds": ["%s | %s" % (x["name"], _size(x["size"])) for x in got["holds"]], "in_all": got["in_all"]} if "holds" in got else "%s\n%s" % (got["name"], _window(a.shelf.text(name), args))
+    if do in ("write", "append", "edit"):
+        given = args.get("new" if do == "edit" else "text", "")
+        if do != "edit" and not given.strip():
+            raise ToolError("there is no text to put into it")
+        text = a.clean().text(given)
+        got = a.shelf.edit(name, args.get("old", ""), text) if do == "edit" else a.shelf.append(name, text) if do == "append" else a.shelf.write(name, text)
+        journal.info("Claude Code wrote the file “%s” (%s)", got["name"], _size(got["size"]))
+        return "“%s” is kept, %s.%s It is not in the chat until you share it." % (got["name"], _size(got["size"]), " Private parts of what you wrote were taken out." if text != given else "")
+    if not wanted:
+        raise ToolError("“files” is needed: which ones")
+    if do == "pack":
+        return _pack(a, name, wanted)
+    if do == "copy":
+        clean, out = a.clean(), []
+        for r in _picked(a, wanted, _sources(a)):
+            _stopped(a)
+            try:
+                got = a.shelf.write(_file_name(a, r["id"].rpartition("/")[2]), clean.text(r["read"]()))
+            except OSError as e:
+                raise ToolError("%s could not be read: %s" % (r["id"], logbook.why(e))) from None
+            out.append("%s (%s)" % (got["name"], _size(got["size"])))
+        journal.info("Claude Code copied %d log(s) beside the files it made", len(out))
+        return "Kept: %s. Not in the chat until you share them." % ", ".join(out)
+    made = {r["name"].casefold(): r for r in a.shelf.rows()}
+    rows = [made.get(w.casefold()) for w in dict.fromkeys(wanted)]
+    if None in rows:
+        raise ToolError("there is no file “%s” here yet: write, copy or pack it first" % wanted[rows.index(None)][:80])
+    note = a.clean().text(args.get("note", "").strip())[:400]
+    journal.info("Claude Code shared %s", ", ".join("“%s”" % r["name"] for r in rows))
+    if a.api.chat.share(rows, note):
+        return "Shown in the chat, with a button to save each."
+    return "Listed for the owner in ModTrap, on the Chat tab under “Files Claude made”, with a button to save each."
+
+
 # --- what acts ----------------------------------------------------------------------------------------------------------
 
 def _ready(api) -> str:
@@ -726,6 +847,6 @@ def modtrap_code(a, args: dict) -> object:
 
 
 HANDLERS = {"status": status, "log": log, "modlist": modlist, "mod_check": mod_check, "files": files, "records": records, "crashes": crashes, "game_logs": game_logs, "skse_plugins": skse_plugins,
-            "saves": saves_tool, "updates": updates, "notes": notes, "ask_to_do": ask_to_do, "modtrap_code": modtrap_code}
+            "saves": saves_tool, "updates": updates, "notes": notes, "make_files": make_files, "ask_to_do": ask_to_do, "modtrap_code": modtrap_code}
 
 __all__ = ["HANDLERS", "notes_file", "notes_text"]

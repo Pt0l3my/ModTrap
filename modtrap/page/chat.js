@@ -1,12 +1,13 @@
 // The Chat tab (MT111, DESIGN§63): the owner's own Claude Code, with ModTrap's tools. Shares app.js's helpers.
 // Everything Claude, a mod or a log says is put on the page as text, never as markup.
-const chat = { rev: 0, epoch: null, rows: new Map(), d: null, timer: 0, busy: false, asksText: "", sideText: "", waited: 0, sending: false, opened: new Set(), known: null, seen: null, knownMark: null };
+const chat = { rev: 0, epoch: null, rows: new Map(), d: null, timer: 0, busy: false, asksText: "", sideText: "", waited: 0, sending: false, opened: new Set(), files: new Map(), filesText: "", known: null, seen: null, knownMark: null };
 const CHAT_WARNINGS = 12, CHAT_LINES = 40;                         // of an ask, what is shown at once
 const CHAT_FIRST = [
   "What is ModTrap doing right now, and is anything wrong with this modlist?",
   "Read my crash logs: how many different crashes are there, and what is behind the latest one?",
   "Which SKSE plugins did not load at the last start, and why?",
   "Go through the health findings and tell me which three matter most.",
+  "Write a short report on my latest crash for someone who helps me, and pack it with the crash log into a .7z.",
   "Look through ModTrap's own log for errors. Is there something in ModTrap itself to fix?",
 ];
 
@@ -92,11 +93,80 @@ function chatRow(r) {
   if (r.who === "tool")
     return el("div", { class: "chat-tool" + (r.bad ? " bad" : "") + (r.going ? " going" : ""), title: r.text || "" }, el("span", { class: r.going ? "spinner small" : "chat-mark", "aria-hidden": "true", text: r.going ? "" : r.bad ? "×" : "✓" }),
       el("span", { text: "Claude " + r.tool }), r.given ? el("span", { class: "dim mono", text: r.given }) : null, r.bad && r.text ? el("span", { class: "chat-why", text: r.text }) : null);
+  if (r.who === "file") return el("div", { class: "chat-files" }, r.text ? el("p", { text: r.text }) : null, ...r.files.map((f) => chatFile(f)));
   if (r.who === "note") return el("div", { class: "chat-note" + (r.bad ? " bad" : ""), text: r.text });
   const mine = r.who === "you";
   return el("div", { class: "chat-said " + (mine ? "you" : "claude") }, el("div", { class: "chat-who", text: (mine ? "You" : "Claude") + (r.t ? " · " + r.t : "") }),
     el("div", { class: "chat-text" }, ...(mine ? [el("p", { class: "chat-plain", text: r.text })] : chatMarkdown(r.text))),
     mine && r.sent ? el("details", { class: "chat-sent" }, el("summary", { text: "Private parts were taken out before it was sent" }), el("p", { class: "chat-plain", text: r.sent })) : null);
+}
+
+// --- the files Claude made (MT125) -------------------------------------------------------------------------------------------
+const fileSize = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
+// One file as it is now, on the card in the talk (as it was when it was shared: f) and in the list beside it.
+function chatFile(f, listed) {
+  const now = ((chat.d || {}).files || []).find((x) => x.name === f.name), kind = f.name.split(".").pop();
+  const row = el("div", { class: "chat-file" + (now ? "" : " gone") }, el("span", { class: "chat-kind", "aria-hidden": "true", text: kind }),
+    el("span", { class: "chat-name" }, el("span", { text: f.name }), el("span", { class: "dim small", text: !now ? "deleted since" : fileSize(now.size) + (!listed && now.when !== f.when ? ", written again since it was shared" : "") })));
+  if (!now) return row;
+  const save = el("button", { type: "button", class: listed ? "" : "primary", text: "Save", "aria-label": "Save " + f.name }), look = el("button", { type: "button", text: "Look inside", "aria-label": "Look inside " + f.name });
+  save.addEventListener("click", async () => {
+    save.disabled = true;
+    try { await fetchFile("/api/chat/file?name=" + encodeURIComponent(f.name), f.name); toast(f.name + " is in your browser's downloads."); } catch (e) { toast(e.message); }
+    save.disabled = false;
+  });
+  look.addEventListener("click", () => chatFileLook(f.name));
+  row.append(look, save);
+  if (listed) {
+    const drop = el("button", { type: "button", text: "Delete", "aria-label": "Delete " + f.name });
+    drop.addEventListener("click", async () => {
+      if (!await confirmBox("Delete “" + f.name + "”, which Claude made? A copy you saved stays.", "Delete it", "Keep it")) return;
+      try { await api("/api/chat/files/delete", { name: f.name }); } catch (e) { toast(e.message); }
+      chatPoll();
+    });
+    row.append(drop);
+  }
+  return row;
+}
+const chatFileText = (name, d) => [/\.md$/i.test(name) ? el("div", { class: "chat-text chat-look" }, ...chatMarkdown(d.text)) : el("pre", { class: "terminal chat-look", text: d.text || "(empty)" }),
+  d.cut ? el("p", { class: "dim", text: "This is its beginning: save it to have all of it." }) : el("div", { class: "actions" }, copyButton(d.text, "The text is"))];
+// One file of an archive, unpacked for the page when it is opened.
+function chatFileInside(name, x) {
+  const box = el("details", {}, el("summary", {}, el("span", { class: "mono", text: x.name }), " ", el("span", { class: "dim small", text: fileSize(x.size) })));
+  let asked = false;
+  box.addEventListener("toggle", async () => {
+    if (!box.open || asked) return;
+    asked = true;
+    try { box.append(...chatFileText(x.name, await api("/api/chat/files/look", { name, inside: x.name }))); } catch (e) { box.append(el("p", { class: "would-needs", text: e.message })); }
+  });
+  return box;
+}
+async function chatFileLook(name) {
+  try {
+    const d = await api("/api/chat/files/look", { name });
+    const nodes = d.holds
+      ? [el("p", { class: "dim", text: plural(d.in_all, "file") + " in it, " + fileSize(d.size) + " packed. Press one to read it." }), el("div", { class: "chat-holds" }, ...d.holds.map((x) => chatFileInside(d.name, x))),
+        d.in_all > d.holds.length ? el("p", { class: "dim", text: "And " + (d.in_all - d.holds.length) + " more." }) : null]
+      : chatFileText(d.name, d);
+    await modalBox(d.name, { yes: "Close", only: true, inner: true, nodes: nodes.filter(Boolean), wide: true });
+  } catch (e) { toast(e.message); }
+}
+function chatFilesSide(d) {
+  if (!d.files.length) return null;
+  const box = el("details", { class: "chat-more" }, el("summary", { text: "Files Claude made: " + d.files.length }), ...d.files.map((f) => chatFile(f, true)),
+    el("p", { class: "dim small", text: "They stay in ModTrap's own folder, with this modlist, until you delete them. Your folders, your Windows name, addresses and keys were taken out by rules, and rules can miss one: look through a file before you send it to anyone." }));
+  if (d.files.length > 1) {
+    const all = el("button", { type: "button", text: "Delete all of them" });
+    all.addEventListener("click", async () => {
+      if (!await confirmBox("Delete all " + d.files.length + " files Claude made for this modlist? Copies you saved stay.", "Delete them", "Keep them")) return;
+      try { await api("/api/chat/files/delete", { all: true }); } catch (e) { toast(e.message); }
+      chatPoll();
+    });
+    box.append(el("div", { class: "actions chat-wrap" }, all));
+  }
+  box.open = chat.opened.has("files");
+  box.addEventListener("toggle", () => { if (box.open) chat.opened.add("files"); else chat.opened.delete("files"); });
+  return box;
 }
 async function chatPoll() {
   if (chat.busy || state.quit) return;
@@ -108,6 +178,7 @@ async function chatPoll() {
       if (chat.rev) d = await call("/api/chat?after=0");
       chat.epoch = d.epoch;
       chat.rows.clear();
+      chat.files.clear();
       $("chat-rows").replaceChildren();
     }
     chat.rev = d.rev;
@@ -127,6 +198,12 @@ function chatShow(d) {
     const e = chatRow(r), was = chat.rows.get(r.id);
     if (was) was.replaceWith(e); else box.append(e);
     chat.rows.set(r.id, e);
+    if (r.who === "file") chat.files.set(r.id, r);
+  }
+  const files = JSON.stringify(d.files);
+  if (files !== chat.filesText) {                                   // a card tells what the file is now
+    chat.filesText = files;
+    for (const [id, r] of chat.files) { const e = chatRow(r); chat.rows.get(id).replaceWith(e); chat.rows.set(id, e); }
   }
   const empty = d.on && !chat.rows.size;
   $("chat-first").hidden = !empty;
@@ -185,7 +262,7 @@ function chatAsks(d) {
 
 // --- beside the conversation: a change to ModTrap, Claude's memory, the owner's own window -----------------------------------
 function chatSide(d) {
-  const text = JSON.stringify([d.on, d.workshop, d.notes, d.package, d.going, d.known]);
+  const text = JSON.stringify([d.on, d.workshop, d.notes, d.package, d.going, d.known, d.files]);
   if (text === chat.sideText) return;
   chat.sideText = text;
   const parts = [], w = d.workshop;
@@ -214,12 +291,13 @@ function chatSide(d) {
       el("div", { class: "actions chat-wrap" }, see, copy, d.package ? put : null, drop),
       d.package ? null : el("p", { class: "dim small", text: "This ModTrap runs from its source folder, so the change is copied and applied there." })));
   }
+  parts.push(chatFilesSide(d));
   parts.push(el("details", { class: "chat-more" }, el("summary", { text: "What Claude can see and do here" }),
     el("ul", {}, el("li", { text: "It reads, through ModTrap: the modlist, its plugins and records, settings files of mods, ModTrap's log and history, Skyrim's crash, SKSE and Papyrus logs, MO2's logs, and which plugins your saves need." }),
       el("li", { text: "Your folders' paths, your Windows name, this PC's name, e-mail and internet addresses, keys and passwords are taken out before anything is given to it, and out of what you write. Names of mods and plugins stay, but for your own name in them. Rules do this: they catch the usual forms, not every one there could be." }),
       el("li", { text: "It changes nothing by itself. Enabling, moving, undoing, a dry run or an update check are shown here first and wait for your Allow." }),
-      el("li", { text: "It writes two things of ModTrap's own, both shown below: what it keeps in mind about this modlist, and the known crashes." }),
-      el("li", { text: "It has no other tools: it cannot open files, run commands or go on the web (but for a web search, if you tick it above)." }))));
+      el("li", { text: "It writes three things of ModTrap's own, all shown here: files it makes for you (reports, copies of logs, .zip and .7z archives of them), what it keeps in mind about this modlist, and the known crashes. None of them is sent anywhere." }),
+      el("li", { text: "It has no other tools: it cannot open other files on this PC, run commands or go on the web (but for a web search, if you tick it above)." }))));
   parts.push(chatKnown(d));
   if (d.notes) {
     const clear = el("button", { type: "button", text: "Clear these" });
@@ -236,7 +314,7 @@ function chatSide(d) {
   });
   parts.push(el("details", { class: "chat-more" }, el("summary", { text: "Use the same tools in your own Claude Code window" }),
     el("p", { class: "dim", text: "One command, pasted once into a terminal, gives the Claude Code you use there ModTrap's tools too, while ModTrap is running. What acts still waits here for your Allow. A Claude Code with its own leave to run commands can do more on this PC than this chat can; that leave is yours to give there." }), line));
-  $("chat-side").replaceChildren(...parts);
+  $("chat-side").replaceChildren(...parts.filter(Boolean));
 }
 const KNOWN_NONE = "None yet. When you and Claude find out what a crash was, Claude puts it here with what fixed it. The list holds for every modlist on this PC and stays on it; a later crash of the same kind is then recognised.";
 // The known crashes (MT119): what a crash was and what fixed it, for every modlist on this PC. The entries are asked for
