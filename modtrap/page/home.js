@@ -1,4 +1,4 @@
-// --- the page's shell and its Home page (MT120, DESIGN§68) ------------------------------------------------------------------
+// --- the page's shell and its Home page (MT121, DESIGN§69) ------------------------------------------------------------------
 // The column of pages at the left, the row above a page with its name, the box that opens another modlist, and Home:
 // the modlist at a glance, told from what the round brings anyway and one small question of its own.
 

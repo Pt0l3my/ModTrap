@@ -42,9 +42,12 @@ class ToolError(Exception):
 
 SECRET = "<secret left out>"
 _NAMED = re.compile(r"""(?ix)
-    ( ["']? [\w.\-]* (?: api[_\-\ ]?key | secret | passw(?:or)?d | passphrase | auth[_\-]?token | access[_\-]?token | refresh[_\-]?token | bearer | authori[sz]ation | credential s? | \b token ) [\w.\-]* ["']?
+    ( ["']? [\w.\-]* (?: api[_\-\ ]?key | secret | passw(?:or)?d | passphrase | auth[_\-]?token | access[_\-]?token | refresh[_\-]?token | bearer | authori[sz]ation | credential s? | \b token ) [\w.\-]* (?<! \.es[pml] ) ["']?
       \s* [:=] \s* )
     ( "(?:[^"\\]|\\.){4,}" | '[^']{4,}' | (?! (?:true|false|null|none|yes|no|\d{1,7}) \b ) [^\s"',;{}\[\]<>]{6,} (?:[ ][^\s"',;{}\[\]<>]{16,})? )""")
+# The two slow looks are made only where one of these stands: every text they could find anything in has one.
+_MAY_NAME = re.compile(r"(?i)key|secret|passw|passphrase|token|bearer|authori|credential")
+_MAY_FOUR = re.compile(r"\d\.\d{1,3}\.\d")
 _SHAPED = re.compile(r"""(?x) \b (?: sk-[A-Za-z0-9_\-]{16,} | gh[pousr]_[A-Za-z0-9]{20,} | github_pat_[A-Za-z0-9_]{20,} | AIza[A-Za-z0-9_\-]{30,} | hf_[A-Za-z0-9]{20,} | xox[abps]-[A-Za-z0-9\-]{10,}
     | AKIA[A-Z0-9]{16} | eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]* ) """)
 _BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9+/_\-.=]{12,}")
@@ -114,6 +117,7 @@ class Clean:
         self._user = re.compile("|".join(spaced), re.IGNORECASE) if spaced else None
         self.computer = platform.node() if computer is None else computer
         self._computer = re.compile(r"(?<![^\W_])" + re.escape(self.computer) + r"(?![^\W_])", re.IGNORECASE) if len(self.computer) >= 5 else None
+        self._done: dict[str, str] = {}                 # short texts already cleaned: a modlist's records say the same names over and over
 
     @staticmethod
     def _name(m: re.Match) -> str:
@@ -132,14 +136,28 @@ class Clean:
         return "<user>" if hump and ends or len(name) >= 5 and (left or right) else name
 
     def text(self, s: str) -> str:
+        """The text cleaned; one that cannot be cleaned is left out, not passed through."""
+        got = self._done.get(s)
+        if got is None:
+            try:
+                got = self._text(s)
+            except Exception:
+                return savelog.LEFT_OUT
+            if len(s) <= 200 and len(self._done) < 100_000:
+                self._done[s] = got
+        return got
+
+    def _text(self, s: str) -> str:
         s = _WEB_LOGIN.sub(r"\1", s)
         s = _SHAPED.sub(SECRET, s)
         s = _BEARER.sub(r"\1 " + SECRET, s)
-        s = _NAMED.sub(lambda m: m.group(1) + (m.group(2)[0] + SECRET + m.group(2)[0] if m.group(2)[0] in "\"'" else SECRET), s)
+        if _MAY_NAME.search(s):
+            s = _NAMED.sub(lambda m: m.group(1) + (m.group(2)[0] + SECRET + m.group(2)[0] if m.group(2)[0] in "\"'" else SECRET), s)
         s = _MAIL.sub("<address>", s)
         s = _WEB_NUMBER.sub(r"\1<address>", s)
         s = _NEAR.sub("<address>", s)
-        s = _TOLD.sub(r"\1<address>", s)
+        if _MAY_FOUR.search(s):
+            s = _TOLD.sub(r"\1<address>", s)
         s = _PORT.sub("<address>", s)
         s = _SIX.sub(self._six, s)
         s = _CARD.sub("<address>", s)

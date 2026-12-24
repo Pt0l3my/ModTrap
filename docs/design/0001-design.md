@@ -59,7 +59,7 @@ is the same across them, and xEdit does the rest.
 
 ## 4. The page
 
-How the page is laid out, its colours and its Home page: §68.
+How the page is laid out, its colours and its Home page: §69.
 
 - **Instance bar.** The modlist folder (dropped on the page or pasted, MT19; found as in WHY§30; remembered), the profile, the game and its version, the tools
   found (§13), whether MO2 is open, and the health check's result.
@@ -625,7 +625,7 @@ starts are refused, and the one go holds its place and takes its step again by i
    What keeps a modlist safe is not a setting: the probe, the safe folder, the checks, Revert.
 2. **Sections.** The tabs stand in two rows: the section (Modlist, Demaster, Add mods, History, Settings) and the
    tabs of the section in view (Modlist: Mods, Plugins, Health, Tools; Demaster: Selection, Dry run, Steps,
-   Process; History: History, Log). *Since 0.3.103 all of them stand in one column at the left (§68).*
+   Process; History: History, Log). *Since 0.3.104 all of them stand in one column at the left (§69).*
 3. **Another modlist's MO2.** MO2 hands a command to the MO2 that is already open, whichever modlist that one is
    for. So while a MO2 of another modlist is open, ModTrap starts nothing through MO2: the start is refused before
    anything is begun, the one go holds its place and says what it waits for, and it takes the same step again by
@@ -2036,7 +2036,14 @@ use; `pack` makes a release file of the package in use with the copy's program i
 - The page's presses are `/api/chat/known`, `/seen`, `/confirm` and `/forget`; the bridge's key reaches none of them. They
   work with Claude Code switched off. `seen` is asked for apart, since the first look through many logs takes seconds.
 
-## 68. The page's look and layout (MT120)
+## 68. The saved session's cleaning (MT120, WHY§185)
+
+`Api.save_start` gives `savelog.SaveJob` an `agent.Clean` with the folders of the open modlist. `savelog.clean_blocks` and
+`_clean_text_item` use its `text` and `value` as they did `savelog.Cleaner`'s, which now only does the folders within it.
+A text that fails is `LEFT_OUT`. The name of a file in the archive is cleaned too, with `(` and `)` for `<` and `>`; so is the
+session's name before `archive_name`. `Clean._done` keeps texts of up to 200 characters, 100,000 at most, for one `Clean`.
+
+## 69. The page's look and layout (MT121)
 
 **The parts.** The column at the left (`#side`) lists every page: Home, Chat, then Modlist, Demaster, Install mods,
 Updates and ModTrap with theirs. The bar at the top has the modlist's name (a press opens another modlist), how it stands,

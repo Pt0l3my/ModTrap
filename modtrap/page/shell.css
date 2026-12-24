@@ -1,4 +1,4 @@
-/* --- the page's shell (MT120, DESIGN§68): the column of pages, the bar at the top, the row above a page, and Home ---------- */
+/* --- the page's shell (MT121, DESIGN§69): the column of pages, the bar at the top, the row above a page, and Home ---------- */
 body { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
 body.narrow { --side: 58px; }
 .farewell { grid-area: 1 / 1 / -1 / -1; }

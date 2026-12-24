@@ -86,7 +86,7 @@ async function call(path, body) {
   const data = await r.json().catch(() => ({}));
   if (body !== undefined && !ROUND_OWN.has(path)) roundNudge();       // something was done: the round is not waited for
   if (r.status === 403 && data.error === "no token") {
-    // Another start of ModTrap answers at this address now (WHY§68): this page belongs to the one that closed.
+    // Another start of ModTrap answers at this address now (WHY§69): this page belongs to the one that closed.
     let last = 0;
     try { last = Number(sessionStorage.getItem("modtrap-reloaded") || 0); } catch (e) { /* no storage: no reload */ last = Date.now(); }
     if (Date.now() - last > 15000) {
@@ -1735,7 +1735,7 @@ function renderState(s) {
   const notes = $("notes");
   if (fresh(notes, s.notes.join("\n"))) notes.replaceChildren(...s.notes.map((n) => el("li", { text: n })));
   state.notes = s.notes;
-  state.brief = s;                                       // what the Home page tells of, from the same answer (MT120)
+  state.brief = s;                                       // what the Home page tells of, from the same answer (MT121)
   notes.hidden = !s.notes.length || state.tab === "home";       // the Home page has a card for each
   const sel = $("profile");
   sel.hidden = s.profiles.length < 2;
@@ -7407,7 +7407,7 @@ function bottomIfDue() {
 for (const b of document.querySelectorAll(".navbtn")) b.addEventListener("click", () => listGo(b.dataset.list, b.dataset.to));
 
 function showTab(name) {
-  // The column at the left lists every tab under its section (MT120); the row above the tab says which one it is.
+  // The column at the left lists every tab under its section (MT121); the row above the tab says which one it is.
   document.querySelectorAll("#tabs button[data-tab]").forEach((b) => { b.classList.toggle("on", b.dataset.tab === name); if (b.dataset.tab === name) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   pageHead(name);
   const pane = name === "pick" ? "mods" : name;                  // the mods' table serves two tabs (MT56)

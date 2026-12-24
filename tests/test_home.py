@@ -1,4 +1,4 @@
-"""The Home page's own small question to ModTrap, /api/home (MT120, DESIGN§68)."""
+"""The Home page's own small question to ModTrap, /api/home (MT121, DESIGN§69)."""
 import json
 import os
 import time

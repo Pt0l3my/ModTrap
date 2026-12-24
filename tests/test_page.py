@@ -743,7 +743,7 @@ class TheChatPage(unittest.TestCase):
 
 
 class TheShell(unittest.TestCase):
-    """The page's look and layout (MT120, DESIGN§68)."""
+    """The page's look and layout (MT121, DESIGN§69)."""
 
     def setUp(self) -> None:
         self.html = (PAGE / "index.html").read_text(encoding="utf-8")

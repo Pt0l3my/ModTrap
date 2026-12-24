@@ -205,7 +205,7 @@ class Api:
         self.poll = 1.0
         self.store = sessions.Store()
         self.agent = agent_mod.Agent(self)      # ModTrap's tools for Claude Code (MT111)
-        self._read_at = 0.0                     # when the open modlist was last read, for the Home page (MT120)
+        self._read_at = 0.0                     # when the open modlist was last read, for the Home page (MT121)
         self._home_newer: tuple | None = None   # (the model, the scan and the added mods it was counted for, the count)
         self._chat = None                       # the Chat tab, made when it is first asked for
         self.session: sessions.Session | None = None
@@ -1900,7 +1900,7 @@ class Api:
         m = self.model
         session_dir = self.store.dir(s.id)
 
-        def gather() -> tuple[list, savelog.Cleaner, str]:
+        def gather() -> tuple[list, agent_mod.Clean, str]:
             folders: dict[str, str | None] = {"<modlist>": self.folder or None, "<modtrap>": str(paths.home()),
                                               "<temp>": tempfile.gettempdir()}
             about = savelog.describe()
@@ -1937,7 +1937,8 @@ class Api:
                 except Exception:
                     about["probe"] = {"state": "unknown"}
             items = savelog.collect(session_dir, profile_dir, paths.home(), about)
-            return items, savelog.Cleaner(folders), savelog.archive_name(s.name)
+            cleaner = agent_mod.Clean(folders)          # the same rules as for what Claude reads (MT120)
+            return items, cleaner, savelog.archive_name(cleaner.text(s.name))
 
         if self.saver.start(gather):
             log.info("packing this session's logs for download")
@@ -1973,7 +1974,7 @@ class Api:
         return out
 
     def home(self) -> dict:
-        """What the Home page tells beside the round's own state (MT120): the crash logs, how many mods have a newer
+        """What the Home page tells beside the round's own state (MT121): the crash logs, how many mods have a newer
         version, the last change, and when the modlist was read. It only reads, and little: of the crash logs only the
         newest, of the history only its end; the newer versions are counted once for each reading and each scan."""
         m = self._need()
