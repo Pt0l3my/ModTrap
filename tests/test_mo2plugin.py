@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from modtrap import api, changes, history, logbook, mo2plugin
 from tests import _fixtures as fx
@@ -146,6 +147,16 @@ class ForModTrapsRuns(unittest.TestCase):
         self.api._launch(["ModOrganizer.exe", "run", "x"], str(self.root))
         self.api._mo2_plugin_back()
         self.assertEqual(ini.read_bytes(), owners)
+
+    def test_the_first_message_counts_also_when_the_pc_has_only_just_started(self) -> None:
+        fx.write(self.root / "logs" / "mo_interface.log", LOG.encode("utf-8"))
+        kept = self.api.store.dir(self.api.session.id) / api.Api.FAILING
+        with mock.patch("time.monotonic", lambda: 3.0):
+            self.api.mo2_message_closed("ModOrganizer.exe")
+            self.assertTrue(kept.is_file())
+            kept.unlink()
+            self.api.mo2_message_closed("ModOrganizer.exe")                          # the same message, a moment later
+            self.assertFalse(kept.exists())
 
     def test_a_modtrap_ended_in_between_puts_it_back_at_its_next_start(self) -> None:
         sdir = self.api.store.dir(self.api.session.id)

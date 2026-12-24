@@ -219,7 +219,7 @@ class Api:
         self.closer = dryrun.close_program     # asks xEdit to close after a script (XE01§11); replaced in tests
         self.opener = _open_folder              # shows a folder in Windows' file manager (MT88); replaced in tests
         self.dismiss = dryrun.winauto.close_message   # closes a message MO2 stops at after a run (MO01§9); replaced in tests
-        self._mo2_said_at = 0.0                 # when MO2's own log was last kept for a message closed (MT92)
+        self._mo2_said_at = float("-inf")       # when MO2's own log was last kept for a message closed (MT92); not 0, which is when the PC started
         dryrun.winauto.on_message_closed[:] = [self.mo2_message_closed]
         self.direct_launcher = dryrun.launch   # starts a program by itself, outside MO2 (WHY§90); replaced in tests
         self.button_presser = toolrun.press_button      # presses a tool's own run button (WHY§93); replaced in tests

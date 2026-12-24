@@ -209,6 +209,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 184 | 2026-12-24 | "The same crash" was given too easily: the main loop, Windows and the fault itself are no likeness | FACT | #tools |
 | 185 | 2026-12-24 | "Save this session" by the Chat's rules: what it cost in time, and a plugin taken for a password | FACT | #safety #tools |
 | 186 | 2026-12-24 | The new layout measured: more room for the lists, and no slower at 3,700 mods | FACT | #page |
+| 187 | 2026-12-24 | A message of MO2's passed over in the first 20 seconds after the PC started | FACT | #mo2 |
 
 ## Entries
 
@@ -5110,3 +5111,13 @@ them; the addresses were read by a session that can), and the time the second pa
   the ticked mods as a bar over the page (WHY§102); taking the column's pictures from an icon set (a dependency for 22
   small drawings).
 - Not measured: Firefox, which the owner uses, and Windows. There is no Firefox where ModTrap is made.
+
+### 187. A message of MO2's passed over in the first 20 seconds after the PC started
+`2026-12-24` · FACT · `#mo2` · refs: MT92, MT121
+
+- Two tests of MT92 failed once and then passed 86 times. `mo2_message_closed` takes one message in 20 seconds, and "the last
+  one" began as 0 on `time.monotonic()`, which counts from the start of the PC: a first message within 20 seconds of that was
+  taken for a repeated one. The test machine had just started. It begins as minus infinity now, with a test.
+- No other time of ModTrap's was found to begin so. On the owner's PC it can hardly have mattered.
+- Looked at beside it, on 3,700 invented mods in Chromium: at rest the new page (MT121) makes no long task, and asks
+  nothing by the clock. Firefox and Windows were not tried.
