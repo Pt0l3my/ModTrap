@@ -42,7 +42,9 @@ read to learn how they name and mark their output, or which script constructs th
 of them is copied: ModTrap keeps only names, marks and facts, as data and notes.
 
 Concord (GPL-3.0-or-later, github.com/Dopem00/Concord) gave the idea of a chat with tools for a modlist. ModTrap's tools
-are written from its public description; its source was not opened, and nothing of it is copied.
+are written from its public description; its source was not opened, and nothing of it is copied. The layout of ModTrap's
+page (a column of pages at the left, a first page that tells how the modlist stands) follows the idea of Concord's, as
+seen in pictures of its window; ModTrap's markup, styles, words and pictures are its own.
 
 3. Dependencies
 ---------------

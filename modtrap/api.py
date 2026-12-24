@@ -23,7 +23,7 @@ from . import (NAME, VERSION, adding, browse, dryrun, fomod, instance, locate, l
                savelog, sessions, steps, toolrun, tools, unpack)
 from . import console, downloads, dupes, evaluate, loadcheck, modcols, modweb, plugingroups, process, toolcheck, selfupdate, startlink, tabback, updater, updating, version
 from . import updates as updates_mod
-from . import agent as agent_mod, gamever, judged, mo2plugin, places, seen
+from . import agent as agent_mod, crashlogs, gamelogs, gamever, judged, mo2plugin, places, seen
 from .server import Bad
 
 
@@ -95,7 +95,7 @@ LAUNCHES_MO2 = frozenset(("/api/dryrun/start", "/api/records/start", "/api/toolc
 MO2_LOG_KEPT = 96 * 1024               # the last part of MO2's own log kept after a message of its was closed (MT92)
 WAIT_LONGEST = 25.0
 WAIT_LOOK = 2.0
-WAIT_ALSO_GET = frozenset(("/api/history", "/api/updater"))
+WAIT_ALSO_GET = frozenset(("/api/history", "/api/updater", "/api/home"))
 WAIT_ALSO_POST = frozenset(("/api/steps", "/api/add/status"))
 STALE_MO2_WAIT = 60.0                 # seconds a MO2 of ModTrap's own last run is given to go before a new run is refused
 STALE_MO2 = ("The MO2 that ModTrap started for its last run is still open, and MO2 would hand a new command to it. If it "
@@ -205,6 +205,8 @@ class Api:
         self.poll = 1.0
         self.store = sessions.Store()
         self.agent = agent_mod.Agent(self)      # ModTrap's tools for Claude Code (MT111)
+        self._read_at = 0.0                     # when the open modlist was last read, for the Home page (MT120)
+        self._home_newer: tuple | None = None   # (the model, the scan and the added mods it was counted for, the count)
         self._chat = None                       # the Chat tab, made when it is first asked for
         self.session: sessions.Session | None = None
         self.log_epoch = 0                     # goes up when the log is replaced: the page then reads it afresh
@@ -545,6 +547,7 @@ class Api:
             if run != self._run:
                 return
             self.status, self.message, self.model, self.profile = "ready", "", m, inst.profile
+            self._read_at = time.time()
         try:
             seen.note(self.store.dir(s.id), [n for n, _a in inst.load_order])       # where each plugin stands now (MT107)
         except Exception as e:
@@ -1969,6 +1972,48 @@ class Api:
             out["list_jobs"] = self.changes.list_jobs()      # every change made on the Modlist page, each with its Revert (MT66)
         return out
 
+    def home(self) -> dict:
+        """What the Home page tells beside the round's own state (MT120): the crash logs, how many mods have a newer
+        version, the last change, and when the modlist was read. It only reads, and little: of the crash logs only the
+        newest, of the history only its end; the newer versions are counted once for each reading and each scan."""
+        m = self._need()
+        crashes: dict = {"logs": 0, "when": 0.0, "at": ""}
+        try:
+            logs = gamelogs.listing(m.instance, "crash")
+            if logs:
+                new = logs[0]
+                known = ("crash", str(new["path"]), new["size"], new["when"])        # as crashlogs.groups keeps it
+                memo = self.agent.memo
+                if known not in memo:
+                    memo[known] = crashlogs.parse(gamelogs.text(new["path"])[0])
+                crashes = {"logs": len(logs), "when": new["when"], "at": crashlogs.anchor(memo[known])[0] if memo[known] else ""}
+        except Exception as e:                                  # a log that cannot be read is no reason to have no Home page
+            log.warn("the crash logs could not be looked at: %s", logbook.why(e))
+        key, added = self._updates_for()
+        u = self.updating
+        going = u.work.get("state") == "going"
+        last = u.store.get("last") or {}
+        have = self._home_newer
+        if not going and (have is None or have[0] is not m or have[1] != (last, added)):
+            have = self._home_newer = (m, (last, added), u.account(m, key, added)["counts"]["update"])
+        event = None
+        if self.session is not None:
+            try:
+                with open(self.store.dir(self.session.id) / "history.jsonl", "rb") as f:
+                    f.seek(max(0, f.seek(0, os.SEEK_END) - 64 * 1024))
+                    for ln in reversed(f.read().decode("utf-8", "replace").splitlines()):
+                        try:
+                            event = json.loads(ln)
+                        except ValueError:
+                            continue
+                        if isinstance(event, dict):
+                            break
+                        event = None
+            except OSError:
+                pass
+        return {"read": self._read_at, "crashes": crashes, "last": event,
+                "updates": {"newer": have[2] if have is not None and have[0] is m else 0, "asked": last.get("when") or 0, "going": going}}
+
     def tool_stop(self) -> dict:
         if self.tooljob is None:
             raise Bad("no tool was started from here")
@@ -3186,7 +3231,7 @@ class Api:
                 "plugins": sum(r.position is not None for r in rows), "plugins_active": sum(r.active for r in rows),
                 "unreadable": sum(bool(r.unreadable) and r.source is not None for r in rows),
                 "tools": self._tools(inst),
-                "notes": [logbook.mask(n) for n in inst.notes] + self._over_limit(m),
+                "notes": [logbook.mask(n) for n in inst.notes] + (over := self._over_limit(m)), "over_limit": len(over),
                 "issues": [{"plugin": i.plugin, "master": i.master, "what": i.what} for i in m.issues[:500]],
                 "issue_count": len(m.issues),
                 "scan": self.listscan_brief(m),
@@ -3524,6 +3569,8 @@ class Api:
                          "folder": str(downloads.folder()), "own": downloads.folder() == paths.home() / "downloads"}
         if path == "/api/history":
             return 200, self.history_events()
+        if path == "/api/home":
+            return 200, self.home()
         if path == "/api/chat":
             try:
                 after = int(query.get("after", "0"))

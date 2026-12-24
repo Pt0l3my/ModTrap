@@ -4,8 +4,9 @@ A local tool for Mod Organizer 2 and Skyrim that takes a mod out of a modlist th
 body: it removes the mod as a master from every plugin that depends on it, so that the mod can be disabled without
 "missing master" errors.
 
-**Status: in the making, and not yet proven on a real modlist.** ModTrap opens a page in your browser that shows an
-MO2 modlist as MO2 has it: every mod with its priority, every plugin with its place in the load order, each plugin's
+**Status: in the making, and not yet proven on a real modlist.** ModTrap opens a page in your browser, with all its pages
+in a column at the left. **Home** tells how the modlist stands: what needs you, what is worth a look, and what is in
+order. The others show an MO2 modlist as MO2 has it: every mod with its priority, every plugin with its place in the load order, each plugin's
 masters and what needs it, and, for the mods you tick, everything that depends on them. A **dry run** then starts
 your own xEdit through MO2 with ModTrap's script, which only reads, and lists what a demaster would take out of each
 dependant plugin. A Steps tab lists everything the demaster takes, and checks each step against the modlist's files.
@@ -43,11 +44,11 @@ left by you until the tool's next run.
 Putting the mod into MO2 for you ("Add it for me", with "Take it out again") is built but switched off: it exists
 only when ModTrap is started with `--allow-changes`, and that is meant for once it has been proven on a real modlist.
 
-With `--allow-changes`, the Modlist section's Mods tab works as MO2's own list does, with MO2 closed: tick a mod to
+With `--allow-changes`, the Mods tab under Modlist works as MO2's own list does, with MO2 closed: tick a mod to
 enable or disable it (its plugins are placed by MO2's own rule: a new one last, a master at the end of the masters'
 block, none before its own masters), drag a row to move it, rename a separator. What is not safe is asked first;
 every change can be undone; and a scanner tells, when asked, for a mod, whether its plugins stand safely in the load
-order and which records and files it overwrites. The ticks that choose mods for a demaster are on Demaster's "Pick mods" tab.
+order and which records and files it overwrites. The ticks that choose mods for a demaster are on "Pick mods", under Demaster.
 
 The Plugins tab works the same way: tick a plugin to activate or deactivate it, drag it to another place in the load
 order (within the limits MO2 itself keeps), and a symbol on a plugin's row says when something is wrong with it or
@@ -64,7 +65,7 @@ colour of its kind, with a link to the mod's page and, from Nexus or GitHub, the
 An installed mod is weighed at its place: which of its overwrites change nothing, which are what a patch or a
 retexture is for, and which are the usual ways a modlist breaks; and whether its own files fit this game. A mod
 that is in the modlist already is said so before it is installed, with both versions. Doubles are looked for when
-a modlist is opened, and "Scan" in the header looks through every mod's files; what is found is on the Health tab.
+a modlist is opened, and "Health scan" at the top looks through every mod's files; what is found is on the Health tab.
 
 Any mod can be uninstalled or renamed from its menu. An uninstalled mod is moved aside, whole, never deleted; the
 History lists every change of the mod list (moves, renames, uninstalls) for good, each with its Revert.

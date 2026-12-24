@@ -50,7 +50,6 @@ class PageTests(unittest.TestCase):
         tabs = re.findall(r'<button data-group="([^"]+)" data-tab="([^"]+)"', self.html)
         self.assertEqual([t for g, t in tabs if g == "modlist"][0], "mods")
         self.assertEqual([t for g, t in tabs if g == "demaster"][:2], ["pick", "selection"])
-        self.assertIn('demaster: "pick"', self.js)
         self.assertIn('const pane = name === "pick" ? "mods" : name;', self.js)
         self.assertIn("#mods-table.picking .onbox, #mods-table:not(.picking) .pickbox { display: none; }", self.css)
         for path in ("/api/list/set", "/api/list/move", "/api/list/rename", "/api/list/undo", "/api/list/scan"):
@@ -279,7 +278,7 @@ class PageTests(unittest.TestCase):
         from modtrap import modweb
         for kind in modweb.KINDS:                               # every kind the server names has its words and its colour
             self.assertRegex(self.js, r"\n  %s: \[\"" % kind)
-            self.assertIn(".wk-%s { --k: #" % kind, self.css)
+            self.assertRegex(self.css, r"\.wk-%s \{ --k: (#|var\(--)" % kind)
         self.assertEqual(sorted(re.findall(r'"(\w+)"', re.search(r"const WEB_LEGEND = \[(.*?)\]", self.js).group(1))), sorted(modweb.KINDS))
         self.assertEqual(sorted(re.findall(r'"(\w+)"', re.search(r"const WEB_FIRST = \[(.*?)\]", self.js).group(1))), sorted(modweb.KINDS))
         self.assertIn('await api("/api/mod/web", { mod: name });', self.js)
@@ -287,7 +286,7 @@ class PageTests(unittest.TestCase):
         # The link: the address the server gave, a new tab, no tie to ModTrap's tab; blue, and it glows.
         self.assertIn('el("a", { class: "weblink", href: origin.page, target: "_blank", rel: "noopener noreferrer"', self.js)
         self.assertIn('if (origin && /^https?:\\/\\//i.test(origin.page || "")) {', self.js)
-        self.assertRegex(self.css, r"\.weblink \{ color: #6cb6ff;[^}]*text-shadow: 0 0 9px rgba\(108, 182, 255, \.8\)")
+        self.assertRegex(self.css, r"\.weblink \{ color: var\(--link\);[^}]*text-shadow: 0 0 9px rgba\(var\(--link-rgb\), \.8\)")
         # The picture: only what the server hands over, as data; the page itself fetches nothing from outside.
         self.assertIn('got = await api("/api/mod/picture", { mod: name });', self.js)
         self.assertIn('src: "data:" + pic.type + ";base64," + pic.data', self.js)
@@ -325,7 +324,7 @@ class PageTests(unittest.TestCase):
     def test_the_scan_is_in_the_header_and_its_findings_on_the_health_tab(self):
         self.assertIn('id="scan-list"', self.html)
         self.assertIn('$("scan-list").addEventListener("click", () => { showTab("health"); listScan(true); });', self.js)
-        self.assertIn('$("health-count").textContent = s.issue_count + sc.found + (state.status === "ready" ? wrongNumbers().length : 0);', self.js)
+        self.assertIn('put($("health-count"), s.issue_count + sc.found + (state.status === "ready" ? wrongNumbers().length : 0));', self.js)
         for level in ("bad", "warn", "info", "good"):
             self.assertRegex(self.js, r"\b%s: \[\"" % level)
 
@@ -530,7 +529,7 @@ class PageTests(unittest.TestCase):
 
     def test_the_demaster_library_keeps_what_is_demastered_and_runs_the_tools_alone(self):
         """MT87."""
-        self.assertIn('>Library <span id="sel-count" class="count">0</span></button>', self.html)
+        self.assertIn('<span class="t">Library</span><span id="sel-count" class="count">0</span></button>', self.html)
         pane = re.search(r'<div class="scroll" id="library-pane">.*?</section>', self.html, re.S).group(0)
         self.assertLess(pane.index('id="library"'), pane.index('id="demaster-box"'))          # the library's card stands first
         self.assertIn("function libDone() { return new Set(libStanding().filter((x) => x.there && !x.enabled).map((x) => x.mod)); }", self.js)
@@ -653,7 +652,7 @@ class PageTests(unittest.TestCase):
     def test_the_games_version_disabled_mods_and_an_options_fit_are_shown(self):
         """MT105, MT106: the game chip names the game's version; a disabled mod has no update state and no button;
         an installer's option says whether it fits the game, and why."""
-        self.assertIn('$("s-game").textContent = (s.game || "Game unknown") + (gv.version ? " " + gv.version : "") + " · profile " + s.profile;', self.js)
+        self.assertIn('put($("s-game"), (s.game || "Game unknown") + (gv.version ? " " + gv.version : "") + " · profile " + s.profile);', self.js)
         self.assertIn('disabled: ["Disabled", ""] };', self.js)
         self.assertIn('if (!r.get || r.state === "disabled") return null;', self.js)
         self.assertIn('text: o.suggested ? "fits your game: suggested" : "fits your game" })', self.js)
@@ -741,6 +740,104 @@ class TheChatPage(unittest.TestCase):
         def names(text: str) -> set[str]:
             return set(re.findall(r"^(?:async )?(?:function|const|let|var|class)\s+([A-Za-z_$][\w$]*)", text, re.M))
         self.assertEqual(names(self.js) & names((PAGE / "app.js").read_text(encoding="utf-8")), set())
+
+
+class TheShell(unittest.TestCase):
+    """The page's look and layout (MT120, DESIGN§68)."""
+
+    def setUp(self) -> None:
+        self.html = (PAGE / "index.html").read_text(encoding="utf-8")
+        self.js = "\n".join((PAGE / n).read_text(encoding="utf-8") for n in server.PAGE_JS)
+        self.home = (PAGE / "home.js").read_text(encoding="utf-8")
+        self.css = {n: (PAGE / n).read_text(encoding="utf-8") for n in server.PAGE_CSS}
+        self.root = re.search(r":root \{(.*?)\n\}", self.css["app.css"], re.S).group(1)
+        self.words = dict(re.findall(r"--([\w-]+): ([^;]+);", self.root))
+
+    def test_a_colour_is_a_word_never_a_number(self) -> None:
+        """So that the whole page takes another look by changing one block. The web's kinds have colours of their own."""
+        for name, text in self.css.items():
+            for line in text.replace(self.root, "").splitlines():
+                if not line.startswith(".wk-"):
+                    self.assertEqual(re.findall(r"#[0-9a-fA-F]{3,8}\b", line.replace("color: #fff;", "")), [], "%s: %s" % (name, line))
+            for used in re.findall(r"var\(--([\w-]+)", text):
+                self.assertTrue(used in self.words or used == "k" or re.search(r"--%s:" % used, self.js + text) or '"--%s"' % used in self.js, "%s: --%s" % (name, used))
+
+    def test_the_colours_are_those_the_owner_named(self) -> None:
+        for word, colour in (("bg", "#0d0e10"), ("text", "#ececf1"), ("accent", "#b5f320")):
+            self.assertEqual(self.words[word], colour)
+        self.assertIn(self.words["accent"], (PAGE / "offline.html").read_text(encoding="utf-8"))
+
+    def test_words_can_be_read_on_what_they_stand_on(self) -> None:
+        def light(colour: str) -> float:
+            c = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+            r, g, b = (x / 12.92 if x <= .03928 else ((x + .055) / 1.055) ** 2.4 for x in c)
+            return .2126 * r + .7152 * g + .0722 * b
+
+        def contrast(a: str, b: str) -> float:
+            x, y = sorted((light(self.words[a]), light(self.words[b])), reverse=True)
+            return (x + .05) / (y + .05)
+        for text in ("text", "dim", "faint", "accent", "good", "warn", "bad", "link"):
+            for ground in ("bg", "panel", "panel2", "sep"):
+                self.assertGreaterEqual(contrast(text, ground), 4.5, "%s on %s" % (text, ground))
+        for ink in ("accent", "good", "warn", "bad"):
+            self.assertGreaterEqual(contrast(ink + "-ink", ink), 4.5, ink)
+
+    def test_every_page_is_one_press_away(self) -> None:
+        nav = re.search(r'<nav id="tabs".*?</nav>', self.html, re.S).group(0)
+        pages = re.findall(r'data-tab="([^"]+)"', nav)
+        self.assertEqual(pages[:2], ["home", "chat"])
+        self.assertEqual(len(pages), len(set(pages)))
+        sections = set(re.findall(r'<section id="tab-([^"]+)"', self.html))
+        self.assertEqual(sections, set(pages) - {"pick", "split"})                # those two show the mods' own table
+        self.assertNotIn(" hidden", " ".join(re.findall(r"<button[^>]*data-tab=[^>]*>", nav)))
+        self.assertNotIn("GROUP_FIRST", self.js)                                   # no section to be opened first
+        for b in re.findall(r"<button[^>]*data-tab=[^>]*>", nav):                  # with the column narrow, its picture and its title are all there is
+            self.assertIn("title=", b)
+        self.assertEqual(nav.count('<svg class="ic"'), len(pages))
+
+    def test_a_part_that_is_folded_keeps_the_page_in_view_and_says_what_waits(self) -> None:
+        shell = self.css["shell.css"]
+        self.assertIn(".sec.folded button[data-tab]:not(.on) { display: none !important; }", shell)
+        self.assertIn("#tabs .sec.folded .cap .count.on, #tabs .sec.folded .cap .live-dot { display: inline-block;", shell)
+        self.assertEqual(sorted(re.findall(r'data-sec="(\w+)"', self.html)), sorted(re.findall(r'data-fold="(\w+)"', self.html)))
+        self.assertIn("side: { narrow: state.sideNarrow === undefined ? null : state.sideNarrow, folded: [...(state.sideFolded || [])] },", self.js)
+
+    def test_a_page_has_one_row_above_it_of_one_height(self) -> None:
+        """WHY§102: nothing moves as mods are ticked or as a page is changed."""
+        row = re.search(r"\n\.pagehead \{([^}]*)\}", self.css["shell.css"]).group(1)
+        self.assertIn("height: 44px", row)
+        head = re.search(r'<div id="pagehead".*?</div>\s*\n<main', self.html, re.S).group(0)
+        self.assertIn('id="tray"', head)
+        lead = re.search(r"const PAGE_LEAD = \{(.*?)\n\};", self.home, re.S).group(1)
+        told = set(re.findall(r'^  (\w+): "', lead, re.M))
+        pages = {t for g, t in re.findall(r'data-group="([^"]+)" data-tab="([^"]+)"', self.html) if g != "demaster"}      # those have the four steps there
+        self.assertEqual(told, pages)
+
+    def test_the_round_writes_only_what_is_new(self) -> None:
+        """MT101: a round that brings nothing new touches nothing on the page."""
+        self.assertIn("function put(e, text) {", self.js)
+        self.assertIn("if (!fresh(box, JSON.stringify([tiles, cards]))) return;", self.home)
+        self.assertNotIn("setInterval", self.home)                                 # no clock of its own
+        self.assertNotIn("setTimeout", self.home)
+        self.assertIn('if (state.tab === "home") also.push(["/api/home", null]);', self.js)
+
+    def test_a_modlist_opened_for_the_first_time_begins_on_home(self) -> None:
+        self.assertIn('showTab(tabs.includes(ui.tab) ? ui.tab : "home");', self.js)
+
+    def test_home_shows_nothing_of_another_modlist(self) -> None:
+        self.assertIn('if (home.of !== of) { home.d = null; home.of = of; }', self.home)
+
+    def test_the_scripts_share_no_top_level_name(self) -> None:
+        seen: dict[str, str] = {}
+        for n in server.PAGE_JS:
+            for name in set(re.findall(r"^(?:async )?(?:function|const|let|var|class)\s+([A-Za-z_$][\w$]*)", (PAGE / n).read_text(encoding="utf-8"), re.M)):
+                self.assertNotIn(name, seen, n)
+                seen[name] = n
+
+    def test_the_new_files_go_with_the_package(self) -> None:
+        for n in (*server.PAGE_JS, *server.PAGE_CSS):
+            self.assertTrue((PAGE / n).is_file(), n)
+
 
 if __name__ == "__main__":
     unittest.main()

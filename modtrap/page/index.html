@@ -8,44 +8,83 @@
 </head>
 <body data-token="__TOKEN__">
   <div id="refresh-bar" role="status" aria-live="polite" hidden><span class="bar"></span><span class="pill"><span class="spinner small" aria-hidden="true"></span> <b id="refresh-text"></b></span></div>
+<aside id="side" class="side">
+  <div class="brand"><svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="6.5"/><path d="M5 13.2a7 7 0 0 1 14 0l-2.3-2.7-2.4 2.7L12 10.5l-2.3 2.7-2.4-2.7zM5 16.8h14"/></svg><span class="mark">ModTrap</span><button id="version" type="button" class="verbtn" title="This ModTrap's version. Press to update ModTrap from a release file."></button></div>
+  <nav id="tabs" hidden aria-label="Pages">
+    <button data-group="home" data-tab="home" class="on" title="Your modlist at a glance: what needs you, what is worth a look, and what is in order"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.3 8 2.8l5.5 4.5v6h-4V9.6h-3v3.7h-4z"/></svg><span class="t">Home</span></button>
+    <button data-group="chat" data-tab="chat" title="Talk with your own Claude Code about this modlist: it reads the modlist, ModTrap and Skyrim's logs, and asks before anything is changed"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.2h11v7.6H7.4l-3 2.6v-2.6H2.5z"/></svg><span class="t">Chat</span><span id="chat-dot" class="live-dot" hidden></span></button>
+    <div class="sec" data-sec="modlist">
+    <button type="button" class="cap" data-fold="modlist" aria-expanded="true" title="Press to fold this part of the list, or to unfold it. Look at the modlist: its mods, its plugins, the health check, its tools"><span class="t">Modlist</span><span class="fold" aria-hidden="true"></span></button>
+    <button data-group="modlist" data-tab="mods" title="MO2's own list: tick a mod to enable or disable it, drag a row to move it, right-click for more"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.6M2.5 8h.6M2.5 12h.6"/></svg><span class="t">Mods</span></button>
+    <button data-group="modlist" data-tab="plugins" title="The load order: tick a plugin to activate or deactivate it, drag a row to move it"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 13.8 5 8 7.8 2.2 5zM2.2 8 8 10.8 13.8 8M2.2 11 8 13.8 13.8 11"/></svg><span class="t">Plugins</span></button>
+    <button data-group="modlist" data-tab="split" title="The mods and the plugins side by side: drag the line between them sideways to give one side more room"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.3" y="3" width="11.4" height="10" rx="1.6"/><path d="M8 3v10"/></svg><span class="t">Split view</span></button>
+    <button data-group="modlist" data-tab="health" title="Missing masters, and what the Health scan found"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.8 8.6h2.9l1.6-4.4 2.9 7.6 1.6-3.2h3.4"/></svg><span class="t">Health</span><span id="health-count" class="count">0</span></button>
+    <button data-group="modlist" data-tab="tools" title="The programs set up in MO2, and what they made for this modlist"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.4 4.7a3.3 3.3 0 0 1-4.5 3.9l-4.6 4.7-1.9-1.9L7.1 6.8a3.3 3.3 0 0 1 4-4.4L9.3 4.3l.5 1.9 1.9.5z"/></svg><span class="t">Tools</span><span id="tools-count" class="count" hidden></span></button>
+    </div>
+    <div class="sec" data-sec="demaster">
+    <button type="button" class="cap" data-fold="demaster" aria-expanded="true" title="Press to fold this part of the list, or to unfold it. Take mods out: what depends on them, the dry run, the steps, and the process as it goes"><span class="t">Demaster</span><span id="group-count" class="count">0</span><span id="group-dot" class="live-dot" hidden></span><span class="fold" aria-hidden="true"></span></button>
+    <button data-group="demaster" data-tab="pick" title="Tick the mods to take out: what is ticked here goes to the dry run and the demaster"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="2.2"/><path d="m5.3 8.2 2 2 3.6-4.3"/></svg><span class="t">Pick mods</span></button>
+    <button data-group="demaster" data-tab="selection" title="The demaster library: the mods that are demastered, the mods added to be demastered next, and the tools to run again"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3v10.2M6.2 3v10.2M9.2 3.6l3.4 9.6"/></svg><span class="t">Library</span><span id="sel-count" class="count">0</span></button>
+    <button data-group="demaster" data-tab="job" title="The dry run's result and its lines"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.7"/><path d="M6.7 5.6v4.8L10.5 8z"/></svg><span class="t">Dry run</span><span id="job-badge" class="count" hidden></span></button>
+    <button data-group="demaster" data-tab="steps" title="The steps of the demaster: ModTrap's and yours"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.3 13.2H6V9.8h3.6V6.4h3.7V3"/></svg><span class="t">Steps</span><span id="steps-count" class="count" hidden></span></button>
+    <button data-group="demaster" data-tab="process" title="The demaster as it goes: each stage a box, its tasks inside, coloured as they are carried out"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.9" cy="8" r="1.7"/><circle cx="12.1" cy="4" r="1.7"/><circle cx="12.1" cy="12" r="1.7"/><path d="m5.5 7.2 5-2.4M5.5 8.8l5 2.4"/></svg><span class="t">Process</span><span id="process-dot" class="live-dot" hidden></span></button>
+    </div>
+    <div class="sec" data-sec="add">
+    <button type="button" class="cap" data-fold="add" aria-expanded="true" title="Press to fold this part of the list, or to unfold it. Install a new mod into the modlist safely: what it needs, where it goes, what it replaces, and the steps"><span class="t">Install mods</span><span class="fold" aria-hidden="true"></span></button>
+    <button data-group="add" data-tab="add" title="Install a new mod: what it needs, where it goes, what it overwrites, and the tools that have to do with it"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.3v7M5 6.6l3 3 3-3M2.5 10.3v3.2h11v-3.2"/></svg><span class="t">Installer tool</span><span id="add-count" class="count" hidden></span></button>
+    <button data-group="add" data-tab="bulk" title="Take in many mods at once, name them, answer their installers, then install them all from one place of the list onwards"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.4" y="2.4" width="4.6" height="4.6" rx="1"/><rect x="9" y="2.4" width="4.6" height="4.6" rx="1"/><rect x="2.4" y="9" width="4.6" height="4.6" rx="1"/><rect x="9" y="9" width="4.6" height="4.6" rx="1"/></svg><span class="t">Bulk install</span><span id="bulk-count" class="count" hidden></span></button>
+    <button data-group="add" data-tab="installed" title="The mods installed through ModTrap, as the modlist lists them, each with its update and its uninstall"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.4 5.2 8 2.4l5.6 2.8v5.6L8 13.6l-5.6-2.8zM2.4 5.2 8 8l5.6-2.8M8 8v5.6"/></svg><span class="t">Installed mods</span><span id="installed-count" class="count" hidden></span></button>
+    <button data-group="add" data-tab="transfer" title="Copy mods from another modlist into this one: pick them on the left, drag them to their place on the right"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.4h10.4M10.2 2.7l2.7 2.7-2.7 2.7M13.5 10.6H3.1M5.8 7.9l-2.7 2.7 2.7 2.7"/></svg><span class="t">Transfer mods</span></button>
+    </div>
+    <div class="sec" data-sec="update">
+    <button type="button" class="cap" data-fold="update" aria-expanded="true" title="Press to fold this part of the list, or to unfold it. Which mods have a newer version, and the update of a mod from start to finish"><span class="t">Updates</span><span id="updater-group-dot" class="live-dot" hidden></span><span class="fold" aria-hidden="true"></span></button>
+    <button data-group="update" data-tab="updates" title="Where each mod came from, and whether a newer file of it is out"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.7"/><path d="M8 11V5.2M5.5 7.6 8 5.1l2.5 2.5"/></svg><span class="t">Updater list</span><span id="updates-count" class="count" hidden></span></button>
+    <button data-group="update" data-tab="updater" title="The update of a mod as it goes: each stage a box, its tasks inside, coloured as they are carried out"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13.2 2.2v2.7h-2.7"/></svg><span class="t">Updater tool</span><span id="updater-dot" class="live-dot" hidden></span></button>
+    <button data-group="update" data-tab="downloads" title="The mod files ModTrap has downloaded or taken over, each with where it came from"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.4v8M4.7 7.3 8 10.6l3.3-3.3M3 13.4h10"/></svg><span class="t">Downloads</span></button>
+    </div>
+    <div class="sec" data-sec="modtrap">
+    <button type="button" class="cap" data-fold="modtrap" aria-expanded="true" title="Press to fold this part of the list, or to unfold it. What ModTrap changed, its log, and its settings"><span class="t">ModTrap</span><span class="fold" aria-hidden="true"></span></button>
+    <button data-group="modtrap" data-tab="history" title="Everything ModTrap changed in this modlist, with date and time"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.7"/><path d="M8 4.7V8l2.3 1.6"/></svg><span class="t">History</span></button>
+    <button data-group="modtrap" data-tab="log" title="Everything ModTrap has done since it started"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.6"/><path d="m4.6 6 2 2-2 2M8.4 10.2h3"/></svg><span class="t">Log</span></button>
+    <button data-group="modtrap" data-tab="settings" title="How ModTrap goes about its work"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.4 4.6h5.8M11.5 4.6h2.1M2.4 11.4h2M7.7 11.4h5.9"/><circle cx="9.8" cy="4.6" r="1.6"/><circle cx="6" cy="11.4" r="1.6"/></svg><span class="t">Settings</span></button>
+    </div>
+  </nav>
+  <div class="side-foot">
+    <button id="side-rail" type="button" aria-pressed="false" title="Makes this column narrow, with the pictures only, or wide again"><span class="fold" aria-hidden="true"></span><span class="t">Narrow</span></button>
+    <p class="side-note" title="ModTrap runs on this PC only. It asks Nexus and GitHub about newer versions of your mods. Your modlist is sent nowhere unless you switch Claude Code on, on the Chat page.">On this PC only</p>
+  </div>
+</aside>
 <header>
   <div class="top">
-    <div class="brand"><span class="mark">ModTrap</span><button id="version" type="button" class="verbtn" title="This ModTrap's version. Press to update ModTrap from a release file."></button></div>
-    <ol id="steps" class="steps" hidden>
-      <li data-step="open" data-tab="mods"><span class="n">1</span><span class="t">Modlist open</span></li>
-      <li data-step="pick" data-tab="pick"><span class="n">2</span><span class="t" id="step-pick">Tick the mods to take out</span></li>
-      <li data-step="dry" data-tab="selection"><span class="n">3</span><span class="t" id="step-dry">Dry run</span></li>
-      <li data-step="trap" data-tab="steps" title="The steps of the demaster itself: what ModTrap does (“Demaster Selected”, when it is switched on), what is yours to do, and which steps the modlist's files show as done."><span class="n">4</span><span class="t">Demaster: the steps</span></li>
-    </ol>
-    <div class="top-right">
-      <button id="session-btn" type="button" class="session-btn" aria-haspopup="true" aria-expanded="false" title="Sessions: each is one piece of work on one modlist, kept when you quit" hidden></button>
-      <button id="quit" type="button" title="Close ModTrap. Your session is saved, and comes back exactly as it is when you start ModTrap again.">Quit</button>
-    </div>
-    <div id="session-panel" class="session-panel" hidden></div>
-  </div>
-  <div id="drop" class="drop">
-    <div class="drop-title"><span id="drop-words">Drop your modlist folder here</span>
-      <span class="qm" tabindex="0" title="Drag the modlist's folder (the one with ModOrganizer.exe in it) from Explorer onto this page. A browser never tells a page where a dropped folder is, so ModTrap reads one small file from it, ModOrganizer.ini, and uses it to find the folder on this PC. Nothing else in the folder is read at that point, and nothing is sent anywhere.">?</span>
-    </div>
-    <form id="open-form" autocomplete="off">
-      <label for="folder" id="folder-label">or paste its path</label>
-      <input id="folder" name="folder" type="text" spellcheck="false" placeholder="Paste the modlist folder's path here" aria-describedby="message">
-      <select id="profile" title="Profile: which of this modlist's profiles to read" hidden></select>
-      <button type="button" id="browse" title="Look for the modlist's folder on this PC">Browse…</button>
-      <button type="submit">Open</button>
-      <button type="button" id="rescan" title="Reads the modlist again from MO2's files: its mods, plugins and load order. For after you changed something in MO2. It does not look for updates (that is “Scan for updates”, on the Updater list) and it is not the Health scan" hidden>Rescan</button>
-      <button type="button" id="scan-list" title="Look through the whole modlist for the same mod twice, mods that do nothing where they stand, and files this game does not load. It only reads. What it finds is on the Health tab." hidden>Health scan</button>
-    </form>
-  </div>
-  <div id="summary" class="summary" hidden>
-    <span class="chip" id="s-game"></span>
-    <span class="chip" id="s-mods"></span>
-    <span class="chip" id="s-plugins"></span>
-    <button class="chip link" id="s-tools" type="button"></button>
+    <button id="list-btn" type="button" class="list-btn" aria-haspopup="true" aria-expanded="false" title="The modlist that is open. Press to open another one, or this one again" hidden>
+      <span class="list-line"><b id="list-name"></b><span class="fold" aria-hidden="true"></span></span>
+      <span class="list-sub"><span id="s-game"></span><span id="s-mods"></span><span id="s-plugins"></span></span>
+    </button>
+    <select id="profile" title="Profile: which of this modlist's profiles to read" hidden></select>
+    <div id="summary" class="summary" hidden>
     <button class="chip link" id="s-health" type="button"></button>
     <button class="chip link" id="s-scan" type="button" title="What the scan of the modlist found: on the Health tab" hidden></button>
     <button class="chip link" id="s-mo2" type="button" hidden></button>
     <span class="chip" id="s-work" role="status" hidden></span>
+  </div>
+    <div class="top-right">
+      <button type="button" id="scan-list" title="Look through the whole modlist for the same mod twice, mods that do nothing where they stand, and files this game does not load. It only reads. What it finds is on the Health tab." hidden>Health scan</button>
+      <button type="button" id="rescan" class="primary" title="Reads the modlist again from MO2's files: its mods, plugins and load order. For after you changed something in MO2. It does not look for updates (that is “Scan for updates”, on the Updater list) and it is not the Health scan" hidden>Rescan</button>
+      <button id="session-btn" type="button" class="session-btn" aria-haspopup="true" aria-expanded="false" title="Sessions: each is one piece of work on one modlist, kept when you quit" hidden></button>
+      <button id="quit" type="button" title="Close ModTrap. Your session is saved, and comes back exactly as it is when you start ModTrap again.">Quit</button>
+    </div>
+    <div id="drop" class="drop">
+      <div class="drop-title"><span id="drop-words">Drop your modlist folder here</span>
+        <span class="qm" tabindex="0" title="Drag the modlist's folder (the one with ModOrganizer.exe in it) from Explorer onto this page. A browser never tells a page where a dropped folder is, so ModTrap reads one small file from it, ModOrganizer.ini, and uses it to find the folder on this PC. Nothing else in the folder is read at that point, and nothing is sent anywhere.">?</span>
+      </div>
+      <form id="open-form" autocomplete="off">
+        <label for="folder" id="folder-label">or paste its path</label>
+        <input id="folder" name="folder" type="text" spellcheck="false" placeholder="Paste the modlist folder's path here" aria-describedby="message">
+        <button type="button" id="browse" title="Look for the modlist's folder on this PC">Browse…</button>
+        <button type="submit">Open</button>
+      </form>
+    </div>
+    <div id="session-panel" class="session-panel" hidden></div>
   </div>
   <p id="updated" class="message bad" role="alert" hidden></p>
   <p id="locked" class="locked" hidden></p>
@@ -53,47 +92,23 @@
   <p id="message" class="message" role="status" hidden></p>
   <ul id="notes" class="notes" hidden></ul>
 </header>
-
-<nav id="groups" hidden aria-label="Sections">
-  <button data-group="modlist" class="on" title="Look at the modlist: its mods, its plugins, the health check, its tools">Modlist</button>
-  <button data-group="demaster" title="Take mods out: what depends on them, the dry run, the steps, and the process as it goes">Demaster <span id="group-count" class="count">0</span><span id="group-dot" class="live-dot" hidden></span></button>
-  <button data-group="add" title="Install a new mod into the modlist safely: what it needs, where it goes, what it replaces, and the steps">Install mods</button>
-  <button data-group="update" title="Which mods have a newer version, and the update of a mod from start to finish">Updater <span id="updater-group-dot" class="live-dot" hidden></span></button>
-  <button data-group="downloads" title="The mod files ModTrap has downloaded or taken over, each with where it came from">Downloads</button>
-  <button data-group="chat" title="Talk with your own Claude Code about this modlist: it reads the modlist, ModTrap and Skyrim's logs, and asks before anything is changed">Chat <span id="chat-dot" class="live-dot" hidden></span></button>
-  <button data-group="record" title="What ModTrap changed, and its log">History</button>
-  <button data-group="settings" title="How ModTrap goes about its work">Settings</button>
+<div id="pagehead" class="pagehead" hidden>
+  <h1 id="page-title"></h1>
+  <p id="page-lead" class="dim"></p>
+  <ol id="steps" class="steps" hidden>
+      <li data-step="open" data-tab="mods"><span class="n">1</span><span class="t">Modlist open</span></li>
+      <li data-step="pick" data-tab="pick"><span class="n">2</span><span class="t" id="step-pick">Tick the mods to take out</span></li>
+      <li data-step="dry" data-tab="selection"><span class="n">3</span><span class="t" id="step-dry">Dry run</span></li>
+      <li data-step="trap" data-tab="steps" title="The steps of the demaster itself: what ModTrap does (“Demaster Selected”, when it is switched on), what is yours to do, and which steps the modlist's files show as done."><span class="n">4</span><span class="t">Demaster: the steps</span></li>
+    </ol>
+  <span class="spacer"></span>
+  <button id="split-swap" type="button" class="tabtool" aria-pressed="false" title="Swaps the two sides of the split view: the plugins to the left and the mods to the right, or back" hidden>⇄ Swap sides</button>
   <span id="tray" class="tray" hidden>
     <span id="tray-text"></span>
     <button id="tray-review" class="primary" type="button">See what depends on them</button>
     <button id="tray-clear" type="button">Untick all</button>
   </span>
-</nav>
-<nav id="tabs" hidden>
-  <button data-group="modlist" data-tab="mods" class="on" title="MO2's own list: tick a mod to enable or disable it, drag a row to move it, right-click for more">Mods</button>
-  <button data-group="modlist" data-tab="plugins">Plugins</button>
-  <button data-group="modlist" data-tab="split" title="The mods and the plugins side by side: drag the line between them sideways to give one side more room">Split view</button>
-  <button data-group="modlist" data-tab="health">Health <span id="health-count" class="count">0</span></button>
-  <button data-group="modlist" data-tab="tools">Tools</button>
-  <button data-group="demaster" data-tab="pick" title="Tick the mods to take out: what is ticked here goes to the dry run and the demaster">Pick mods</button>
-  <button data-group="demaster" data-tab="selection" title="The demaster library: the mods that are demastered, the mods added to be demastered next, and the tools to run again">Library <span id="sel-count" class="count">0</span></button>
-  <button data-group="demaster" data-tab="job">Dry run <span id="job-badge" class="count" hidden></span></button>
-  <button data-group="demaster" data-tab="steps">Steps <span id="steps-count" class="count" hidden></span></button>
-  <button data-group="demaster" data-tab="process" title="The demaster as it goes: each stage a box, its tasks inside, coloured as they are carried out">Process <span id="process-dot" class="live-dot" hidden></span></button>
-  <button data-group="add" data-tab="add" title="Install a new mod: what it needs, where it goes, what it overwrites, and the tools that have to do with it">Installer tool <span id="add-count" class="count" hidden></span></button>
-  <button data-group="add" data-tab="bulk" title="Take in many mods at once, name them, answer their installers, then install them all from one place of the list onwards">Bulk install <span id="bulk-count" class="count" hidden></span></button>
-  <button data-group="add" data-tab="installed" title="The mods installed through ModTrap, as the modlist lists them, each with its update and its uninstall">Installed mods <span id="installed-count" class="count" hidden></span></button>
-  <button data-group="add" data-tab="transfer" title="Copy mods from another modlist into this one: pick them on the left, drag them to their place on the right">Transfer mods</button>
-  <button data-group="update" data-tab="updates" title="Where each mod came from, and whether a newer file of it is out">Updater list <span id="updates-count" class="count" hidden></span></button>
-  <button data-group="update" data-tab="updater" title="The update of a mod as it goes: each stage a box, its tasks inside, coloured as they are carried out">Updater tool <span id="updater-dot" class="live-dot" hidden></span></button>
-  <button data-group="downloads" data-tab="downloads" title="The mod files ModTrap has downloaded or taken over, each with where it came from">Downloads</button>
-  <button data-group="chat" data-tab="chat">Chat</button>
-  <button data-group="record" data-tab="history" title="Everything ModTrap changed in this modlist, with date and time">History</button>
-  <button data-group="record" data-tab="log">Log</button>
-  <button data-group="settings" data-tab="settings">Settings</button>
-  <button id="split-swap" type="button" class="tabtool" aria-pressed="false" title="Swaps the two sides of the split view: the plugins to the left and the mods to the right, or back" hidden>⇄ Swap sides</button>
-</nav>
-
+</div>
 <main>
   <section id="welcome" class="welcome" hidden>
     <div class="welcome-box">
@@ -119,6 +134,10 @@
       <h1><span class="spinner" aria-hidden="true"></span> Reading your modlist…</h1>
       <p class="lead">Its list of mods, its load order, and the header of every plugin. The first time takes longest; nothing is being changed.</p>
     </div>
+  </section>
+
+  <section id="tab-home" class="tab" hidden>
+    <div class="scroll"><div id="home" class="home"></div></div>
   </section>
 
   <section id="tab-mods" class="tab" hidden>
@@ -150,7 +169,6 @@
       <button id="expand-all" type="button" title="Unfold every group">Unfold all</button>
       <span id="mods-shown" class="dim"></span>
       <button id="list-undo" type="button" hidden></button>
-      <span id="mods-hint" class="dim"></span>
     </div>
     <div id="place-banner" class="card placebanner" hidden></div>
     <div id="mod-info" class="card modinfo" hidden></div>
@@ -180,7 +198,6 @@
       <span id="plugins-groups" class="dim"></span>
       <span id="plugins-shown" class="dim"></span>
       <button id="plugins-undo" type="button" hidden></button>
-      <span id="plugins-hint" class="dim"></span>
     </div>
     <div class="split">
       <div class="scroll"><table id="plugins-table">
@@ -230,7 +247,7 @@
 
   <section id="tab-steps" class="tab" hidden>
     <div class="tools">
-      <strong id="steps-summary">Steps</strong>
+      <strong id="steps-summary"></strong>
       <span id="steps-info" class="dim"></span>
       <span class="spacer"></span>
       <button id="steps-rescan" type="button" title="Read the modlist again, to see which steps its files now show as done">Rescan to check</button>
@@ -306,7 +323,6 @@
 
   <section id="tab-transfer" class="tab" hidden>
     <div class="tools">
-      <strong>Transfer mods</strong>
       <span id="transfer-said" class="dim">Mods of another modlist, copied into this one at a place you choose. The other modlist is only read.</span>
       <span class="spacer"></span>
       <button id="transfer-rescan" type="button" title="Reads both modlists again from their files: the one that is open and the one to transfer from. For after mods were added or taken out, here or in MO2. Which mods are “already there” is looked up in the open modlist's mods folder as it is now.">Rescan</button>
@@ -348,7 +364,7 @@
 
   <section id="tab-updater" class="tab" hidden>
     <div class="tools">
-      <strong id="updater-summary">Updater tool</strong>
+      <strong id="updater-summary">Nothing is going on</strong>
       <span class="spacer"></span>
       <span class="legend"><span class="t-waiting">to come</span><span class="t-going">going on now</span><span class="t-done">done</span><span class="t-failed">stopped with an error</span><span class="t-yours">waits for you</span></span>
       <button id="updater-clear" type="button" title="Take the updates that have ended off this view; nothing of the modlist is touched">Clear finished</button>
@@ -370,7 +386,7 @@
   <section id="tab-process" class="tab" hidden>
     <div class="tools">
       <button id="process-go" type="button" class="primary gated" disabled>Demaster Selected</button>
-      <strong id="process-summary">Process</strong>
+      <strong id="process-summary">Nothing is going on</strong>
       <span class="spacer"></span>
       <span class="legend"><span class="t-waiting">to come</span><span class="t-going">going on now</span><span class="t-done">done</span><span class="t-failed">stopped with an error</span><span class="t-yours">waits for you</span><span class="t-skipped">not needed</span></span>
     </div>
@@ -427,9 +443,6 @@
   </section>
 
   <section id="tab-history" class="tab" hidden>
-    <div class="tools">
-      <span class="dim">Everything ModTrap changed in this session's modlist, newest first: what, when, and where each mod and plugin stood.</span>
-    </div>
     <div id="history" class="scroll pad"></div>
   </section>
 

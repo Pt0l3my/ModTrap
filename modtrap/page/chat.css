@@ -18,7 +18,7 @@
 .chat-text blockquote { margin: 4px 0 10px; padding-left: 12px; border-left: 3px solid var(--line); color: var(--dim); }
 .chat-text hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
 .chat-code { position: relative; margin: 6px 0 10px; }
-.chat-code pre { margin: 0; padding: 10px 12px; overflow: auto; background: #0e0f13; border: 1px solid var(--line); border-radius: 8px; font: 13px/1.5 Consolas, ui-monospace, monospace; }
+.chat-code pre { margin: 0; padding: 10px 12px; overflow: auto; background: var(--term); border: 1px solid var(--line); border-radius: 8px; font: 13px/1.5 Consolas, ui-monospace, monospace; }
 .chat-code button { position: absolute; top: 6px; right: 8px; font-size: 12px; }
 .chat-table { overflow-x: auto; margin: 6px 0 10px; }
 .chat-table table { width: auto; }

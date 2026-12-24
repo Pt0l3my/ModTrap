@@ -251,6 +251,8 @@ document.addEventListener("click", (ev) => {
   ev.preventDefault(); ev.stopImmediatePropagation();
   toast("Not yet: ModTrap is still " + atWork() + ". This opens again by itself as soon as that has finished.");
 }, true);
+// A text is written only where it is another one: a round that finds nothing new then changes nothing on the page (MT101).
+function put(e, text) { text = String(text); if (e.textContent !== text) e.textContent = text; }
 const plural = (n, one, many) => n + " " + (n === 1 ? one : (many || one + "s"));
 const fold = (s) => s.toLowerCase();
 
@@ -376,7 +378,7 @@ function renderSettings() {
   const text = JSON.stringify(set);
   if (text === state.settingsText) return;
   state.settingsText = text;
-  box.replaceChildren(el("div", { class: "card" }, el("h2", { text: "Settings" }),
+  box.replaceChildren(el("div", { class: "card" },
     el("p", { class: "dim", text: "They are kept on this PC, in ModTrap's own folder, and hold for every session and modlist. What keeps your modlist safe is not a setting: the probe, the safe folder, the checks after xEdit, and Revert are always on." }),
     ...SETTING_TEXT.map(([key, name, what]) => {
       const box2 = el("input", { type: "checkbox", id: "set-" + key, checked: !!set[key] });
@@ -1025,7 +1027,7 @@ function renderUpdater() {
   }
   const pane = $("updater-runs").closest(".scroll") || document.scrollingElement;
   const paneAt = pane ? pane.scrollTop : 0;
-  $("updater-summary").textContent = (yours ? "Waits for you: “" + yours.mod + "”" : going ? "Now: “" + going.mod + "”" : failed && d.runs[0] === failed && !queue.length ? "Stopped: “" + failed.mod + "”" : "Updater tool") + (queue.length ? " · " + queue.length + " to come" : "");
+  $("updater-summary").textContent = (yours ? "Waits for you: “" + yours.mod + "”" : going ? "Now: “" + going.mod + "”" : failed && d.runs[0] === failed && !queue.length ? "Stopped: “" + failed.mod + "”" : "Nothing is going on") + (queue.length ? " · " + queue.length + " to come" : "");
   $("updater-clear").disabled = !d.runs.some((r) => !["going", "yours"].includes(r.state) || r.handed);
   if (!d.runs.length) { $("updater-runs").replaceChildren(queue.length ? "" : el("div", { class: "card" }, el("p", { class: "dim", text: "No update has been started. On the Updater list, press the arrow beside a mod that has a newer version, or right-click a separator or several picked mods for “Update all”." }))); return; }
   const WORD = { going: ["going on", "warn"], yours: ["waits for you", ""], done: ["done", "good"], failed: ["stopped", "bad"], stopped: ["stopped by you", ""], reverted: ["taken out again", ""] };
@@ -1223,7 +1225,6 @@ async function loadDownloads() {
   own.addEventListener("click", async () => { try { await api("/api/downloads/folder", { path: "" }); } catch (e) { toast(e.message); } loadDownloads(); });
   const total = d.rows.filter((r) => r.there && r.where === "ModTrap's downloads folder").reduce((n, r) => n + r.size, 0);
   $("downloads-head").replaceChildren(el("div", { class: "card" },
-    el("h3", { text: "Downloads" }),
     el("p", { class: "dim", text: "The mod files ModTrap fetched for an update, or took over from your browser's Downloads folder, each with where it came from. Before anything is downloaded, ModTrap looks here, in MO2's own downloads folder and in your browser's: a file that is already on this PC is not downloaded again. Nothing here is deleted by ModTrap." }),
     el("p", {}, "ModTrap's downloads folder: ", el("span", { class: "mono", text: d.folder }), el("span", { class: "dim", text: "  ·  " + plural(d.rows.length, "file") + ", " + (total / (1024 * 1024)).toFixed(1) + " MB kept here" })),
     el("p", {}, folderIn, " ", set, " ", own),
@@ -1670,7 +1671,7 @@ function upbarWatch(bar) {
 function renderState(s) {
   state.session = s.session;
   renderSessions(s);
-  $("version").textContent = s.version ? "version " + s.version + (s.version_differs ? " · files differ" : "") : "";
+  put($("version"), s.version ? "v" + s.version + (s.version_differs ? " · files differ" : "") : "");
   state.version = s.version || "";
   $("version").title = "Press to update ModTrap from a release file. " + (s.version_differs ? "The files in ModTrap's folder are not exactly those of this version: an update unpacked over an older folder, a copy cut short, or files changed by hand. Best unpack an update into an empty folder." : "");
   if (document.activeElement !== $("folder") && s.folder && (!$("folder").value || s.status === "ready")) $("folder").value = s.folder;
@@ -1685,12 +1686,13 @@ function renderState(s) {
   else if (s.status !== "reading") state.everReady = "";
   $("summary").hidden = !ready;
   $("tabs").hidden = !ready;
-  $("groups").hidden = !ready;
+  $("pagehead").hidden = !ready;
+  $("list-btn").hidden = !ready;
   $("steps").hidden = !ready;
   $("rescan").hidden = !ready;
   $("scan-list").hidden = !ready;
   $("drop").classList.toggle("compact", ready);
-  $("folder-label").textContent = ready ? "Modlist" : "or paste its path";
+  put($("folder-label"), ready ? "Open another modlist" : "or paste its path");
   $("welcome").hidden = ready || s.status === "reading";
   $("reading").hidden = s.status !== "reading";
   if (s.status === "reading" || ready) state.sticky = "";
@@ -1707,30 +1709,34 @@ function renderState(s) {
   }
   // The game's own version, read from its program file as MO2 reads it (MT106).
   const gv = s.game_version || {};
-  $("s-game").textContent = (s.game || "Game unknown") + (gv.version ? " " + gv.version : "") + " · profile " + s.profile;
-  $("s-game").title = gv.version ? "The game's version, " + gv.version + ", read from " + gv.file + " in the game folder MO2's settings name, as MO2 itself reads it" +
+  put($("list-name"), String(s.folder || "").split(/[\\/]/).filter(Boolean).pop() || "Modlist");
+  put($("s-game"), (s.game || "Game unknown") + (gv.version ? " " + gv.version : "") + " · profile " + s.profile);
+  put($("s-mods"), " · " + plural(s.mods, "mod") + ", " + s.mods_enabled + " enabled");
+  put($("s-plugins"), " · " + plural(s.plugins, "plugin") + ", " + s.plugins_active + " active" + (s.unreadable ? ", " + s.unreadable + " unreadable" : ""));
+  const about = $("s-game").textContent + $("s-mods").textContent + $("s-plugins").textContent + "\n" + (gv.version ? "The game's version, " + gv.version + ", read from " + gv.file + " in the game folder MO2's settings name, as MO2 itself reads it" +
     (gv.extender ? "; its script extender's, " + gv.extender : "") + ". An installer's questions about the game's version are answered with it." :
-    "The game's version could not be read from its program file in the game folder MO2's settings name.";
-  $("s-mods").textContent = plural(s.mods, "mod") + ", " + s.mods_enabled + " enabled";
-  $("s-plugins").textContent = plural(s.plugins, "plugin") + ", " + s.plugins_active + " active" +
-    (s.unreadable ? ", " + s.unreadable + " unreadable" : "");
-  $("s-tools").textContent = plural(s.tools.length, "tool") + " set up in MO2";
+    "The game's version could not be read from its program file in the game folder MO2's settings name.") + "\nPress to open another modlist.";
+  if ($("list-btn").title !== about) $("list-btn").title = about;
+  put($("tools-count"), s.tools.length);
+  $("tools-count").hidden = !s.tools.length;
   const h = $("s-health");
-  h.textContent = s.issue_count ? plural(s.issue_count, "master problem") : "No missing or inactive masters";
+  put(h, s.issue_count ? plural(s.issue_count, "master problem") : "No missing or inactive masters");
   h.className = "chip link " + (s.issue_count ? "bad" : "good");
   const sc = s.scan || { found: 0, bad: 0, going: false };
-  $("health-count").textContent = s.issue_count + sc.found + (state.status === "ready" ? wrongNumbers().length : 0);
+  put($("health-count"), s.issue_count + sc.found + (state.status === "ready" ? wrongNumbers().length : 0));
   $("health-count").classList.toggle("bad", s.issue_count + sc.bad > 0);
   const chip = $("s-scan");
   chip.hidden = !sc.found && !sc.going;
-  chip.textContent = sc.going ? "Scanning the modlist…" : plural(sc.found, "finding") + " of the scan";
+  put(chip, sc.going ? "Scanning the modlist…" : plural(sc.found, "finding") + " of the scan");
   chip.className = "chip link " + (sc.going ? "" : sc.bad ? "bad" : "warn");
   $("scan-list").disabled = sc.going;
   if (state.listScan && state.scanGoing && !sc.going) listScan(false);          // it has ended: its findings are fetched
   state.scanGoing = sc.going;
   const notes = $("notes");
   if (fresh(notes, s.notes.join("\n"))) notes.replaceChildren(...s.notes.map((n) => el("li", { text: n })));
-  notes.hidden = !s.notes.length;
+  state.notes = s.notes;
+  state.brief = s;                                       // what the Home page tells of, from the same answer (MT120)
+  notes.hidden = !s.notes.length || state.tab === "home";       // the Home page has a card for each
   const sel = $("profile");
   sel.hidden = s.profiles.length < 2;
   if (document.activeElement !== sel && fresh(sel, s.profiles.join("\n") + "\n\n" + s.profile))
@@ -1914,12 +1920,13 @@ const STATUS_WORDS = { active: "holds the modlist", waiting: "waiting, locked", 
 
 function currentUi() {
   return {
-    tab: state.tab || "mods", split: state.splitAt || 50, swap: !!state.splitSwap, cols: state.cols || {}, picked: [...state.picked], order: $("mods-order").value,
+    tab: state.tab || "home", split: state.splitAt || 50, swap: !!state.splitSwap, cols: state.cols || {}, picked: [...state.picked], order: $("mods-order").value,
     search: $("mods-search").value, fEnabled: $("f-enabled").checked, fPlugins: $("f-plugins").checked, fDeps: $("f-deps").checked,
     pSearch: $("plugins-search").value, pProblems: $("p-problems").checked, pDeps: $("p-deps").checked,
     collapsed: [...(state.collapsed || [])], pcollapsed: [...(state.pcollapsed || [])], plugin: state.plugin || "", stepsDone: state.stepsDone || {},
     ticksJob: state.ticksJob === undefined ? null : state.ticksJob,
     adding: [...(state.adding || [])], staged: [...(state.staged || [])], toolUi: state.toolUi === 2 ? 2 : 1,
+    side: { narrow: state.sideNarrow === undefined ? null : state.sideNarrow, folded: [...(state.sideFolded || [])] },
     bulk: ((state.bulk || {}).items || []).filter((x) => x.id && !x.reject).map((x) => x.id),
   };
 }
@@ -1994,7 +2001,8 @@ function applyUi(ui) {
     $("plan").hidden = true;
     renderSelection();
     const tabs = [...document.querySelectorAll("#tabs button[data-tab]")].map((b) => b.dataset.tab);
-    showTab(tabs.includes(ui.tab) ? ui.tab : "mods");
+    sideSet(ui.side);
+    showTab(tabs.includes(ui.tab) ? ui.tab : "home");           // a modlist opened for the first time begins on its Home page
     state.plugin = "";
     if (ui.plugin) {
       const p = state.plugins.find((x) => x.name === ui.plugin);
@@ -3358,7 +3366,6 @@ function modsMode() {
   const pick = picking();
   $("mods-table").classList.toggle("picking", pick);
   $("mods-tick-head").title = pick ? "Tick a mod to choose it for demastering" : "Ticked: the mod is enabled in MO2. Tick or untick it to enable or disable the mod";
-  $("mods-hint").textContent = pick ? "Tick the mods to take out." : state.changes ? "Tick to enable or disable · drag a row to move it · right-click for more" : "";
   renderUndo();
   if (state.focus) paintFocus();
 }
@@ -3400,7 +3407,6 @@ function renderUndo() {
     b.textContent = "Undo: " + u.text;
     b.title = "Turns back the last change made on the Modlist section's lists (Ctrl+Z): " + u.text + ". MO2 must be closed.";
   }
-  $("plugins-hint").textContent = state.changes ? "Tick to activate or deactivate · drag a row to move it, onto a group's line to put it in that group · Ctrl- or Shift-click picks several · right-click for groups · ⚠ on a row: press for what it stands for" : "";
 }
 function listUndo() {
   if (!state.changes || !(state.listState && state.listState.undo)) return;
@@ -5864,7 +5870,7 @@ function renderSteps2(d) {
   const badge = $("steps-count");
   if (!d.steps.length) {
     badge.hidden = true;
-    $("steps-summary").textContent = "Steps";
+    $("steps-summary").textContent = "";
     $("steps-info").textContent = "";
     box.replaceChildren(el("div", { class: "card" }, el("h2", { text: "No mod is ticked" }),
       el("p", { class: "dim", text: "Tick the mods you want to take out on Pick mods. This tab then lists every step that takes: what ModTrap does, what is yours to do, and which steps the modlist's own files already show as done." })));
@@ -6034,7 +6040,7 @@ function renderProcess() {
     : yours ? "Waits for you: " + yours.title : stages.every((s) => s.state === "done") ? "Everything is done"
     : after && after.state === "yours" && stages.every((s) => s === after || s.state === "done")
       ? ((state.stepsData || {}).checked ? "The demaster is complete and checked. Left to you: " + (((state.stepsData || {}).left_to_owner || []).map((t) => t.charAt(0).toLowerCase() + t.slice(1)).join("; ") || "nothing")
-        : "ModTrap's part is done. Yours now: " + after.title) : "Process";
+        : "ModTrap's part is done. Yours now: " + after.title) : "Nothing is going on";
   $("process-intro").hidden = !stages.length;
   if (!stages.length) { flow.replaceChildren(el("div", { class: "card" }, el("p", { class: "dim", text: "Open a modlist and tick a mod: its demaster shows here as it goes." }))); return; }
   const paused = waitNote(), pw = $("process-wait");
@@ -7034,7 +7040,7 @@ async function loadInstalled() {
   count.hidden = !d.rows.length;
   count.textContent = String(d.rows.length);
   const up = new Map(((state.updates || {}).rows || []).map((r) => [r.mod, r]));
-  $("installed-head").replaceChildren(el("div", { class: "card" }, el("h3", { text: "Installed mods" }),
+  $("installed-head").replaceChildren(el("div", { class: "card" },
     el("p", { class: "dim", text: "The mods ModTrap installed into this modlist that still stand, by priority (click a column's title to sort by it): new mods, and newer versions put in by the Updater. “Uninstall” puts MO2's lists back as they were before that install and takes ModTrap's copy of the mod out again; for a newer version, the older one is enabled as before." })));
   if ((d.total || 0) > d.rows.length) $("installed-head").firstChild.append(el("p", { class: "dim", text: "Shown are the newest " + d.rows.length + " of " + d.total + " installs. The older ones are in the History, each with its Revert." }));
   if (!d.rows.length) { $("installed-list").replaceChildren(el("div", { class: "card" }, el("p", { class: "dim", text: "ModTrap has installed nothing into this modlist yet. Drop a mod's archive on the Installer tool, or update a mod on the Updater list." }))); return; }
@@ -7401,19 +7407,9 @@ function bottomIfDue() {
 for (const b of document.querySelectorAll(".navbtn")) b.addEventListener("click", () => listGo(b.dataset.list, b.dataset.to));
 
 function showTab(name) {
-  // Two rows (DESIGN§4): the section the tab belongs to, and that section's tabs.
-  const mine = document.querySelector('#tabs button[data-tab="' + name + '"]');
-  const group = mine ? mine.dataset.group : "modlist";
-  state.groupTab = state.groupTab || {};
-  state.groupTab[group] = name;
-  let shown = 0;
-  document.querySelectorAll("#tabs button[data-tab]").forEach((b) => {
-    b.classList.toggle("on", b.dataset.tab === name);
-    b.hidden = b.dataset.group !== group;
-    if (!b.hidden) shown++;
-  });
-  $("tabs").classList.toggle("single", shown < 2);
-  document.querySelectorAll("#groups button[data-group]").forEach((b) => b.classList.toggle("on", b.dataset.group === group));
+  // The column at the left lists every tab under its section (MT120); the row above the tab says which one it is.
+  document.querySelectorAll("#tabs button[data-tab]").forEach((b) => { b.classList.toggle("on", b.dataset.tab === name); if (b.dataset.tab === name) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+  pageHead(name);
   const pane = name === "pick" ? "mods" : name;                  // the mods' table serves two tabs (MT56)
   const split = name === "split";                                // and stands beside the plugins' in the split view (MT59)
   const panes = split ? ["tab-mods", "tab-plugins"] : ["tab-" + pane];
@@ -7421,6 +7417,7 @@ function showTab(name) {
   $("split-bar").hidden = !split;
   $("split-bar").parentNode.classList.toggle("sidebyside", split);
   state.tab = name;
+  sideDraw();                                                    // the split view may want the column narrow
   swapSet(!!state.splitSwap);
   splitSet(state.splitAt || 50);
   if (!split) for (const r of document.querySelectorAll("tr.linked")) r.classList.remove("linked");
@@ -7440,6 +7437,8 @@ function showTab(name) {
   if (pane !== "mods" && !split) dragEnd();
   if (name === "downloads") loadDownloads();
   if (name === "chat") chatPoll();
+  $("notes").hidden = name === "home" || !(state.notes || []).length;
+  if (name === "home") homeTick(true);
   if (name === "job") paneFollow("job-log");
   if (name === "log") paneFollow("log");
 }
@@ -7584,6 +7583,8 @@ async function tick() {
   await pollHistory();
   slow.at = "log";
   await pollLog();
+  slow.at = "home";
+  homeTick(false);
   slow.at = "";
 }
 
@@ -7604,6 +7605,7 @@ function roundAlso() {
   if (state.tab === "steps") also.push(["/api/steps", { mods: [...state.picked] }]);
   if (state.tab === "history") also.push(["/api/history", null]);
   if (state.tab === "updater") also.push(["/api/updater", null]);
+  if (state.tab === "home") also.push(["/api/home", null]);
   const ids = b.items.filter((x) => x.id).map((x) => x.id);
   if (state.tab === "bulk" && ids.length) also.push(["/api/add/status", { staged: ids }]);
   return also;
@@ -8238,9 +8240,6 @@ $("rescan").addEventListener("click", async () => {
   tick();
 });
 document.querySelectorAll("#tabs button[data-tab]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
-const GROUP_FIRST = { modlist: "mods", demaster: "pick", add: "add", update: "updates", downloads: "downloads", chat: "chat", record: "history", settings: "settings" };
-document.querySelectorAll("#groups button[data-group]").forEach((b) => b.addEventListener("click", () =>
-  showTab((state.groupTab || {})[b.dataset.group] || GROUP_FIRST[b.dataset.group])));
 $("dry-run").addEventListener("click", showPlan);
 $("demaster").addEventListener("click", demasterGo);
 $("process-go").addEventListener("click", demasterGo);
@@ -8294,7 +8293,6 @@ $("tray-review").addEventListener("click", () => showTab("selection"));
 $("tray-clear").addEventListener("click", () => { for (const n of libWaiting()) togglePick(n, false); });
 $("s-health").addEventListener("click", () => showTab("health"));
 $("s-mo2").addEventListener("click", toggleMo2);
-$("s-tools").addEventListener("click", () => showTab("tools"));
 for (const li of $("steps").children) li.addEventListener("click", () => { if (li.dataset.tab) showTab(li.dataset.tab); });
 $("log-copy").addEventListener("click", () => copyText($("log").textContent, "The log"));
 $("save-session").addEventListener("click", saveSession);

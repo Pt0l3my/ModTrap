@@ -59,6 +59,8 @@ is the same across them, and xEdit does the rest.
 
 ## 4. The page
 
+How the page is laid out, its colours and its Home page: §68.
+
 - **Instance bar.** The modlist folder (dropped on the page or pasted, MT19; found as in WHY§30; remembered), the profile, the game and its version, the tools
   found (§13), whether MO2 is open, and the health check's result.
 - **Mods.** The full modlist in MO2's order, under its separators as groups that fold (WHY§32), each row with its priority number, enabled or disabled, its plugins,
@@ -623,7 +625,7 @@ starts are refused, and the one go holds its place and takes its step again by i
    What keeps a modlist safe is not a setting: the probe, the safe folder, the checks, Revert.
 2. **Sections.** The tabs stand in two rows: the section (Modlist, Demaster, Add mods, History, Settings) and the
    tabs of the section in view (Modlist: Mods, Plugins, Health, Tools; Demaster: Selection, Dry run, Steps,
-   Process; History: History, Log).
+   Process; History: History, Log). *Since 0.3.103 all of them stand in one column at the left (§68).*
 3. **Another modlist's MO2.** MO2 hands a command to the MO2 that is already open, whichever modlist that one is
    for. So while a MO2 of another modlist is open, ModTrap starts nothing through MO2: the start is refused before
    anything is begun, the one go holds its place and says what it waits for, and it takes the same step again by
@@ -2033,3 +2035,30 @@ use; `pack` makes a release file of the package in use with the copy's program i
   modlist by name, else by its number at Nexus. `known` reads the list, `learn` writes on it.
 - The page's presses are `/api/chat/known`, `/seen`, `/confirm` and `/forget`; the bridge's key reaches none of them. They
   work with Claude Code switched off. `seen` is asked for apart, since the first look through many logs takes seconds.
+
+## 68. The page's look and layout (MT120)
+
+**The parts.** The column at the left (`#side`) lists every page: Home, Chat, then Modlist, Demaster, Install mods,
+Updates and ModTrap with theirs. The bar at the top has the modlist's name (a press opens another modlist), how it stands,
+and Health scan, Rescan, the session and Quit. The row above a page has its name, one line on what it is for, the
+demaster's four steps on the Demaster pages, and the ticked mods. The page has the rest, and scrolls by itself.
+
+- **The files.** `index.html` has the parts, `shell.css` how they lie, `app.css` and `chat.css` what stands in them,
+  `home.js` the column, the row above a page, the box to open a modlist and Home. The pages' own code is as it was, but for titles said twice.
+- **The colours** are words, all of them in the first rule of `app.css`; a rule names the word, never the colour. Two kinds
+  stand apart: the colours of the web's relations, and black and white for shadows and faint lines. A test holds this,
+  and that every word can be read on each ground (a contrast of 4.5 to 1 at least).
+- **The column.** A press on a part's caption folds it: the page in view stays, and the caption then shows what its pages
+  had to say (a count, a dot). "Narrow" leaves the pictures only. Until the owner has pressed it, a window of up to 1,100
+  pixels has it narrow, and so has the split view up to 1,500. Kept for each modlist with the page's other choices. The
+  rows are lower where the window is low, so that all pages show without scrolling from 768 pixels on.
+- **Nothing moves (WHY§102).** The row above a page has one height on every page, and the ticked mods stand in it, at its
+  free end. What the bar at the top says cuts itself short instead of taking a second row, from 1,300 pixels on.
+- **Home** (`renderHome`, `/api/home`). Four numbers; then a card for each thing there is to tell, what needs the owner
+  first: missing masters, what MO2's files say, the Health scan, a demaster, installs and updates that wait, an Allow
+  Claude asks for, the last crash, newer versions, the last change, MO2 being open. Then the four things to begin with.
+  All but the crash, the newer versions and the last change is told from the round's own state. `/api/home` reads the
+  newest crash log once, the end of the history, and counts the newer versions once for each reading and each scan.
+- **MT101 holds.** Home has no clock: it asks as it is shown and when a round brings something new, at most every 3
+  seconds, and is drawn anew only where what it tells has changed. The bar's words are written only where they differ.
+- A modlist opened for the first time begins on Home; any other on the page it was left on.

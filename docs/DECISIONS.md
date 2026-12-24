@@ -148,7 +148,7 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   own Claude Code window). MT113 (what Claude Code can read). MT114 (nothing is changed without the owner's Allow, and
   what leaves is cleaned). MT115 (the workshop: a change to ModTrap written in a copy, put in by the owner).
   MT116 (mod names and cleaned lines of logs may go to Anthropic while Chat is on, as built). MT119 (a list of known
-  crashes, ModTrap's own).
+  crashes, ModTrap's own). MT120 (the page's look and layout: a column of pages, a Home page, the owner's colours).
 - **Open.** MT117 (what of Concord is still to come: the look-ups at Nexus next), MT118 (the owner's own Claude Code window can reach more than the Chat tab). Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
 
@@ -3327,3 +3327,26 @@ the owner solve.
 - The list stays on the PC, but for what Claude Code reads of it (MT116), and is not part of a saved session.
 - Not built, and to be asked first: entries shipped with ModTrap or shared between people. They would name real mods and
   places in real files in a public repository.
+
+## MT120
+
+**The page's look and layout, after Concord's, in the owner's colours** · *2026-12-24 · Decided by the owner*
+
+**Owner's words.** "can you also redesign the overall look and layout of the modtrap UI to be similar to concord's? but I
+would like to use the original colors of [another tool of the owner's] (default colors with Openrouter theme selected)."
+With them came a picture of Concord's window, and that tool's own files.
+
+**Settled** (DESIGN§68, WHY§185; the owner may overrule any of it):
+
+- **All pages in one column at the left**, under their sections' names, in place of the two rows of tabs. Every page is one
+  press away; before, one of another section took two. Every tab keeps its name. The section "Updater" is now "Updates"
+  and has Downloads too; History, Log and Settings stand under ModTrap.
+- **A Home page**: how the modlist stands, what needs the owner first. A modlist opened for the first time begins there.
+- **One bar at the top**: the modlist, how it stands, and what is pressed on every page. The box to open another modlist
+  hangs from the modlist's name.
+- **The colours** are those the owner named: near black, light grey, and lime for what is chosen or to be pressed. Green,
+  amber and red keep their meanings.
+- **Concord is a model for the layout only.** It is GPL-3.0: its files were not opened, and its styles, words and pictures
+  are not copied. The pictures in the column are drawn for ModTrap.
+- Not built, and offered: a page of ModTrap's own for the crash logs, as Concord has one. Home tells of the last crash, and
+  Chat reads them all.
