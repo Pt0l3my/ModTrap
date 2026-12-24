@@ -10,6 +10,7 @@ const PAGE_LEAD = {
   plugins: "Tick to activate or deactivate · drag a row to move it, onto a group's line to put it in that group · Ctrl- or Shift-click picks several · right-click for groups · ⚠ on a row: press for what it stands for",
   split: "The mods and the plugins side by side. A press on one shows the other.",
   health: "Missing masters, and what the Health scan found.",
+  crashes: "Which crash came how often, whether it came back, and what is known of it.",
   tools: "The programs set up in MO2, and what they made for this modlist.",
   add: "One mod at a time: what it needs, where it goes, and what it replaces.",
   bulk: "Many mods at once, installed from one place of the list onwards.",
@@ -88,11 +89,12 @@ async function homeTick(shown) {
   home.busy = false; home.at = performance.now();
   if (state.tab === "home" && state.status === "ready") renderHome();
 }
-function dayAndTime(seconds) {
-  const t = new Date(seconds * 1000), day = (d) => d.toDateString(), at = t.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  const was = new Date(); was.setDate(was.getDate() - 1);
-  return (day(t) === day(new Date()) ? "today" : day(t) === day(was) ? "yesterday" : t.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: t.getFullYear() === new Date().getFullYear() ? undefined : "numeric" })) + ", " + at;
+function dayOf(seconds, on) {
+  const t = new Date(seconds * 1000), day = (d) => d.toDateString(), was = new Date();
+  was.setDate(was.getDate() - 1);
+  return day(t) === day(new Date()) ? "today" : day(t) === day(was) ? "yesterday" : (on || "") + t.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: t.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
 }
+const dayAndTime = (seconds) => dayOf(seconds) + ", " + new Date(seconds * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 const HOME_ORDER = ["bad", "yours", "going", "warn", "info", "good"];
 const HOME_TAG = { bad: "needs you", yours: "waits for you", going: "going on now", warn: "worth a look", info: "to know", good: "in order" };
 function homeCards() {
@@ -137,8 +139,8 @@ function homeCards() {
 
   // Crashes, updates, the last change.
   const c = d.crashes;
-  if (c && c.logs) card(Date.now() / 1000 - c.when < 7 * 86400 ? "warn" : "info", "The last crash was " + dayAndTime(c.when), [c.at ? "At " + c.at + "." : "Its log names no place.", plural(c.logs, "crash log") + " in all."],
-    { label: "Ask why it crashed", run: () => { showTab("chat"); if (!$("chat-input").value) $("chat-input").value = "Why did my game crash the last time?"; $("chat-input").focus(); } });
+  if (c && c.logs) card(Date.now() / 1000 - c.when < 7 * 86400 ? "warn" : "info", "The last crash was " + dayAndTime(c.when), [c.at ? "At " + c.at + "." : "Its log names no place.", plural(c.logs, "crash log") + " in all."], go("crashes", "Open Crashes"),
+    { label: "Ask why it crashed", run: () => chatAsk("Why did my game crash the last time?") });
   else if (c) card("info", "No crash log is there", "Either the game has not crashed, or no crash logger is installed: without one, a crash leaves no trace.");
   const u = d.updates;
   if (u) {

@@ -1,0 +1,30 @@
+/* --- the Crashes page (MT122, DESIGN§70): the crashes at the left, the one that is chosen at the right -------------------- */
+.crash-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.crash-bar { width: 1px; height: 18px; margin: 0 4px; background: var(--line); }
+#crash-list { flex: 1 1 40%; padding: 10px 8px 16px 14px; }
+#crash-detail { flex: 1 1 60%; max-width: none; padding: 16px 20px 26px; }
+.crash-row { display: block; width: 100%; margin: 0 0 7px; padding: 9px 13px 10px; text-align: left; background: var(--panel); border-color: var(--line); border-radius: var(--round); }
+.crash-row > .dim { display: block; font-size: 12.5px; overflow-wrap: anywhere; }
+.crash-row.on { background: var(--sel); border-color: var(--accent); }
+.crash-line { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.crash-line b { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+#tab-crashes .gtag { --k: var(--mute); flex: none; display: inline-block; padding: 1px 9px; border: 1px solid var(--k); border-radius: 999px; color: var(--k); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+#tab-crashes .gtag.l-bad { --k: var(--bad); }
+#tab-crashes .gtag.l-warn { --k: var(--warn); }
+#tab-crashes .gtag.l-yours { --k: var(--accent); }
+#tab-crashes .gtag.l-good { --k: var(--good); }
+#tab-crashes .gtag.l-none { color: var(--dim); }
+.crash-head h2 { margin: 9px 0 3px; font-size: 18px; overflow-wrap: anywhere; }
+.crash-head p, .crash-part p { max-width: 78ch; margin: 0 0 6px; line-height: 1.45; }
+.crash-part { margin-top: 18px; }
+.crash-part h3 { margin: 0 0 6px; font-size: 14.5px; font-weight: 650; }
+.crash-part h4 { margin: 0 0 4px; font-size: 14.5px; }
+.crash-part .card { margin: 0 0 10px; }
+#tab-crashes .good { color: var(--good); }
+#tab-crashes .mono { overflow-wrap: anywhere; }
+#tab-crashes .chat-more { margin-top: 14px; }
+.crash-calls { margin: 8px 0 0; padding-left: 34px; line-height: 1.55; }
+.crash-none { max-width: 74ch; }
+.modal .crash-log { max-height: min(62vh, 760px); margin: 0 0 10px; overflow: auto; white-space: pre; }
+.modal:has(.crash-log) { max-width: min(1100px, calc(100vw - 48px)); }
+@media (max-width: 900px) { #crash-list { flex: 1 1 45%; } #crash-detail { flex: 1 1 55%; } }

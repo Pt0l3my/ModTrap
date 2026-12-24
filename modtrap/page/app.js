@@ -7439,6 +7439,7 @@ function showTab(name) {
   if (name === "chat") chatPoll();
   $("notes").hidden = name === "home" || !(state.notes || []).length;
   if (name === "home") homeTick(true);
+  if (name === "crashes") crashTick(true);
   if (name === "job") paneFollow("job-log");
   if (name === "log") paneFollow("log");
 }
@@ -7585,6 +7586,7 @@ async function tick() {
   await pollLog();
   slow.at = "home";
   homeTick(false);
+  crashTick(false);
   slow.at = "";
 }
 
@@ -7606,6 +7608,7 @@ function roundAlso() {
   if (state.tab === "history") also.push(["/api/history", null]);
   if (state.tab === "updater") also.push(["/api/updater", null]);
   if (state.tab === "home") also.push(["/api/home", null]);
+  if (state.tab === "crashes") also.push(["/api/crashes/mark", null]);
   const ids = b.items.filter((x) => x.id).map((x) => x.id);
   if (state.tab === "bulk" && ids.length) also.push(["/api/add/status", { staged: ids }]);
   return also;
@@ -8299,12 +8302,12 @@ $("save-session").addEventListener("click", saveSession);
 $("job-copy").addEventListener("click", () => copyText($("job-log").textContent, "The dry run's lines"));
 document.addEventListener("keydown", (ev) => {
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
-  const box = state.tab === "plugins" ? $("plugins-search") : state.tab === "mods" || state.tab === "pick" || state.tab === "split" ? $("mods-search") : null;
+  const box = state.tab === "plugins" ? $("plugins-search") : state.tab === "mods" || state.tab === "pick" || state.tab === "split" ? $("mods-search") : state.tab === "crashes" ? $("crash-search") : null;
   if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && ev.key.toLowerCase() === "z" && !typing && (onMods() || onPlugins()) && !document.querySelector(".modal-back")) { ev.preventDefault(); listUndo(); return; }
   if (ev.key === "/" && !typing && box && !$("tabs").hidden) { ev.preventDefault(); box.focus(); box.select(); }
   if (ev.key === "Escape" && !$("picker").hidden) { pickerClose(); return; }
   if (ev.key === "Escape" && !$("session-panel").hidden) { $("session-panel").hidden = true; $("session-btn").setAttribute("aria-expanded", "false"); $("session-btn").focus(); }
-  if (ev.key === "Escape" && document.activeElement === box && box.value) { box.value = ""; (state.tab === "plugins" ? filterPlugins : filterMods)(); }
+  if (ev.key === "Escape" && document.activeElement === box && box.value) { box.value = ""; if (state.tab === "crashes") box.dispatchEvent(new Event("input")); else (state.tab === "plugins" ? filterPlugins : filterMods)(); }
 });
 const later = (fn) => { let timer; return () => { clearTimeout(timer); timer = setTimeout(fn, 120); }; };      // each box its own wait: the split view shows two
 $("mods-search").addEventListener("input", later(filterMods));

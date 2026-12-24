@@ -96,6 +96,11 @@ your Allow. One line, copied from the tab, gives the same tools to your own Clau
 found out what a crash was, it goes on a list of known crashes on your PC, for all your modlists, and a later crash like it
 is recognised; the list begins empty.
 
+The **Crashes** page tells the modlist's crash logs apart without Claude Code: which crash came how often and when last,
+whether it came again after you called it fixed, in which mod's file it fell, and whether it is one of the known crashes.
+Each log can be read there, and copied to be shown to others with your folders, your Windows name and the description of
+your PC taken out. Skyrim writes no crash logs by itself: a crash logger, an SKSE plugin, does.
+
 To try it on Windows from the package (`ModTrap-<version>-win64.zip`, built by `tools/build_exe.py`): unpack it and
 start `ModTrap.exe`, which starts it with `--allow-changes`. **It needs Python 3.10 or newer installed on the PC**
 (python.org, with "Add python.exe to PATH" ticked): the package holds no Python of its own, and nothing else needs

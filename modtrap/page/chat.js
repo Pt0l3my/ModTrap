@@ -238,6 +238,7 @@ function chatSide(d) {
     el("p", { class: "dim", text: "One command, pasted once into a terminal, gives the Claude Code you use there ModTrap's tools too, while ModTrap is running. What acts still waits here for your Allow. A Claude Code with its own leave to run commands can do more on this PC than this chat can; that leave is yours to give there." }), line));
   $("chat-side").replaceChildren(...parts);
 }
+const KNOWN_NONE = "None yet. When you and Claude find out what a crash was, Claude puts it here with what fixed it. The list holds for every modlist on this PC and stays on it; a later crash of the same kind is then recognised.";
 // The known crashes (MT119): what a crash was and what fixed it, for every modlist on this PC. The entries are asked for
 // when the list is opened, and how often each is in this modlist's crash logs after that: many logs take a while.
 function chatKnown(d) {
@@ -254,7 +255,7 @@ function chatKnown(d) {
 async function chatKnownFill(body, k) {
   if (k.trouble) { body.replaceChildren(el("p", { class: "would-needs", text: k.trouble + "." })); return; }
   if (!k.count) {
-    body.replaceChildren(el("p", { class: "dim", text: "None yet. When you and Claude find out what a crash was, Claude puts it here with what fixed it. The list holds for every modlist on this PC and stays on it; a later crash of the same kind is then recognised." }));
+    body.replaceChildren(el("p", { class: "dim", text: KNOWN_NONE }));
     return;
   }
   const show = () => body.replaceChildren(el("p", { class: "dim", text: "For every modlist on this PC." }), ...chat.known.map((e) => chatKnownOne(e)));
@@ -274,12 +275,15 @@ async function chatKnownFill(body, k) {
     }
   } catch (e) { body.append(el("p", { class: "would-needs", text: e.message })); }
 }
-function chatKnownOne(e) {
-  const s = chat.seen && chat.seen.seen[e.id], back = s && e.confirmed && s.since;
+// One entry, here and on the Crashes page. `looked` has how often each entry is in this modlist's crash logs ({ seen, logs }),
+// or is null while that is looked for; `after` is called when a press has changed the list; `counted` says that this stands
+// beside it already.
+function knownBody(e, looked, after, counted) {
+  const s = looked && looked.seen[e.id], back = s && e.confirmed && s.since;
   const press = (what, given) => async (ev) => {
     ev.target.disabled = true;
     try { await api("/api/chat/known/" + what, { id: e.id, ...given }); } catch (err) { toast(err.message); ev.target.disabled = false; }
-    chatPoll();
+    after();
   };
   const word = e.confirmed ? el("button", { type: "button", text: "Take that back" }) : el("button", { type: "button", class: "primary", text: "This fixed it" });
   word.addEventListener("click", press("confirm", { yes: !e.confirmed }));
@@ -288,15 +292,17 @@ function chatKnownOne(e) {
     if (await confirmBox("Forget the known crash “" + e.title + "”? It goes from the list of every modlist on this PC. Nothing in a modlist changes.", "Forget it", "Keep it")) await press("forget", {})(ev);
   });
   const alike = s && s.alike ? " " + plural(s.alike, "crash", "crashes") + (s.alike === 1 ? " is" : " are") + " only alike, and not counted." : "";
-  const here = !chat.seen ? "Looking through this modlist's crash logs…" : chat.seen.logs < 0 ? "" : !s || !s.times ? "Not in this modlist's crash logs." + alike
-    : "In this modlist " + plural(s.times, "time") + ", the last on " + s.last + ". " + (s.since ? plural(s.since, "time") : "Not once") + " since " + (e.confirmed ? "you confirmed it." : "it was written down.") + alike;
-  const box = el("details", { class: "chat-rest" }, el("summary", { text: e.title }),
-    el("p", { class: e.confirmed ? "good" : "dim", text: e.confirmed ? "You confirmed on " + e.confirmed + " that this was the fix." : "Claude's finding of " + e.when + ", not confirmed yet." }),
+  const here = counted ? "" : !looked ? "Looking through this modlist's crash logs…" : looked.logs < 0 ? "" : !s || !s.times ? "Not in this modlist's crash logs." + alike
+    : "In this modlist " + plural(s.times, "time") + ", the last " + dayAndTime(s.last) + ". " + (s.since ? plural(s.since, "time") : "Not once") + " since " + (e.confirmed ? "you confirmed it." : "it was written down.") + alike;
+  return [el("p", { class: e.confirmed ? "good" : "dim", text: e.confirmed ? "You confirmed " + dayOf(e.confirmed, "on ") + " that this was the fix." : "Claude wrote this down " + dayOf(e.when, "on ") + ". You have not confirmed it yet." }),
     here ? el("p", { class: back ? "would-needs" : "dim", text: here + (back ? " So this was not all of it." : "") }) : null,
     el("div", { class: "chat-text small" }, el("p", {}, el("strong", { text: "What it was" })), ...chatMarkdown(e.cause), el("p", {}, el("strong", { text: "What fixes it" })), ...chatMarkdown(e.fix || "Not known yet.")),
     e.mods.length ? el("p", { class: "dim small", text: "About: " + e.mods.join(", ") }) : null,
     e.places.length ? el("p", { class: "dim small mono", text: e.places.join(", ") }) : null,
-    el("div", { class: "actions chat-wrap" }, word, drop));
+    el("div", { class: "actions chat-wrap" }, word, drop)].filter(Boolean);
+}
+function chatKnownOne(e) {
+  const box = el("details", { class: "chat-rest" }, el("summary", { text: e.title }), ...knownBody(e, chat.seen, chatPoll));
   box.open = chat.opened.has("k" + e.id);
   box.addEventListener("toggle", () => { if (box.open) chat.opened.add("k" + e.id); else chat.opened.delete("k" + e.id); });
   return box;
@@ -316,6 +322,13 @@ function chatTick(c) {
   if (c.waiting > chat.waited && state.tab !== "chat") toast("Claude asks for your Allow: see the Chat tab.");
   chat.waited = c.waiting;
   if (state.tab === "chat") chatPoll();
+}
+// A question written on the Chat page from another one, to be sent by the owner. What they wrote there themselves stays.
+function chatAsk(text) {
+  const box = $("chat-input");
+  showTab("chat");
+  if (!box.value.trim() || box.value === chat.asked) box.value = chat.asked = text;
+  if ((state.settings || {}).agent_on) box.focus(); else toast("Switch Claude Code on here first. Your question is written already, for you to send.");
 }
 async function chatSend(text) {
   if (chat.sending || !text.trim()) return;

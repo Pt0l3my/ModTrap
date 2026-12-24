@@ -210,6 +210,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 185 | 2026-12-24 | "Save this session" by the Chat's rules: what it cost in time, and a plugin taken for a password | FACT | #safety #tools |
 | 186 | 2026-12-24 | The new layout measured: more room for the lists, and no slower at 3,700 mods | FACT | #page |
 | 187 | 2026-12-24 | A message of MO2's passed over in the first 20 seconds after the PC started | FACT | #mo2 |
+| 188 | 2026-12-24 | The Crashes page: marks that a session kept, "fixed" said in two places, and what 200 logs cost | FACT | #page #tools |
 
 ## Entries
 
@@ -5121,3 +5122,21 @@ them; the addresses were read by a session that can), and the time the second pa
 - No other time of ModTrap's was found to begin so. On the owner's PC it can hardly have mattered.
 - Looked at beside it, on 3,700 invented mods in Chromium: at rest the new page (MT121) makes no long task, and asks
   nothing by the clock. Firefox and Windows were not tried.
+
+### 188. The Crashes page: marks that a session kept, "fixed" said in two places, and what 200 logs cost
+`2026-12-24` · FACT · `#page #tools` · refs: MT119, MT122, DESIGN§64, DESIGN§70, MT101
+
+- "Marked as fixed" lay in the session's folder, though a crash belongs to the modlist: a new session would have called every
+  crash open again, with nothing to say why. It lies with the modlist's notes now.
+- A crash can be called fixed by its mark or by the fix of a known crash. Two answers side by side contradict each other as
+  soon as one is older than a new log, so the later word counts, and only for "the same crash": neither "alike" nor
+  "perhaps" says that this one is fixed.
+- "Keeps coming" for whatever came twice would call two crashes of last winter urgent. The 30 days are a first setting, not
+  measured (SPECULATION).
+- An invented log of 300 KB with 3,500 plugins took 38 ms to read, so 200 of them some 7 seconds, once for each start of
+  ModTrap. Two looks that nearly every line fails at once (no heading's word, no ".es") bring it to about 30 ms. What
+  it finds stayed the same. The page says meanwhile what it is doing.
+- A crash marked as fixed left the view when only the open ones were shown, and another stood in its place as if it had been
+  the one marked. The view now goes back to all, with the crash still chosen.
+- Not tried: a real crash log, Firefox, Windows. The owner's picture of Concord's page was no longer to hand, so the layout
+  follows what was offered in words and ModTrap's own pages.

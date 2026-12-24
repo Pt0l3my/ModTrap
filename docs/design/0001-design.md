@@ -2069,3 +2069,25 @@ demaster's four steps on the Demaster pages, and the ticked mods. The page has t
 - **MT101 holds.** Home has no clock: it asks as it is shown and when a round brings something new, at most every 3
   seconds, and is drawn anew only where what it tells has changed. The bar's words are written only where they differ.
 - A modlist opened for the first time begins on Home; any other on the page it was left on.
+
+## 70. The Crashes page (MT122)
+
+**The parts.** `crashpage.py` puts together what stands elsewhere already (`gamelogs.py`, `crashlogs.py`, `knowncrashes.py`,
+DESIGN§64); `crashes.js` and `crashes.css` draw it. At the left the crashes, the latest first, with a search and a button
+for each state there is; at the right the one that is chosen. "Known crashes" shows the list of MT119 in their place.
+
+- **What is asked.** `GET /api/crashes?have=MARK` gives all of it, or `same` where nothing is new since that mark.
+  `GET /api/crashes/mark` gives the mark alone: the logs' names, sizes and times, the owner's marks, the known crashes, the
+  reading of the modlist, and the day. It opens no log, and it is what the page's waiting question looks at (MT101).
+  `GET /api/crashes/log?log=ID` gives one log as it stands, `clean=1` as it may be shown to others; the id must be one
+  of a crash log that is there. `POST /api/crashes/fixed` marks a crash, or takes the mark back.
+- **The states.** `back`: a log is newer than the word that it is fixed. `fixed`: none is. `found`: it is the same as a known
+  crash that has a fix, or alike. `again`: more than once, the last within 30 days. `quiet`: more than once, but not in
+  that time. `once`. The first that fits.
+- **The marks** (`crashes.json`) lie beside the notes on the modlist, under the modlist's own key. They lay in the session's
+  folder until 0.3.104; `crash_keep` copies those of the session in use the first time.
+- **Whose file it is.** `dll_mods` lists the `SKSE/Plugins/*.dll` in force once for each reading of the modlist, for the page
+  and for Claude's `crashes`.
+- **The known crashes** are drawn by one function here and beside the chat (`knownBody`), so a press does the same in both.
+- **Asking Claude** writes the question on the Chat page and sends nothing. A question the owner has begun there stays.
+- The newest 200 logs are read, each once while ModTrap runs.

@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -34,7 +35,9 @@ PLUGIN = re.compile(r"([^\"\\/:*?<>|\t\[\]]+?\.es[pml])\b", re.IGNORECASE)
 FORM = re.compile(r"\b(?:0x)?([0-9A-Fa-f]{8})\b")
 GAME_VERSION = re.compile(r"\bSkyrim\s*(?:SSE|SE|AE|VR)?\s*v?\s*(\d+\.\d+\.\d+(?:\.\d+)?)", re.IGNORECASE)
 LOGGER = re.compile(r"\b(Crash\s?Logger\w*(?: SSE)?|Trainwreck|NetScriptFramework|\.NET Script Framework)\b[^\d\n]{0,12}(v?[\d.\-]+)?", re.IGNORECASE)
-MARKS = "crashes.json"                  # in the session's folder: which crashes the owner calls fixed
+HEADING = re.compile(r"stack|registers|modules|plugins|system|objects", re.IGNORECASE)      # in every heading _section knows
+MARKS = "crashes.json"                  # in the modlist's folder of ModTrap's own: which crashes the owner calls fixed
+_marking = threading.Lock()
 
 
 def _place(line: str) -> str:
@@ -55,6 +58,8 @@ def _function(line: str) -> str:
 
 def _section(line: str) -> str:
     """Which part of a crash log a heading begins, or "" for a line that is no heading."""
+    if HEADING.search(line) is None:                       # nearly every line of a long log: said at once
+        return ""
     s = line.strip().rstrip(":").strip().lower()
     if not s or len(s) > 48:
         return ""
@@ -94,11 +99,12 @@ def parse(text: str) -> dict | None:
                 calls.append(p)
                 functions.append(_function(line))
         elif where in ("registers", "stack", "objects"):
-            for name in PLUGIN.findall(line):
+            low = line.lower()
+            for name in PLUGIN.findall(line) if ".es" in low else ():
                 name = name.strip(" '(),-")
                 e = named.setdefault(name.lower(), [name, 0])
                 e[1] += 1
-            if ("form" in line.lower() or "File:" in line) and len(forms) < 40:
+            if len(forms) < 40 and ("form" in low or "File:" in line):
                 for f in FORM.findall(line):
                     if f.upper() not in forms and f != "00000000":
                         forms.append(f.upper())
@@ -146,12 +152,13 @@ def marks(folder: Path | None) -> dict:
 
 def set_mark(folder: Path, crash: str, fixed: bool, note: str = "") -> None:
     """Keeps that a crash is called fixed, and since when: one that comes later is told as come back."""
-    got = marks(folder)
-    if fixed:
-        got[crash] = {"when": time.time(), "note": note[:1000]}
-    else:
-        got.pop(crash, None)
-    paths.write_atomic(folder / MARKS, (json.dumps(got, ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
+    with _marking:                                          # the page and Claude may both write
+        got = marks(folder)
+        if fixed:
+            got[crash] = {"when": time.time(), "note": note[:1000]}
+        else:
+            got.pop(crash, None)
+        paths.write_atomic(folder / MARKS, (json.dumps(got, ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
 
 
 _PARTS = re.compile(r"^\s*(OS|CPU|GPU\s*#?\d*|GPU driver|PHYSICAL MEMORY|GPU MEMORY|SHARED MEMORY|RAM|Motherboard|BIOS|User(?:name)?|Computer(?: ?name)?)\s*:", re.IGNORECASE)
@@ -204,8 +211,10 @@ def groups(inst: Instance, keep: Path | None = None, docs: Path | None = None, m
         g["logs"].append(row["id"])
     for key, g in out.items():
         f = fixed.get(key)
-        g["state"] = "" if f is None else "came back" if g["last"] > float(f.get("when", 0)) else "marked fixed"
-        if f and f.get("note"):
+        f = f if isinstance(f, dict) and isinstance(f.get("when"), (int, float)) else None      # the file can be changed by hand
+        g["fixed"] = float(f["when"]) if f is not None else 0.0
+        g["state"] = "" if f is None else "came back" if g["last"] > g["fixed"] else "marked fixed"
+        if f and isinstance(f.get("note"), str) and f["note"]:
             g["note"] = f["note"]
     return {"crashes": sorted(out.values(), key=lambda g: -g["last"]), "logs": len(logs), "read": min(len(logs), READ), "not_understood": unread}
 

@@ -150,7 +150,7 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   MT116 (mod names and cleaned lines of logs may go to Anthropic while Chat is on, as built). MT119 (a list of known
   crashes, ModTrap's own).
   MT120 (a saved session is cleaned by the same rules as what Claude reads). MT121 (the page's look and layout:
-  a column of pages, a Home page, the owner's colours).
+  a column of pages, a Home page, the owner's colours). MT122 (a page of its own for the crash logs).
 - **Open.** MT117 (what of Concord is still to come: the look-ups at Nexus next), MT118 (the owner's own Claude Code window can reach more than the Chat tab). Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
 
@@ -3366,3 +3366,31 @@ With them came a picture of Concord's window, and that tool's own files.
   are not copied. The pictures in the column are drawn for ModTrap.
 - Not built, and offered: a page of ModTrap's own for the crash logs, as Concord has one. Home tells of the last crash, and
   Chat reads them all.
+
+**Note of 2026-12-24.** The page for the crash logs is asked for and built: MT122.
+
+## MT122
+
+**A Crashes page of ModTrap's own** · *2026-12-24 · Decided by the owner*
+
+**Owner's words.** "Build the Crashes page", to the offer of "a Crashes page like Concord's. It would list your crash logs,
+show which crashes keep coming back, and show which ones already have a known fix. For now, only Chat can go through them
+all."
+
+**Settled** (DESIGN§70, WHY§188; the owner may overrule any of it):
+
+- **A page of its own, under Modlist.** It works with Claude Code switched off: nothing on it is asked of Claude, and nothing
+  leaves the PC.
+- **The logs are told as crashes, each once**: how often, when first and last, how often in the last 7 days. "Keeps coming" is
+  what came more than once and in the last 30 days; what did not come in that time is "not lately".
+- **"Fixed" is the owner's word**, given there or through Claude: the crash is marked as fixed, or the fix of a known crash
+  is confirmed. The later of the two counts, and a crash after it is told as come back.
+- **Those marks belong to the modlist**, no longer to one session: a new session has them too. What the session in use had
+  marked is taken along.
+- **A known crash is told with its likeness.** One that is only perhaps the same stands under a heading that says so, and
+  does not make the crash one with a known fix (MT119).
+- **What the log names is not called the cause.** The page says what stood near the fault, and that this proves nothing.
+- **A log can be copied for others** only cleaned, by the rules for what Claude reads (MT114), and the owner is told to look
+  it over.
+- Not built: an entry the owner writes by hand (MT119 has Claude write and the owner confirm), and what was changed in the
+  modlist before a crash first came. No log is ever deleted.

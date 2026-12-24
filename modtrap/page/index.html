@@ -19,6 +19,7 @@
     <button data-group="modlist" data-tab="plugins" title="The load order: tick a plugin to activate or deactivate it, drag a row to move it"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 13.8 5 8 7.8 2.2 5zM2.2 8 8 10.8 13.8 8M2.2 11 8 13.8 13.8 11"/></svg><span class="t">Plugins</span></button>
     <button data-group="modlist" data-tab="split" title="The mods and the plugins side by side: drag the line between them sideways to give one side more room"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.3" y="3" width="11.4" height="10" rx="1.6"/><path d="M8 3v10"/></svg><span class="t">Split view</span></button>
     <button data-group="modlist" data-tab="health" title="Missing masters, and what the Health scan found"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.8 8.6h2.9l1.6-4.4 2.9 7.6 1.6-3.2h3.4"/></svg><span class="t">Health</span><span id="health-count" class="count">0</span></button>
+    <button data-group="modlist" data-tab="crashes" title="Skyrim's crash logs told apart: which crash came how often, whether it came back, and what is known of it"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.2 1.8 3.8 9h3.6l-.8 5.2L12.2 7H8.5z"/></svg><span class="t">Crashes</span></button>
     <button data-group="modlist" data-tab="tools" title="The programs set up in MO2, and what they made for this modlist"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.4 4.7a3.3 3.3 0 0 1-4.5 3.9l-4.6 4.7-1.9-1.9L7.1 6.8a3.3 3.3 0 0 1 4-4.4L9.3 4.3l.5 1.9 1.9.5z"/></svg><span class="t">Tools</span><span id="tools-count" class="count" hidden></span></button>
     </div>
     <div class="sec" data-sec="demaster">
@@ -297,6 +298,18 @@
 
   <section id="tab-health" class="tab" hidden>
     <div id="health" class="scroll pad"></div>
+  </section>
+
+  <section id="tab-crashes" class="tab" hidden>
+    <div class="tools">
+      <input id="crash-search" type="search" placeholder="Search by mod, plugin, file or place   ( / )" spellcheck="false" aria-label="Search the crashes by mod, plugin, file or place">
+      <span id="crash-chips" class="crash-chips"></span>
+      <span id="crash-shown" class="dim"></span>
+    </div>
+    <div class="split">
+      <div id="crash-list" class="scroll"></div>
+      <aside id="crash-detail" class="detail" aria-label="The crash that is chosen"></aside>
+    </div>
   </section>
 
   <section id="tab-tools" class="tab" hidden>

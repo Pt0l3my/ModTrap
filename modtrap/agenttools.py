@@ -320,28 +320,40 @@ def records(a, args: dict) -> dict:
 
 # --- Skyrim's logs ---------------------------------------------------------------------------------------------------
 
-def _dll_mods(m, names: list[str]) -> dict[str, str]:
-    """The mod whose copy of a script extender plugin is in force, by the file's name."""
+def dll_mods(a, m) -> dict[str, str]:
+    """script extender plugin, lower case -> the mod whose copy is in force; made once for each reading of the modlist."""
+    hit = a.memo.get("dlls")
+    if hit is not None and hit[0] is m:
+        return hit[1]
     out: dict[str, str] = {}
-    want = {n.lower(): n for n in names}
     for mod in modfiles.order(m.instance):
-        if not want:
-            break
         at = dupes._find(mod.folder, "skse", "plugins")
         if at is None:
             continue
         try:
             for e in os.scandir(at):
-                if e.name.lower() in want:
-                    out[want.pop(e.name.lower())] = mod.name
+                if e.name.lower().endswith(".dll"):
+                    out.setdefault(e.name.lower(), mod.name)
         except OSError:
             continue
+    a.memo["dlls"] = (m, out)
     return out
 
 
-def _keep(a) -> Path | None:
-    s = a.api.session
-    return a.api.store.dir(s.id) if s is not None else None
+def crash_keep(api) -> Path | None:
+    """The folder with the marks of the modlist's crashes that are called fixed. They are the modlist's, not the session's, so
+    a new session has them too (MT122); what 0.3.104 and before kept with the session is taken along once."""
+    s = api.session
+    if s is None:
+        return None
+    folder = paths.home() / "notes" / hashlib.sha256(s.key.encode("utf-8")).hexdigest()[:16]
+    before = api.store.dir(s.id) / crashlogs.MARKS
+    try:
+        if not (folder / crashlogs.MARKS).exists() and before.exists():
+            paths.write_atomic(folder / crashlogs.MARKS, before.read_bytes())
+    except OSError as e:
+        journal.warn("the crashes marked as fixed in this session could not be taken along: %s", logbook.why(e))
+    return folder
 
 
 def _known_mods(a, m, mods: list[dict]) -> list[dict]:
@@ -386,7 +398,7 @@ def _learn(a, m, args: dict, g: dict | None) -> str:
     clean = a.clean()
     e, fresh = knowncrashes.learn(g["parsed"] if g else None, *(clean.text(args.get(k, "")) for k in ("title", "cause", "fix")), mods, args.get("known", ""))
     journal.info("Claude Code %s: “%s”", "put a crash on the list of known crashes" if fresh else "changed an entry of the known crashes", e["title"])
-    return ("on the list as %s, for every modlist on this PC" % e["id"] if fresh else "%s is changed" % e["id"]) + ". It stands there as your finding until the owner confirms on the Chat tab that it was the fix."
+    return ("on the list as %s, for every modlist on this PC" % e["id"] if fresh else "%s is changed" % e["id"]) + ". It stands there as your finding until the owner confirms on the Crashes or the Chat page that it was the fix."
 
 
 def crashes(a, args: dict) -> object:
@@ -404,7 +416,7 @@ def _crashes(a, args: dict) -> object:
         if row is None or row["kind"] != "crash":
             raise ToolError("there is no crash log of that name: list them first")
         return "%s, written %s\n%s" % (row["name"], _when(row["when"]), _window(crashlogs.without_machine(gamelogs.text(row["path"])[0]), args))
-    got = crashlogs.groups(m.instance, _keep(a), memo=a.memo)
+    got = crashlogs.groups(m.instance, crash_keep(a.api), memo=a.memo)
     by = {g["crash"]: g for g in got["crashes"]}
     if do == "known":
         known = knowncrashes.entries()
@@ -424,12 +436,12 @@ def _crashes(a, args: dict) -> object:
         known, trouble = [], str(e)
     if do == "list":
         rows = got["crashes"][:_limit(args, 40, 200)]
-        mods = _dll_mods(m, [d for g in rows for d in g["extender_plugins"][:4]])
+        mods = dll_mods(a, m)
         like = {g["crash"]: knowncrashes.matches(g["parsed"], known)[:1] for g in rows}
         return {**({"trouble": trouble} if trouble else {}), "crash_logs": got["logs"], "read": got["read"], "different_crashes": len(by), "not_understood": got["not_understood"][:20],
                 "crashes": [{"crash": g["crash"], **({"state": g["state"]} if g["state"] else {}), "times": g["times"], "last": _when(g["last"]), "first": _when(g["first"]), "exception": g["exception"], "at": g["at"],
                              **{"known": "%s “%s” (%s%s)" % (e["id"], e["title"], how["level"], ", confirmed" if e["confirmed"] else "") for e, how in like[g["crash"]]},
-                             "extender_plugins_in_the_call_stack": ["%s (%s)" % (d, mods.get(d, "in no enabled mod")) for d in g["extender_plugins"][:4]], "plugins_named": g["plugins_named"][:5]} for g in rows],
+                             "extender_plugins_in_the_call_stack": ["%s (%s)" % (d, mods.get(d.lower(), "in no enabled mod")) for d in g["extender_plugins"][:4]], "plugins_named": g["plugins_named"][:5]} for g in rows],
                 **({} if got["logs"] else {"note": "no crash log was found: Skyrim writes none by itself, a crash logger (an SKSE plugin) does"})}
     g = by.get(args.get("crash", ""))
     if do == "learn" and (g is not None or "crash" not in args):
@@ -437,7 +449,7 @@ def _crashes(a, args: dict) -> object:
     if g is None:
         raise ToolError("there is no crash of that mark: list them first")
     if do == "show":
-        mods = _dll_mods(m, g["extender_plugins"])
+        mods = dll_mods(a, m)
         like = knowncrashes.matches(g["parsed"], known)[:3]
         seen = knowncrashes.seen([e for e, _how in like], got["crashes"])
         named = []
@@ -446,10 +458,10 @@ def _crashes(a, args: dict) -> object:
             named.append({"plugin": p, "mod": r.source if r is not None and r.source else None, "active": bool(r is not None and r.active)})
         return {**{k: g[k] for k in ("crash", "state", "exception", "at", "times", "game", "logger", "calls", "forms") if g.get(k)}, **({"trouble": trouble} if trouble else {}),
                 **({"known": [_known(a, m, e, seen.get(e["id"]), how) for e, how in like]} if like else {}), "note": g.get("note", ""), "last": _when(g["last"]), "first": _when(g["first"]),
-                "extender_plugins": [{"file": d, "mod": mods.get(d)} for d in g["extender_plugins"]], "plugins_named_most_often_first": named, "logs": g["logs"][:12],
+                "extender_plugins": [{"file": d, "mod": mods.get(d.lower())} for d in g["extender_plugins"]], "plugins_named_most_often_first": named, "logs": g["logs"][:12],
                 "reading": "The mark holds for this build of the game and of the plugins. What stands on the stack was in use; it is not thereby the cause."
                 + (" What is known is an earlier finding: see that it fits here before you lean on it." if like else "")}
-    keep = _keep(a)
+    keep = crash_keep(a.api)
     if keep is None:
         raise ToolError("there is no session to keep that in")
     crashlogs.set_mark(keep, g["crash"], do == "mark_fixed", args.get("note", ""))

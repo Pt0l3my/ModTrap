@@ -23,7 +23,7 @@ from . import (NAME, VERSION, adding, browse, dryrun, fomod, instance, locate, l
                savelog, sessions, steps, toolrun, tools, unpack)
 from . import console, downloads, dupes, evaluate, loadcheck, modcols, modweb, plugingroups, process, toolcheck, selfupdate, startlink, tabback, updater, updating, version
 from . import updates as updates_mod
-from . import agent as agent_mod, crashlogs, gamelogs, gamever, judged, mo2plugin, places, seen
+from . import agent as agent_mod, crashlogs, crashpage, gamelogs, gamever, judged, mo2plugin, places, seen
 from .server import Bad
 
 
@@ -95,7 +95,7 @@ LAUNCHES_MO2 = frozenset(("/api/dryrun/start", "/api/records/start", "/api/toolc
 MO2_LOG_KEPT = 96 * 1024               # the last part of MO2's own log kept after a message of its was closed (MT92)
 WAIT_LONGEST = 25.0
 WAIT_LOOK = 2.0
-WAIT_ALSO_GET = frozenset(("/api/history", "/api/updater", "/api/home"))
+WAIT_ALSO_GET = frozenset(("/api/history", "/api/updater", "/api/home", "/api/crashes/mark"))
 WAIT_ALSO_POST = frozenset(("/api/steps", "/api/add/status"))
 STALE_MO2_WAIT = 60.0                 # seconds a MO2 of ModTrap's own last run is given to go before a new run is refused
 STALE_MO2 = ("The MO2 that ModTrap started for its last run is still open, and MO2 would hand a new command to it. If it "
@@ -207,6 +207,7 @@ class Api:
         self.agent = agent_mod.Agent(self)      # ModTrap's tools for Claude Code (MT111)
         self._read_at = 0.0                     # when the open modlist was last read, for the Home page (MT121)
         self._home_newer: tuple | None = None   # (the model, the scan and the added mods it was counted for, the count)
+        self._crash_page: tuple | None = None   # (its mark, what the Crashes page was told last) (MT122)
         self._chat = None                       # the Chat tab, made when it is first asked for
         self.session: sessions.Session | None = None
         self.log_epoch = 0                     # goes up when the log is replaced: the page then reads it afresh
@@ -3572,6 +3573,12 @@ class Api:
             return 200, self.history_events()
         if path == "/api/home":
             return 200, self.home()
+        if path == "/api/crashes":
+            return 200, crashpage.look(self, query.get("have", ""))
+        if path == "/api/crashes/mark":
+            return 200, crashpage.mark(self)
+        if path == "/api/crashes/log":
+            return 200, crashpage.text(self, query.get("log", ""), query.get("clean") == "1")
         if path == "/api/chat":
             try:
                 after = int(query.get("after", "0"))
@@ -3606,6 +3613,8 @@ class Api:
                 raise Bad(STALE_MO2)
         if path == "/api/settings":
             return 200, self.settings_set(body), None
+        if path == "/api/crashes/fixed":
+            return 200, crashpage.set_fixed(self, body), None
         if path.startswith("/api/chat/"):
             answer, after = self.chat.do(path[len("/api/chat/"):], body)
             return 200, answer, after

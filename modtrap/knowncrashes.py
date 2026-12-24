@@ -233,7 +233,7 @@ def learn(p: dict | None, title: str = "", cause: str = "", fix: str = "", mods:
         if ident and ident != "new":
             e, fresh = _find(rows, ident), False
             if e["confirmed"]:
-                raise Refused("the owner confirmed “%s”: it is changed only after they take that back on the Chat tab" % e["title"])
+                raise Refused("the owner confirmed “%s”: it is changed only after they take that back on the Crashes page" % e["title"])
         else:
             if sign is None:
                 raise Refused("which crash it is about is needed: its mark, from the list")
@@ -245,7 +245,7 @@ def learn(p: dict | None, title: str = "", cause: str = "", fix: str = "", mods:
             if there and ident != "new":
                 raise Refused("this crash is on the list already, as “%s” (%s): give known=%s to change that entry, or known=new if this is another cause" % (there[0]["title"], there[0]["id"], there[0]["id"]))
             if len(rows) >= MOST:
-                raise Refused("the list holds %d crashes, which is its most: the owner can forget some on the Chat tab" % MOST)
+                raise Refused("the list holds %d crashes, which is its most: the owner can forget some on the Crashes page" % MOST)
             e, fresh = {"id": secrets.token_hex(4), "title": "", "cause": "", "fix": "", "mods": [], "signs": [], "when": time.time(), "confirmed": 0.0}, True
             rows.insert(0, e)
         e.update(words)

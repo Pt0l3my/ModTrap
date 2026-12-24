@@ -21,7 +21,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import agent as agent_mod, agentdefs, agenttools, crashlogs, knowncrashes, logbook, mcp, paths, version
+from . import agent as agent_mod, agentdefs, agenttools, crashpage, knowncrashes, logbook, mcp, paths, version
 from .server import Bad
 
 log = logbook.get("chat")
@@ -225,8 +225,6 @@ class Chat:
 
     def known(self, what: str, body: dict) -> dict:
         """The list of known crashes for the page (MT119). It is there with Claude Code switched off too."""
-        def day(t: float) -> str:
-            return time.strftime("%Y-%m-%d", time.localtime(t)) if t else ""
         try:
             if what == "known/confirm":
                 if not isinstance(body.get("yes"), bool):
@@ -239,12 +237,9 @@ class Chat:
         except knowncrashes.Refused as e:
             raise Bad(str(e)) from None
         if what == "known/seen":                            # apart from the list: the first look through many crash logs takes a while
-            m = self.api._need()
-            s = self.api.session
-            got = crashlogs.groups(m.instance, self.api.store.dir(s.id) if s is not None else None, memo=self.agent.memo)
-            return {"seen": {k: dict(v, last=time.strftime("%Y-%m-%d %H:%M", time.localtime(v["last"])) if v["times"] else "") for k, v in knowncrashes.seen(rows, got["crashes"]).items()}, "logs": got["logs"]}
-        return {"known": [{**{k: e[k] for k in ("id", "title", "cause", "fix")}, "mods": [x["name"] + (" " + x["version"] if x["version"] else "") for x in e["mods"]],
-                           "places": [s["at"] for s in e["signs"]], "when": day(e["when"]), "confirmed": day(e["confirmed"])} for e in rows]}
+            got = crashpage.look(self.api)
+            return {"seen": got["seen"], "logs": got["logs"]}
+        return {"known": crashpage.known_rows(rows)}
 
     def put_in_place(self) -> tuple[dict, object]:
         """The workshop's change, put in as an update of ModTrap's own (MT58, MT115), at the owner's press."""
