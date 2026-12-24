@@ -356,7 +356,7 @@ class Transfer(unittest.TestCase):
         src.parent.mkdir(parents=True, exist_ok=True)
         src.write_bytes(b"x" * 200000 + b"\r\n[E] an invented plugin failed after the run\r\n")
         before = src.read_bytes()
-        self.api._mo2_said_at = 0.0
+        self.api._mo2_said_at = float("-inf")
         self.api.mo2_message_closed("xEdit.exe")                             # another program's message: not MO2's log
         self.assertFalse(keep.exists())
         self.api.mo2_message_closed("modorganizer.EXE")
