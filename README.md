@@ -86,6 +86,13 @@ starts it again.
 ModTrap updates itself: the version at the top of the page is a button, and a release file dropped in its box is
 checked, put in place (the version in use is kept aside), tried, and started.
 
+The **Chat** tab talks with the Claude Code you have installed and signed in to, and gives it ModTrap's tools: it can read
+the modlist, ModTrap's log, Skyrim's crash, script extender and Papyrus logs, and which plugins your saves need, and it can
+write a change to ModTrap itself in a copy, for you to look at. It is off until you switch it on. What Claude reads goes to
+Anthropic through your own account, after ModTrap has taken out your folders, your Windows name, addresses, keys and
+passwords, by rules that catch the usual forms. Whatever would change the modlist is shown to you first and waits for
+your Allow. One line, copied from the tab, gives the same tools to your own Claude Code window.
+
 To try it on Windows from the package (`ModTrap-<version>-win64.zip`, built by `tools/build_exe.py`): unpack it and
 start `ModTrap.exe`, which starts it with `--allow-changes`. **It needs Python 3.10 or newer installed on the PC**
 (python.org, with "Add python.exe to PATH" ticked): the package holds no Python of its own, and nothing else needs
@@ -98,7 +105,8 @@ python -m modtrap
 ```
 
 in its folder. Drop your modlist's folder (the one MO2 itself is in) on the page, or paste its path and press Open. Your work is kept in a session: press Quit, start ModTrap again, and you are back where you were. The page is served on your
-own PC only (127.0.0.1), and nothing is sent anywhere. 
+own PC only (127.0.0.1). ModTrap asks Nexus and GitHub about newer versions of your mods; nothing about you or your
+modlist is sent anywhere, unless you switch the Chat on (above).
 
 **Updating.** Download the repository again, unpack it into an empty folder (not over the old one) and start
 `ModTrap.cmd` there. A ModTrap that is still running saves its session and closes by itself, and the new one takes

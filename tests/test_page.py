@@ -712,5 +712,35 @@ class PageTests(unittest.TestCase):
         self.assertRegex(self.css, r"\.spinner \{[^}]*animation: spin \.9s linear infinite")
         self.assertIn("@keyframes spin { to { transform: rotate(360deg); } }", self.css)
 
+
+class TheChatPage(unittest.TestCase):
+    """The Chat tab (MT111, DESIGN§63)."""
+
+    def setUp(self) -> None:
+        self.js = (PAGE / "chat.js").read_text(encoding="utf-8")
+        self.html = (PAGE / "index.html").read_text(encoding="utf-8")
+
+    def test_what_claude_says_is_never_markup(self) -> None:
+        for word in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "DOMParser", "createContextualFragment", "href", "srcdoc"):
+            self.assertNotIn(word, self.js)
+
+    def test_it_says_what_leaves_the_pc_before_it_is_switched_on(self) -> None:
+        card = self.html[self.html.index('id="chat-welcome"'):self.html.index('id="chat-talk"')]
+        for word in ("goes to Anthropic", "your own Claude account", "changes nothing by itself", "not every form there could be", 'id="chat-on"'):
+            self.assertIn(word, card)
+        self.assertNotIn("sends nothing anywhere", self.html)
+
+    def test_its_own_questions_do_not_start_a_round(self) -> None:
+        app = (PAGE / "app.js").read_text(encoding="utf-8")
+        own = app[app.index("const ROUND_OWN"):]
+        own = own[:own.index("]);")]
+        for path in ("/api/chat/send", "/api/chat/stop", "/api/chat/terminal", "/api/chat/work/diff"):
+            self.assertIn('"%s"' % path, own)
+
+    def test_the_two_scripts_share_no_top_level_name(self) -> None:
+        def names(text: str) -> set[str]:
+            return set(re.findall(r"^(?:async )?(?:function|const|let|var|class)\s+([A-Za-z_$][\w$]*)", text, re.M))
+        self.assertEqual(names(self.js) & names((PAGE / "app.js").read_text(encoding="utf-8")), set())
+
 if __name__ == "__main__":
     unittest.main()

@@ -1950,3 +1950,51 @@ is dropped when `_replaced_by_installed`: one of its successors in the chain is 
 file shares its group, or an installed main file or update of the same line has a higher version. `same_line(own,
 cand, game, own_version=)`: without the installed file's page entry, the mod's own version takes part in the version
 test.
+
+## 63. Claude Code: the chat, the bridge, the tools (MT111, MT112, WHY§178, WHY§179)
+
+Three ways in, one place that answers: `agent.Agent.call({"tool", "args"})` → `{"text", "error"}`.
+
+- **The page** (`page/chat.js`, `page/chat.css`): `GET /api/chat?after=N` gives the rows newer than a counter, every 450 ms
+  while an answer goes and the tab is shown, else with the page's round. `state()["chat"]` holds three small values only
+  (`on`, `going`, `waiting`), so that an answer being written does not end the round's waiting question (DESIGN§57). Claude's
+  text is made into elements, never into markup.
+- **The chat** (`chat.Chat`): starts `claude -p` for each message, the message on its standard input, and reads its lines
+  (CC01§2) in `_Turn`. `--resume` goes on. Rows and the conversation's id are kept in the session's folder (`chat.json`), which "Save this session" does not pack.
+  It runs in an empty folder whose path does not name the account (`%ProgramData%\ModTrap\chat`; else ModTrap's own),
+  since Claude Code sends that path (CC01§3). An answer going counts as in hand (`in_hand`), not as work (`working`),
+  so it does not hold back the page's own buttons; quitting ends it.
+- **The bridge** (`mcp.py`, `python -m modtrap mcp`): MCP on the standard input and output. It reads the port and its own
+  key from `running.json` at every call and posts to `/api/agent/call`, which wants that key, no Origin and this PC's Host.
+- **The tools**: named in `agentdefs.TOOLS` with their schemas, done in `agenttools.HANDLERS`. `_checked` holds arguments to
+  the schema and names what is wrong. An answer is at most 45,000 characters: Claude Code puts longer ones in a file.
+  All fourteen are about 2,400 tokens, sent with each conversation.
+
+## 64. The readers (MT113, CC01§5, CC01§6)
+
+- `gamelogs.py`: where the logs are (the account's Documents folder as Windows has it, MO2's `overwrite`, the modlist's
+  `logs`), each named `kind/file`. `papyrus()` groups the same message of the same script.
+- `crashlogs.py`: `parse` a log to the fault, the call stack, the plugins and FormIDs named. `mark` is eight digits from
+  the exception and the first place outside Windows' own files, so it holds for one build of the game and its plugins.
+  A crash marked fixed is told as come back when a later log has the mark.
+- `dllcheck.py`: each `SKSE/Plugins/*.dll` in force, with what its own record leads one to expect beside what
+  `skse64.log` said. Nothing is loaded or run.
+- `saves.py`: the head of a save, its plugins, against those active now.
+- `modfiles.py`: who holds a file and whose is in force; loose files only, text files only, no link out of a mod.
+
+## 65. The Allow, and what is taken out (MT114)
+
+- `agent.Asks`: `ask()` shows a row and holds the tool's call until the page's `decide`, 15 minutes at most. Only the page
+  can decide: the bridge's key does not reach it.
+- `agenttools.ask_to_do` uses the page's own endpoints, first with `look`, so plan and warnings are ModTrap's. After the
+  Allow it looks again and compares; one change at a time (`acting`).
+- `agent.Clean`: secrets by their name or their shape, mail and private addresses, Steam ids, the PC's name, then
+  `savelog.Cleaner` for folders, then the account's name as a word of its own, but where it is an everyday word or stands
+  in a mod's or plugin's name. A version of four numbers that begins with 10 is taken for an address.
+
+## 66. The workshop (MT115)
+
+`workshop.Workshop`: the copy in `<work folder>/workshop/modtrap`, never under the program (a file there would change its
+mark). `edit` replaces a text that stands exactly once; `check` compiles and runs nothing; `diff` against the program in
+use; `pack` makes a release file of the package in use with the copy's program in it, which `Api.self_apply` puts in
+(MT58). A copy made from an older version is refused. `GUARDS` are the files pointed out first.

@@ -1,0 +1,486 @@
+"""Claude Code's side of ModTrap (MT111 to MT115, DESIGN§63 to §66): what is taken out before anything leaves, the
+owner's Allow, the tools by name, the bridge, the workshop and the chat. The samples of secrets are made up here at
+run time, piece by piece; no Claude Code is run (tests/fake_claude.py stands in)."""
+
+import http.client
+import io
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+from modtrap import agent, agentdefs, agenttools, api, changes, chat, gamelogs, handover, logbook, mcp, paths, selfupdate, server, version, workshop
+from modtrap.server import Bad
+from tests import _fixtures as fx
+
+LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789"
+MAIL = "some.one" + "@" + "example.org"
+NEAR = ".".join(("192", "168", "7", "23"))
+FAR = ".".join(("203", "0", "113", "9"))
+
+
+class WhatLeaves(unittest.TestCase):
+    def setUp(self) -> None:
+        self.clean = agent.Clean({"<modlist>": "C:\\Lists\\Example", "<game>": None}, "EXAMPLE-DESK", home="C:\\Users\\Someone", user="Someone")
+
+    def test_keys_and_passwords_are_taken_out(self) -> None:
+        key = "sk" + "-" + LETTERS
+        for line in ("api_key = %s" % LETTERS, "sApiKey=" + LETTERS, '"password": "%s"' % LETTERS, "Authorization: Bearer " + LETTERS, "token=" + LETTERS, "say " + key, "gh" + "p_" + LETTERS,
+                     "https://me:%s@example.org/x" % LETTERS, "client_secret: '" + LETTERS + "'", "refresh_token=" + LETTERS):
+            got = self.clean.text(line)
+            self.assertNotIn(LETTERS, got, line)
+        got = self.clean.value({"nexus": {"api_key": LETTERS, "limit": 5, "ok": True}, "list": [{"password": LETTERS}]})
+        self.assertNotIn(LETTERS, json.dumps(got))
+        self.assertEqual((got["nexus"]["limit"], got["nexus"]["ok"]), (5, True))
+
+    def test_addresses_accounts_and_the_pc_are_taken_out(self) -> None:
+        steam = "7656" + "119" + "8000000001"
+        got = self.clean.text("mail %s, at %s and http://%s:8080/x, id %s, on EXAMPLE-DESK, in C:\\Lists\\Example\\mods\\Bramble and c:/users/someone/Desktop, Someone" % (MAIL, NEAR, FAR, steam))
+        for private in (MAIL, "some.one", NEAR, FAR, steam, "EXAMPLE-DESK", "C:\\Lists", "omeone"):
+            self.assertNotIn(private, got)
+        self.assertIn("Bramble", got)
+
+    def test_the_account_s_name_goes_but_not_a_mod_s(self) -> None:
+        said = "Someone installed Lantern for Someone's list"
+        self.assertEqual(self.clean.text(said), "<user> installed Lantern for <user>'s list")
+        for user, names in (("Someone", "Someone Like You\nQuill"), ("Admin", "")):
+            got = agent.Clean({}, "", home="C:\\Users\\" + user, user=user, names=names).text(user + " Like You, in C:\\Users\\" + user + "\\x.txt")
+            self.assertEqual(got, user + " Like You, in <home>\\x.txt")
+
+    def test_what_a_modlist_is_made_of_stays(self) -> None:
+        for line in ("Lantern.esp needs Bramble.esp", "SkyrimSE.exe+0123ABC -> 12345+0x1A", "game version 1.6.1170.0", "FormID: 0x06000801", "version 2.3.4.5 of the mod",
+                     "tokens: 12", "bUseSecretDoors=1", "http://127.0.0.1:8123/", "mod 'Keys of the Lantern' enabled", "SKSE/Plugins/Quill.ini"):
+            self.assertEqual(self.clean.text(line), line)
+
+    def test_a_long_answer_is_cut_and_says_so(self) -> None:
+        got = agent.told("x" * (agent.MOST + 10))
+        self.assertLess(len(got), agent.MOST + 300)
+        self.assertIn("cut here", got)
+
+
+class Base(unittest.TestCase):
+    """An invented modlist open in an Api that may change it, with Claude Code switched on."""
+
+    def setUp(self) -> None:
+        logbook.set_console(False)
+        logbook.clear()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        os.environ["MODTRAP_HOME"] = str(self.dir / "home")
+        self.root = fx.small_list(self.dir / "Example List")
+        fx.write(self.root / "ModOrganizer.exe", b"not a real program")
+        self.docs = self.dir / "Docs"
+        self.docs.mkdir()
+        self.api = api.Api()
+        self.open_programs: list[str] = []
+        self.api.program_paths = lambda image: list(self.open_programs)
+        self.api.running = lambda image: bool(self.open_programs)
+        self.api.changes = changes.Changes(self.api, require_probe=False)
+        patched = mock.patch.object(gamelogs, "documents", lambda: self.docs)
+        patched.start()
+        self.addCleanup(patched.stop)
+        self.api.open(str(self.root), wait=True)
+        self.api.settings_set({"name": "agent_on", "value": True})
+
+    def tearDown(self) -> None:
+        self.api.agent.asks.stop()
+        if self.api._chat is not None:
+            self.api._chat.close()
+            self.until(lambda: not self.api._chat.going)
+        self.until(lambda: self.api.status != "reading")
+        os.environ.pop("MODTRAP_HOME", None)
+        self.tmp.cleanup()
+        logbook.set_console(True)
+
+    def until(self, what, seconds: float = 20) -> None:
+        end = time.monotonic() + seconds
+        while not what():
+            if time.monotonic() > end:
+                self.fail("it did not come to that in time")
+            time.sleep(0.01)
+
+    def tool(self, tool: str, /, **args) -> dict:
+        return self.api.agent.call({"tool": tool, "args": args})
+
+    def lists(self) -> dict[str, bytes]:
+        return {str(p): p.read_bytes() for p in sorted((self.root / "profiles").rglob("*.txt"))}
+
+    def acting(self, allow: bool | None, **args) -> tuple[dict, dict]:
+        """An ask, answered as the owner would on the page. (what the tool said, what the owner was shown)"""
+        shown: list[dict] = []
+
+        def owner() -> None:
+            self.until(lambda: self.api.agent.asks.waiting())
+            shown.append(next(r for r in self.api.agent.asks.public() if r["state"] == "waiting"))
+            if allow is not None:
+                self.api.agent.asks.decide(shown[0]["id"], allow)
+        t = threading.Thread(target=owner)
+        t.start()
+        got = self.tool("ask_to_do", why="a reason", **args)
+        t.join()
+        return got, shown[0]
+
+
+class TheTools(Base):
+    def test_every_tool_named_is_there_and_reads(self) -> None:
+        self.assertEqual({t["name"] for t in agentdefs.TOOLS}, set(agenttools.HANDLERS))
+        before = {str(p): p.stat().st_mtime_ns for p in self.root.rglob("*")}
+        for name, args in (("status", {}), ("log", {}), ("log", {"show": "history"}), ("modlist", {}), ("modlist", {"show": "mods"}), ("modlist", {"show": "plugins"}), ("modlist", {"show": "problems"}),
+                           ("modlist", {"show": "tools"}), ("modlist", {"show": "mod", "name": "bramble"}), ("modlist", {"show": "plugin", "name": "Bramble.esp"}), ("mod_check", {"mod": "Quill"}),
+                           ("files", {"do": "find", "pattern": "*.esp"}), ("records", {"plugin": "Bramble.esp"}), ("crashes", {"do": "list"}), ("game_logs", {"do": "list"}), ("skse_plugins", {}),
+                           ("saves", {}), ("updates", {"show": "all"}), ("notes", {"do": "read"}), ("modtrap_code", {"do": "list"})):
+            got = self.tool(name, **args)
+            self.assertFalse(got["error"], (name, args, got["text"][:300]))
+            self.assertNotIn(str(self.dir), got["text"], name)
+        self.assertEqual(before, {str(p): p.stat().st_mtime_ns for p in self.root.rglob("*")})      # nothing was written to the modlist
+
+    def test_off_means_off(self) -> None:
+        self.api.settings_set({"name": "agent_on", "value": False})
+        for t in agentdefs.TOOLS:
+            got = self.tool(t["name"])
+            self.assertTrue(got["error"])
+            self.assertIn("switched off", got["text"])
+        with self.assertRaises(Bad):
+            self.api.chat.send("hello")
+
+    def test_wrong_arguments_are_told_not_guessed(self) -> None:
+        for name, args, word in (("files", {}, "needed"), ("files", {"do": "find", "patern": "x"}, "patern"), ("files", {"do": "burn"}, "one of"), ("log", {"limit": "many"}, "whole number"),
+                                 ("ask_to_do", {"do": "disable_mods", "mods": [1], "why": "x"}, "list of names"), ("nothing", {}, "no tool")):
+            got = self.tool(name, **args)
+            self.assertTrue(got["error"])
+            self.assertIn(word, got["text"])
+
+    def test_no_tool_leads_out_of_the_modlist(self) -> None:
+        fx.write(self.dir / "private.ini", "x=1\n")
+        for name, args in (("files", {"do": "read", "file": "../../private.ini"}), ("files", {"do": "read", "file": str(self.dir / "private.ini")}), ("files", {"do": "find", "pattern": "../../*.ini"}),
+                           ("game_logs", {"do": "read", "log": "mo2/../../private.ini"}), ("crashes", {"do": "read", "log": "crash/../private.ini"}),
+                           ("modtrap_code", {"do": "read", "file": "../private.ini"}), ("modtrap_code", {"do": "new", "file": "../x.py", "new": "x"})):
+            self.assertTrue(self.tool(name, **args)["error"], (name, args))
+
+    def test_a_secret_in_a_mod_s_settings_is_not_given(self) -> None:
+        fx.write(self.root / "mods" / "Quill" / "SKSE" / "Plugins" / "Quill.ini", "[Main]\nsApiKey=%s\nbOn=1\n" % LETTERS)
+        got = self.tool("files", do="read", file="SKSE/Plugins/Quill.ini")["text"]
+        self.assertNotIn(LETTERS, got)
+        self.assertIn("bOn=1", got)
+
+    def test_notes_are_kept_for_the_modlist_and_cleaned(self) -> None:
+        self.assertFalse(self.tool("notes", do="add", text="Quill needs Bramble; ask " + MAIL)["error"])
+        self.assertIn("Quill needs Bramble", self.tool("notes", do="read")["text"])
+        self.assertNotIn(MAIL, agenttools.notes_file(self.api).read_text(encoding="utf-8"))
+        self.assertTrue(agenttools.notes_file(self.api).is_relative_to(paths.home()))
+
+
+class TheOwnersAllow(Base):
+    def test_refused_late_and_stopped_do_nothing(self) -> None:
+        before = self.lists()
+        got, shown = self.acting(False, do="disable_mods", mods=["Bramble"])
+        self.assertTrue(got["error"])
+        self.assertIn("refused", got["text"])
+        self.assertIn("Bramble.esp", " ".join(w["text"] for w in shown["warnings"]))          # ModTrap's own warning, not Claude's word
+        self.assertEqual((shown["why"], shown["lists"]), ("a reason", True))
+        self.api.agent.asks.wait = 0.05
+        self.assertIn("Nobody answered", self.acting(None, do="disable_mods", mods=["Bramble"])[0]["text"])
+        self.api.agent.asks.wait = 20
+        t = threading.Thread(target=lambda: (self.until(lambda: self.api.agent.asks.waiting()), self.api.agent.asks.stop()))
+        t.start()
+        self.assertIn("stopped", self.tool("ask_to_do", do="disable_mods", mods=["Bramble"], why="x")["text"])
+        t.join()
+        self.assertEqual(self.lists(), before)
+        self.assertEqual([r["state"] for r in self.api.agent.asks.public()], ["refused", "late", "stopped"])
+
+    def test_allowed_is_done_kept_and_undone(self) -> None:
+        before = self.lists()
+        got, _ = self.acting(True, do="disable_mods", mods=["Bramble"])
+        self.assertFalse(got["error"], got["text"])
+        self.assertIn(b"-Bramble\r\n", (self.root / "profiles/Default/modlist.txt").read_bytes())
+        self.assertIn("4 problem(s)", got["text"])
+        got, _ = self.acting(True, do="undo")
+        self.assertFalse(got["error"], got["text"])
+        self.assertEqual(self.lists(), before)
+
+    def test_moves_and_plugins(self) -> None:
+        self.assertFalse(self.acting(True, do="move_mods", mods=["Quill"], before="")[0]["error"])
+        self.assertTrue((self.root / "profiles/Default/modlist.txt").read_bytes().split(b"\r\n")[1] == b"+Quill")
+        self.assertFalse(self.acting(True, do="deactivate_plugins", plugins=["Lantern.esp"])[0]["error"])
+        self.assertIn(b"\r\nLantern.esp", (self.root / "profiles/Default/plugins.txt").read_bytes())
+
+    def test_what_changed_since_it_was_shown_is_not_done(self) -> None:
+        real, looks = self.api.post, []
+
+        def post(path, body):
+            got = real(path, body)
+            if path == "/api/list/set" and body.get("look"):
+                looks.append(1)
+                if len(looks) > 1:
+                    got = (got[0], {"plan": dict(got[1]["plan"], mods=["another"])}, None)
+            return got
+        self.api.post = post
+        before = self.lists()
+        got, _ = self.acting(True, do="disable_mods", mods=["Bramble"])
+        self.assertTrue(got["error"])
+        self.assertIn("changed since", got["text"])
+        self.assertEqual(self.lists(), before)
+        self.assertEqual(self.api.agent.asks.public()[-1]["state"], "failed")
+
+    def test_with_mo2_open_nothing_is_written_even_when_allowed(self) -> None:
+        self.assertFalse(self.acting(True, do="disable_mods", mods=["Lantern"])[0]["error"])
+        self.open_programs.append(str(self.root / "ModOrganizer.exe"))
+        before = self.lists()
+        for args in ({"do": "disable_mods", "mods": ["Bramble"]}, {"do": "move_mods", "mods": ["Quill"], "before": ""}, {"do": "deactivate_plugins", "plugins": ["Quill.esp"]}, {"do": "undo"}):
+            got, _ = self.acting(True, **args)
+            self.assertTrue(got["error"], args)
+            self.assertEqual(self.lists(), before, args)
+
+    def test_a_modtrap_without_the_leave_to_change_changes_nothing(self) -> None:
+        self.api.changes = None
+        got = self.tool("ask_to_do", do="disable_mods", mods=["Bramble"], why="x")
+        self.assertTrue(got["error"])
+        self.assertEqual(self.api.agent.asks.public(), [])
+
+    def test_an_answer_counts_once_and_only_for_what_waits(self) -> None:
+        for bad in ({"id": "x", "allow": True}, {}):
+            with self.assertRaises(Bad):
+                self.api.chat.do("decide", bad)
+        _, shown = self.acting(False, do="disable_mods", mods=["Bramble"])
+        with self.assertRaises(Bad):
+            self.api.agent.asks.decide(shown["id"], True)
+
+
+class TheBridge(Base):
+    def setUp(self) -> None:
+        super().setUp()
+        self.app = server.App(self.api)
+        self.httpd = server.Server(0, self.app)
+        self.api.port = self.httpd.port
+        threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        self.addCleanup(self.httpd.server_close)
+        self.addCleanup(self.httpd.shutdown)
+
+    def post(self, headers: dict, path: str = mcp.PATH, body: object = None) -> tuple[int, dict]:
+        conn = http.client.HTTPConnection("127.0.0.1", self.httpd.port, timeout=10)
+        conn.request("POST", path, json.dumps(body if body is not None else {"tool": "status", "args": {}}).encode(), {"Content-Type": "application/json", **headers})
+        r = conn.getresponse()
+        got = r.status, json.loads(r.read() or b"{}")
+        conn.close()
+        return got
+
+    def test_only_its_own_key_opens_the_tools_and_nothing_else(self) -> None:
+        self.assertEqual(self.post({mcp.HEADER: self.app.agent})[0], 200)
+        for headers in ({}, {mcp.HEADER: "x"}, {mcp.HEADER: self.app.handover}, {mcp.HEADER: self.app.token}, {server.TOKEN_HEADER: self.app.token},
+                        {mcp.HEADER: self.app.agent, "Origin": "http://127.0.0.1:%d" % self.httpd.port}, {mcp.HEADER: self.app.agent, "Origin": "http://evil.example"}, {mcp.HEADER: self.app.agent, "Host": "evil.example"}):
+            self.assertEqual(self.post(headers)[0], 403, headers)
+        for path in ("/api/chat/decide", "/api/settings", "/api/quit", "/api/handover"):              # the key is good for the tools only
+            self.assertEqual(self.post({mcp.HEADER: self.app.agent}, path, {"name": "agent_on", "value": True})[0], 403, path)
+        page = http.client.HTTPConnection("127.0.0.1", self.httpd.port, timeout=10)
+        page.request("GET", "/")
+        self.assertNotIn(self.app.agent.encode(), page.getresponse().read())
+        page.close()
+
+    def test_claude_code_s_side_from_end_to_end(self) -> None:
+        handover.note(self.httpd.port, self.app.handover, self.app.agent)
+        asked = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}, {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                 {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "status", "arguments": {}}},
+                 {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "nothing"}}, {"jsonrpc": "2.0", "id": 5, "method": "resources/list"}]
+        out = io.BytesIO()
+        mcp.serve(io.BytesIO(b"".join(json.dumps(m).encode() + b"\n" for m in asked) + b"not json\n"), out)
+        got = {m["id"]: m for m in map(json.loads, out.getvalue().splitlines())}
+        self.assertEqual(got[1]["result"]["protocolVersion"], "2025-06-18")
+        self.assertEqual(len(got[2]["result"]["tools"]), len(agentdefs.TOOLS))
+        self.assertFalse(got[3]["result"]["isError"])
+        self.assertIn('"mods":7', got[3]["result"]["content"][0]["text"])
+        self.assertEqual((got[4]["error"]["code"], got[5]["error"]["code"], got[None]["error"]["code"]), (-32602, -32601, -32700))
+
+    def test_with_no_modtrap_running_it_says_so(self) -> None:
+        self.assertEqual(mcp.ask("status", {}), {"text": mcp.CLOSED, "error": True})
+
+    def test_the_page_s_own_way_to_the_chat(self) -> None:
+        mine = {server.TOKEN_HEADER: self.app.token, "Origin": "http://127.0.0.1:%d" % self.httpd.port}
+        self.assertEqual(self.post(mine, "/api/chat/model", {"model": "opus"})[0], 200)
+        self.assertEqual(self.api.chat.model, "opus")
+        self.assertEqual(self.post(mine, "/api/chat/model", {"model": "--dangerous"})[0], 400)
+        self.assertEqual(self.post(mine, "/api/chat/anything", {})[0], 400)
+        self.assertEqual(self.post({"Origin": mine["Origin"]}, "/api/chat/stop", {})[0], 403)
+
+
+class TheWorkshop(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+        self.root = self.dir / "program"
+        for name in ("__init__.py", "version.py", "agent.py", "page/app.js"):
+            fx.write(self.root / name, "x = 1\ny = 1\n")
+        fx.write(self.root / "version.json", json.dumps({"version": "0.3.98", "mark": version.code_mark(self.root)}))
+        self.w = workshop.Workshop(self.root, self.dir / "home")
+
+    def program(self) -> dict[str, bytes]:
+        return {str(p): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+
+    def test_a_change_is_made_in_the_copy_only(self) -> None:
+        before = self.program()
+        self.assertIsNone(self.w.public())
+        self.w.edit("agent.py", "x = 1", "x = 2")
+        self.w.new("modtrap/extra.py", "z = 3\n")
+        self.assertEqual(self.program(), before)
+        got = self.w.public()
+        self.assertEqual(got["files"], [{"file": "agent.py", "what": "changed"}, {"file": "extra.py", "what": "new"}])
+        self.assertEqual((got["guards"], got["faults"], got["stale"], got["from"]), (["agent.py"], [], False, "0.3.98"))
+        self.assertIn("-x = 1\n+x = 2\n", self.w.diff())
+        self.w.discard("agent.py")
+        self.assertNotIn("x = 2", self.w.diff())
+        self.w.discard()
+        self.assertEqual((self.w.diff(), self.w.public()), ("", None))
+
+    def test_what_it_refuses(self) -> None:
+        for act in (lambda: self.w.edit("agent.py", "= 1", "= 2"), lambda: self.w.edit("agent.py", "nowhere", "x"), lambda: self.w.new("agent.py", "x"), lambda: self.w.text("../agent.py"),
+                    lambda: self.w.new("C:/x.py", "x"), lambda: self.w.new(".hidden/x.py", "x"), lambda: self.w.new("x.exe", "x"), lambda: self.w.new("version.json", "{}"), lambda: self.w.text("nothing.py")):
+            with self.assertRaises(workshop.Refused):
+                act()
+
+    def test_a_change_made_on_an_older_modtrap_is_not_put_in(self) -> None:
+        self.w.edit("agent.py", "x = 1", "x = 2")
+        fx.write(self.root / "page/app.js", "newer\n")
+        self.w._seen = None
+        self.assertTrue(self.w.public()["stale"])
+        with self.assertRaises(workshop.Refused):
+            self.w.pack(self.dir / "out.zip", self.dir / "package")
+        with self.assertRaises(workshop.Refused):
+            self.w.edit("agent.py", "x = 2", "x = 3")
+
+    def test_packed_it_is_a_release_file_modtrap_s_own_update_takes(self) -> None:
+        with self.assertRaises(workshop.Refused):
+            self.w.pack(self.dir / "out.zip", self.dir / "package")                # no change
+        self.w.edit("agent.py", "x = 1", "x = (")
+        with self.assertRaises(workshop.Refused):
+            self.w.pack(self.dir / "out.zip", self.dir / "package")                # it does not compile
+        self.w.edit("agent.py", "x = (", "x = 2")
+        package = self.dir / "package"
+        fx.write(package / "ModTrap.exe", b"an invented program")
+        fx.write(package / "app" / "ModTrap.cmd", b"an invented script")
+        fx.write(package / "python" / "python.exe", b"an invented program")
+        for p in list(self.root.rglob("*")):
+            if p.is_file():
+                fx.write(package / selfupdate.PROGRAM / p.relative_to(self.root), p.read_bytes())
+        with mock.patch.object(selfupdate, "read", lambda path: None):              # its own tests hold what a whole package needs
+            new = self.w.pack(self.dir / "out.zip", package)
+        self.assertEqual(new, "0.3.98.1")
+        self.assertEqual(version.raised(new), "0.3.98.2")
+        with zipfile.ZipFile(self.dir / "out.zip") as z:
+            lead = selfupdate.TOP + "/" + selfupdate.PROGRAM + "/"
+            self.assertEqual(z.read(lead + "agent.py"), b"x = 2\ny = 1\n")
+            self.assertEqual(json.loads(z.read(lead + "version.json"))["version"], new)
+            self.assertIn(selfupdate.TOP + "/app/ModTrap.cmd", z.namelist())
+            self.assertNotIn(selfupdate.TOP + "/python/python.exe", z.namelist())   # the Python inside a package stays as it is
+
+
+class TheChat(Base):
+    def setUp(self) -> None:
+        super().setUp()
+        self.said = self.dir / "claude.log"
+        os.environ["FAKE_CLAUDE_LOG"] = str(self.said)
+        self.addCleanup(os.environ.pop, "FAKE_CLAUDE_LOG", None)
+        self.api.chat.finder = lambda: ([sys.executable, str(Path(__file__).with_name("fake_claude.py"))], "")
+
+    def send(self, text: str) -> list[dict]:
+        self.api.chat.send(text)
+        self.until(lambda: not self.api.chat.going)
+        return self.api.chat.public()["rows"]
+
+    def starts(self) -> list[dict]:
+        return [json.loads(x) for x in self.said.read_text(encoding="utf-8").splitlines()]
+
+    def test_a_message_and_its_answer(self) -> None:
+        rows = self.send("hello there")
+        self.assertEqual([(r["who"], r["text"]) for r in rows], [("you", "hello there"), ("claude", "Let me look."), ("tool", ""), ("claude", "You said: hello there")])
+        self.assertTrue(all(not r.get("going") for r in rows))
+        self.send("and more")
+        one, two = self.starts()
+        self.assertNotIn("--resume", one["args"])
+        self.assertEqual(two["args"][two["args"].index("--resume") + 1], "11111111-2222-4333-8444-555555555555")
+        self.assertNotIn("hello", " ".join(one["args"]))                               # the message goes on the standard input
+        self.assertEqual(list(Path(one["cwd"]).iterdir()), [])                         # it runs where nothing is
+
+    def test_what_claude_code_may_do_is_modtrap_s_tools_alone(self) -> None:
+        self.send("one")
+        self.api.settings_set({"name": "agent_web", "value": True})
+        self.send("two")
+        one, two = self.starts()
+
+        def after(s: dict, name: str) -> str:
+            return s["args"][s["args"].index(name) + 1]
+        self.assertEqual((after(one, "--tools"), after(one, "--allowedTools"), after(one, "--permission-mode")), ("", "mcp__modtrap__*", "dontAsk"))
+        self.assertEqual((after(two, "--tools"), after(two, "--allowedTools")), ("WebSearch", "mcp__modtrap__*,WebSearch"))
+        for word in ("--strict-mcp-config", "--disable-slash-commands"):
+            self.assertIn(word, one["args"])
+        self.assertFalse([a for s in (one, two) for a in s["args"] if "dangerously" in a or "bypass" in a.lower()])
+        self.assertEqual(one["env"]["CLAUDE_CODE_DISABLE_CLAUDE_MDS"], "1")
+        bridge = json.loads((paths.home() / "chat" / "bridge.json").read_text(encoding="utf-8"))
+        self.assertEqual(list(bridge["mcpServers"]), ["modtrap"])
+        self.assertNotIn("key", json.dumps(bridge).lower())
+
+    def test_what_goes_wrong_is_said_plainly(self) -> None:
+        self.assertIn("a fault of its own", self.send("silent")[-1]["text"])
+        t = time.monotonic()
+        self.assertEqual(self.send("login")[-1]["text"], chat.LOGIN)
+        self.assertLess(time.monotonic() - t, 15)
+        self.api.chat.sid = "x"
+        self.assertIn("begins anew", self.send("lost")[-1]["text"])
+        self.assertEqual(self.api.chat.sid, "")
+        rows = self.send("toolfault")
+        self.assertTrue(next(r for r in rows[-3:] if r["who"] == "tool")["bad"])
+        self.api.chat.finder = lambda: ([], "not here")
+        self.api.chat.found(True)
+        with self.assertRaisesRegex(Bad, "not here"):
+            self.api.chat.send("hello")
+        self.assertFalse(self.api.chat.public()["ready"])
+
+    def test_stop_ends_it_and_one_at_a_time(self) -> None:
+        self.api.chat.send("wait")
+        with self.assertRaises(Bad):
+            self.api.chat.send("another")
+        with self.assertRaises(Bad):
+            self.api.chat.new()
+        self.assertEqual(self.api.in_hand(), "an answer of Claude's")
+        self.assertNotIn("Claude", json.dumps(self.api.working()))                       # it does not hold back the page's own buttons
+        self.api.chat.do("stop", {})
+        self.until(lambda: not self.api.chat.going, 10)
+        self.assertEqual(self.api.chat.public()["rows"][-1]["text"], "Stopped.")
+
+    def test_switching_off_ends_what_goes(self) -> None:
+        self.api.chat.send("wait")
+        self.api.settings_set({"name": "agent_on", "value": False})
+        self.until(lambda: not self.api.chat.going, 10)
+
+    def test_it_is_the_session_s_and_only_what_is_new_is_told(self) -> None:
+        self.send("hello")
+        got = self.api.chat.public()
+        self.assertEqual(self.api.chat.public(got["rev"])["rows"], [])
+        again = chat.Chat(self.api, self.api.agent)
+        self.assertEqual([r["text"] for r in again.public()["rows"]], [r["text"] for r in got["rows"]])
+        self.assertEqual(again.sid, self.api.chat.sid)
+        self.api.chat.new()
+        self.assertEqual((self.api.chat.public()["rows"], self.api.chat.sid), ([], ""))
+        self.assertGreater(self.api.chat.epoch, got["epoch"])
+
+    def test_the_round_is_told_little(self) -> None:
+        self.send("hello")
+        self.assertEqual(self.api.state()["chat"], {"on": True, "going": False, "waiting": 0})
+
+    def test_from_its_source_folder_nothing_is_put_in_place(self) -> None:
+        with self.assertRaises(Bad):
+            self.api.chat.do("work/apply", {})
+
+    def test_the_line_for_the_owner_s_own_window_holds_no_key(self) -> None:
+        line = self.api.chat.do("terminal", {})[0]["command"]
+        self.assertTrue(line.startswith("claude mcp add modtrap --scope user "))
+        self.assertIn("-m modtrap mcp", line)
+
+
+if __name__ == "__main__":
+    unittest.main()

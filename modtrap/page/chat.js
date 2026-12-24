@@ -1,0 +1,266 @@
+// The Chat tab (MT111, DESIGN§63): the owner's own Claude Code, with ModTrap's tools. Shares app.js's helpers.
+// Everything Claude, a mod or a log says is put on the page as text, never as markup.
+const chat = { rev: 0, epoch: null, rows: new Map(), d: null, timer: 0, busy: false, asksText: "", sideText: "", waited: 0, sending: false };
+const CHAT_FIRST = [
+  "What is ModTrap doing right now, and is anything wrong with this modlist?",
+  "Read my crash logs: how many different crashes are there, and what is behind the latest one?",
+  "Which SKSE plugins did not load at the last start, and why?",
+  "Go through the health findings and tell me which three matter most.",
+  "Look through ModTrap's own log for errors. Is there something in ModTrap itself to fix?",
+];
+
+// --- Claude's text, its simple markdown made into elements ---------------------------------------------------------------
+function chatInline(text) {
+  const out = [], rx = /(`[^`\n]+`)|(\*\*[^*\n]+(?:\*[^*\n]+)*\*\*)|(?<![\w*])(\*[^*\s][^*\n]*\*)(?![\w*])/g;
+  let at = 0;
+  for (const m of text.matchAll(rx)) {
+    if (m.index > at) out.push(text.slice(at, m.index));
+    if (m[1]) out.push(el("code", { text: m[1].slice(1, -1) }));
+    else if (m[2]) out.push(el("strong", {}, ...chatInline(m[2].slice(2, -2))));
+    else out.push(el("em", {}, ...chatInline(m[3].slice(1, -1))));
+    at = m.index + m[0].length;
+  }
+  if (at < text.length) out.push(text.slice(at));
+  return out;
+}
+function chatMarkdown(text) {
+  const out = [], lines = String(text).replace(/\r/g, "").split("\n");
+  const cells = (l) => l.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
+  const item = /^(\s*)([-*+]|\d{1,3}[.)])\s+(.*)$/;
+  let i = 0;
+  while (i < lines.length) {
+    const l = lines[i];
+    if (/^\s*```/.test(l)) {
+      const code = [];
+      for (i++; i < lines.length && !/^\s*```/.test(lines[i]); i++) code.push(lines[i]);
+      i++;
+      const words = code.join("\n");
+      out.push(el("div", { class: "chat-code" }, copyButton(words, "The lines are"), el("pre", { text: words })));
+      continue;
+    }
+    if (!l.trim()) { i++; continue; }
+    const h = /^(#{1,6})\s+(.*)$/.exec(l);
+    if (h) { out.push(el("h3", {}, ...chatInline(h[2]))); i++; continue; }
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) { out.push(el("hr")); i++; continue; }
+    if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+      const head = cells(l), rows = [];
+      for (i += 2; i < lines.length && /^\s*\|/.test(lines[i]); i++) rows.push(cells(lines[i]));
+      out.push(el("div", { class: "chat-table" }, el("table", { class: "plain" }, el("thead", {}, el("tr", {}, ...head.map((c) => el("th", {}, ...chatInline(c))))),
+        el("tbody", {}, ...rows.map((r) => el("tr", {}, ...head.map((_c, k) => el("td", {}, ...chatInline(r[k] || "")))))))));
+      continue;
+    }
+    if (item.test(l)) {
+      const stack = [];
+      while (i < lines.length && lines[i].trim()) {
+        const m = item.exec(lines[i]);
+        if (!m) {                                                   // a line that goes on with the entry above
+          if (/^\s*```/.test(lines[i]) || !stack.length) break;
+          stack[stack.length - 1].last.append(" ", ...chatInline(lines[i].trim()));
+          i++;
+          continue;
+        }
+        const deep = m[1].length;
+        while (stack.length > 1 && stack[stack.length - 1].deep > deep) stack.pop();
+        const li = el("li", {}, ...chatInline(m[3]));
+        const now = stack[stack.length - 1];
+        if (!now || deep > now.deep + 1) {
+          const list = el(/\d/.test(m[2]) ? "ol" : "ul", {}, li);
+          if (now) now.last.append(list); else out.push(list);
+          stack.push({ deep, list, last: li });
+        } else { now.list.append(li); now.last = li; }
+        i++;
+      }
+      continue;
+    }
+    if (/^\s*>/.test(l)) {
+      const said = [];
+      for (; i < lines.length && /^\s*>/.test(lines[i]); i++) said.push(lines[i].replace(/^\s*>\s?/, ""));
+      out.push(el("blockquote", {}, ...chatInline(said.join(" "))));
+      continue;
+    }
+    const para = [];
+    for (; i < lines.length && lines[i].trim() && !/^\s*(```|#{1,6}\s|>|\|.*\|\s*$)/.test(lines[i]) && !(para.length && item.test(lines[i])); i++) para.push(lines[i].trim());
+    if (!para.length) { para.push(l.trim()); i++; }
+    out.push(el("p", {}, ...chatInline(para.join(" "))));
+  }
+  return out;
+}
+
+// --- the conversation ------------------------------------------------------------------------------------------------------
+function chatRow(r) {
+  if (r.who === "tool")
+    return el("div", { class: "chat-tool" + (r.bad ? " bad" : "") + (r.going ? " going" : ""), title: r.text || "" }, el("span", { class: r.going ? "spinner small" : "chat-mark", "aria-hidden": "true", text: r.going ? "" : r.bad ? "×" : "✓" }),
+      el("span", { text: "Claude " + r.tool }), r.given ? el("span", { class: "dim mono", text: r.given }) : null, r.bad && r.text ? el("span", { class: "chat-why", text: r.text }) : null);
+  if (r.who === "note") return el("div", { class: "chat-note" + (r.bad ? " bad" : ""), text: r.text });
+  const mine = r.who === "you";
+  return el("div", { class: "chat-said " + (mine ? "you" : "claude") }, el("div", { class: "chat-who", text: (mine ? "You" : "Claude") + (r.t ? " · " + r.t : "") }),
+    el("div", { class: "chat-text" }, ...(mine ? [el("p", { class: "chat-plain", text: r.text })] : chatMarkdown(r.text))));
+}
+async function chatPoll() {
+  if (chat.busy || state.quit) return;
+  chat.busy = true;
+  clearTimeout(chat.timer);
+  try {
+    let d = await call("/api/chat?after=" + chat.rev);
+    if (d.epoch !== chat.epoch) {                                   // another session's chat, or a new one: from its beginning
+      if (chat.rev) d = await call("/api/chat?after=0");
+      chat.epoch = d.epoch;
+      chat.rows.clear();
+      $("chat-rows").replaceChildren();
+    }
+    chat.rev = d.rev;
+    chat.d = d;
+    chatShow(d);
+  } catch (e) { $("chat-state").textContent = e.message; }
+  chat.busy = false;
+  // While Claude writes, the tab asks for itself; else ModTrap's own round says when there is something new.
+  if (chat.d && (chat.d.going || chat.d.waiting) && state.tab === "chat" && !state.quit) chat.timer = setTimeout(chatPoll, 450);
+}
+function chatShow(d) {
+  const box = $("chat-rows"), low = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  $("chat-welcome").hidden = d.on;
+  $("chat-talk").hidden = !d.on;
+  for (const id of ["chat-model-box", "chat-web-box", "chat-new", "chat-off"]) $(id).hidden = !d.on;
+  for (const r of d.rows) {
+    const e = chatRow(r), was = chat.rows.get(r.id);
+    if (was) was.replaceWith(e); else box.append(e);
+    chat.rows.set(r.id, e);
+  }
+  const empty = d.on && !chat.rows.size;
+  $("chat-first").hidden = !empty;
+  $("chat-state").textContent = !d.on ? "off" : !d.ready ? "Claude Code was not found" : d.going ? (d.waiting ? "waits for your answer below" : "is at work…") : "ready";
+  $("chat-missing").hidden = !d.on || d.ready;
+  $("chat-missing-why").textContent = d.why || "";
+  $("chat-send").hidden = d.going;
+  $("chat-send").disabled = !d.ready || chat.sending;
+  $("chat-stop").hidden = !d.going;
+  const model = $("chat-model");
+  if (!model.options.length) model.append(...d.models.map((m) => el("option", { value: m, text: m ? m[0].toUpperCase() + m.slice(1) : "Claude Code's own choice" })));
+  if (document.activeElement !== model) model.value = d.model;
+  $("chat-web").checked = d.web;
+  chatAsks(d);
+  chatSide(d);
+  if (low) box.scrollTop = box.scrollHeight;
+}
+
+// --- what waits for the owner ------------------------------------------------------------------------------------------------
+const ASK_WORDS = { allowed: "you allowed it: it is being done", refused: "you refused", late: "nobody answered: nothing was done", stopped: "stopped: nothing was done", done: "done", failed: "allowed, but it did not work" };
+function chatAsks(d) {
+  const now = d.asks.filter((a) => a.state === "waiting"), last = d.asks.filter((a) => a.state !== "waiting").slice(-1);
+  const text = JSON.stringify([now, last, mo2Open()]);
+  if (text === chat.asksText) return;
+  chat.asksText = text;
+  $("chat-asks").replaceChildren(...now.map((a) => {
+    const blocked = a.lists && mo2Open();
+    const yes = el("button", { type: "button", class: "primary", text: a.button, disabled: blocked }), no = el("button", { type: "button", text: "Refuse" });
+    const say = async (allow) => {
+      yes.disabled = no.disabled = true;
+      try { await api("/api/chat/decide", { id: a.id, allow }); } catch (e) { toast(e.message); }
+      chatPoll();
+    };
+    yes.addEventListener("click", () => say(true));
+    no.addEventListener("click", () => say(false));
+    return el("div", { class: "card warn chat-ask", role: "alert" }, el("h2", { text: a.title + "?" }),
+      ...a.warnings.map((w) => el("p", { class: w.level === "bad" ? "badnum" : "would-needs", text: w.text })),
+      el("ul", {}, ...a.lines.map((x) => el("li", { text: x })), a.more ? el("li", { class: "dim", text: "and " + a.more + " more" }) : null),
+      a.why ? el("p", { class: "dim" }, "Claude's reason: ", el("em", { text: a.why })) : null,
+      blocked ? el("p", { class: "would-needs", text: "MO2 is open on this modlist: close it first (the chip above does that)." }) : null,
+      el("div", { class: "actions" }, yes, no));
+  }), ...(now.length ? [] : last.map((a) => el("p", { class: "dim small", text: a.title + ": " + ASK_WORDS[a.state] + (a.result ? ". " + a.result : "") }))));
+}
+
+// --- beside the conversation: a change to ModTrap, Claude's memory, the owner's own window -----------------------------------
+function chatSide(d) {
+  const text = JSON.stringify([d.on, d.workshop, d.notes, d.package, d.going]);
+  if (text === chat.sideText) return;
+  chat.sideText = text;
+  const parts = [], w = d.workshop;
+  if (w) {
+    const see = el("button", { type: "button", text: "See the change" }), copy = el("button", { type: "button", text: "Copy the change" }), drop = el("button", { type: "button", text: "Discard it" });
+    const put = el("button", { type: "button", class: "primary", text: "Put it in place…", disabled: !!w.faults.length || w.stale || d.going });
+    see.addEventListener("click", async () => {
+      try { await modalBox("What Claude changed in its copy of ModTrap", { yes: "Close", only: true, nodes: [chatDiff((await api("/api/chat/work/diff", {})).diff)], wide: true }); } catch (e) { toast(e.message); }
+    });
+    copy.addEventListener("click", async () => { try { await copyText((await api("/api/chat/work/diff", {})).diff, "The change is"); } catch (e) { toast(e.message); } });
+    drop.addEventListener("click", async () => {
+      if (!await confirmBox("Discard Claude's change to ModTrap? The ModTrap you use is not touched by this.", "Discard it", "Keep it")) return;
+      try { await api("/api/chat/work/discard", {}); } catch (e) { toast(e.message); }
+      chatPoll();
+    });
+    put.addEventListener("click", async () => {
+      if (!await confirmBox("Put this change into the ModTrap you use?\n\nIt is code Claude wrote, and it runs with everything ModTrap may do on this PC. Look at the change first; if anything in it is not clear to you, ask Claude, or hand the change to whoever looks after ModTrap instead.\n\nModTrap keeps the version you have aside, checks that the new one starts, puts the old one back if it does not, and starts again.", "Put it in place", "Not now")) return;
+      try { await api("/api/chat/work/apply", {}); toast("ModTrap starts again with the change in it."); } catch (e) { toast(e.message); }
+    });
+    parts.push(el("div", { class: "card warn" }, el("h2", { text: "A change to ModTrap itself" }),
+      el("p", { class: "dim", text: "Claude wrote it in a copy, made from version " + w.from + ". The ModTrap you use is as it was." }),
+      el("ul", {}, ...w.files.map((f) => el("li", {}, el("span", { class: "mono", text: f.file }), " " + f.what))),
+      w.guards.length ? el("p", { class: "would-needs", text: "It touches parts that keep your modlist and your privacy safe: " + w.guards.join(", ") + "." }) : null,
+      w.faults.length ? el("p", { class: "badnum", text: "It does not compile yet: " + w.faults[0] }) : null,
+      w.stale ? el("p", { class: "would-needs", text: "ModTrap was updated since: this change is to be made anew." }) : null,
+      el("div", { class: "actions chat-wrap" }, see, copy, d.package ? put : null, drop),
+      d.package ? null : el("p", { class: "dim small", text: "This ModTrap runs from its source folder, so the change is copied and applied there." })));
+  }
+  parts.push(el("details", { class: "chat-more" }, el("summary", { text: "What Claude can see and do here" }),
+    el("ul", {}, el("li", { text: "It reads, through ModTrap: the modlist, its plugins and records, settings files of mods, ModTrap's log and history, Skyrim's crash, SKSE and Papyrus logs, MO2's logs, and which plugins your saves need." }),
+      el("li", { text: "Your folders' paths, your Windows name, this PC's name, e-mail addresses, keys and passwords are taken out before anything is given to it. Names of mods and plugins stay." }),
+      el("li", { text: "It changes nothing by itself. Enabling, moving, undoing, a dry run or an update check are shown here first and wait for your Allow." }),
+      el("li", { text: "It has no other tools: it cannot open files, run commands or go on the web (but for a web search, if you tick it above)." }))));
+  if (d.notes) {
+    const clear = el("button", { type: "button", text: "Clear these" });
+    clear.addEventListener("click", async () => {
+      if (!await confirmBox("Clear what Claude keeps in mind about this modlist?", "Clear", "Keep")) return;
+      try { await api("/api/chat/notes/clear", {}); } catch (e) { toast(e.message); }
+      chatPoll();
+    });
+    parts.push(el("details", { class: "chat-more" }, el("summary", { text: "What Claude keeps in mind about this modlist" }), el("div", { class: "chat-text small" }, ...chatMarkdown(d.notes)), clear));
+  }
+  const line = el("button", { type: "button", text: "Copy the command" });
+  line.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText((await api("/api/chat/terminal", {})).command); toast("Copied. It holds this PC's folders: paste it in your own terminal only."); } catch (e) { toast(e.message); }
+  });
+  parts.push(el("details", { class: "chat-more" }, el("summary", { text: "Use the same tools in your own Claude Code window" }),
+    el("p", { class: "dim", text: "One command, pasted once into a terminal, gives the Claude Code you use there ModTrap's tools too, while ModTrap is running. What acts still waits here for your Allow. A Claude Code with its own leave to run commands can do more on this PC than this chat can; that leave is yours to give there." }), line));
+  $("chat-side").replaceChildren(...parts);
+}
+function chatDiff(text) {
+  return el("pre", { class: "terminal chat-diff" }, ...String(text).split("\n").map((l) =>
+    el("span", { class: /^(\+\+\+|---)/.test(l) ? "file" : l[0] === "+" ? "add" : l[0] === "-" ? "del" : l[0] === "@" ? "at" : "", text: l + "\n" })));
+}
+
+// --- the round's word, and the presses ---------------------------------------------------------------------------------------
+function chatTick(c) {
+  if (!c) return;
+  const dot = $("chat-dot");
+  dot.hidden = !(c.going || c.waiting);
+  dot.className = "live-dot" + (c.waiting ? " yours" : "");
+  dot.title = c.waiting ? "Claude asks for your Allow" : "Claude is at work";
+  if (c.waiting > chat.waited && state.tab !== "chat") toast("Claude asks for your Allow: see the Chat tab.");
+  chat.waited = c.waiting;
+  if (state.tab === "chat") chatPoll();
+}
+async function chatSend(text) {
+  if (chat.sending || !text.trim()) return;
+  chat.sending = true;
+  $("chat-send").disabled = true;
+  try { await api("/api/chat/send", { text }); $("chat-input").value = ""; $("chat-rows").scrollTop = $("chat-rows").scrollHeight; } catch (e) { toast(e.message); }
+  chat.sending = false;
+  chatPoll();
+}
+async function chatSwitch(on) {
+  try { state.settings = await api("/api/settings", { name: "agent_on", value: on }); renderSettings(); } catch (e) { toast(e.message); }
+  chatPoll();
+}
+$("chat-form").addEventListener("submit", (ev) => { ev.preventDefault(); if (!(chat.d && chat.d.going)) chatSend($("chat-input").value); });
+$("chat-input").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); $("chat-form").requestSubmit(); } });
+$("chat-stop").addEventListener("click", async () => { try { await api("/api/chat/stop", {}); } catch (e) { toast(e.message); } chatPoll(); });
+$("chat-new").addEventListener("click", async () => {
+  if (chat.rows.size && !await confirmBox("Begin a new chat? This one is no longer shown. What Claude keeps in mind about the modlist stays.", "New chat", "Go on with this one")) return;
+  try { await api("/api/chat/new", {}); } catch (e) { toast(e.message); }
+  chatPoll();
+});
+$("chat-on").addEventListener("click", () => chatSwitch(true));
+$("chat-off").addEventListener("click", () => chatSwitch(false));
+$("chat-look").addEventListener("click", async () => { try { await api("/api/chat/look", {}); } catch (e) { toast(e.message); } chatPoll(); });
+$("chat-model").addEventListener("change", async () => { try { await api("/api/chat/model", { model: $("chat-model").value }); } catch (e) { toast(e.message); } });
+$("chat-web").addEventListener("change", async () => { try { state.settings = await api("/api/settings", { name: "agent_web", value: $("chat-web").checked }); renderSettings(); } catch (e) { toast(e.message); } chatPoll(); });
+$("chat-first-list").append(...CHAT_FIRST.map((q) => { const b = el("button", { type: "button", text: q }); b.addEventListener("click", () => chatSend(q)); return b; }));

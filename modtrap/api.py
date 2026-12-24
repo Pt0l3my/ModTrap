@@ -23,7 +23,7 @@ from . import (NAME, VERSION, adding, browse, dryrun, fomod, instance, locate, l
                savelog, sessions, steps, toolrun, tools, unpack)
 from . import console, downloads, dupes, evaluate, loadcheck, modcols, modweb, plugingroups, process, toolcheck, selfupdate, startlink, tabback, updater, updating, version
 from . import updates as updates_mod
-from . import gamever, judged, mo2plugin, places, seen
+from . import agent as agent_mod, gamever, judged, mo2plugin, places, seen
 from .server import Bad
 
 
@@ -136,6 +136,8 @@ SETTINGS = {
     "quit_with_page": True,    # ModTrap closes when its page is closed, with nothing in hand (MT64)
     "start_from_page": True,   # a link of ModTrap's own kind starts ModTrap.exe, so that a page brought back can start it (MT64)
     "console_window": False,   # ModTrap's own console window is shown, minimised; off: it is hidden, its lines being on the page (MT63)
+    "agent_on": False,         # Claude Code may use ModTrap's tools: the Chat tab, and the owner's own Claude Code window (MT111)
+    "agent_web": False,        # and may search the web while it answers on the Chat tab (MT111)
     "mod_pictures": True,      # a mod's pop-up shows the picture its page opens with, fetched from its site (MT62)
 }
 
@@ -202,6 +204,8 @@ class Api:
         self._waits: dict[str, object] = {}     # a page's mark -> its waiting question that stands (MT101)
         self.poll = 1.0
         self.store = sessions.Store()
+        self.agent = agent_mod.Agent(self)      # ModTrap's tools for Claude Code (MT111)
+        self._chat = None                       # the Chat tab, made when it is first asked for
         self.session: sessions.Session | None = None
         self.log_epoch = 0                     # goes up when the log is replaced: the page then reads it afresh
         self.on_quit: Callable[[], None] | None = None
@@ -371,6 +375,9 @@ class Api:
         if self._busy() and self.job is not None:
             self.job.stop()
         log.info("ModTrap is closing; the session is saved")
+        if self._chat is not None:
+            self._chat.close()
+        self.agent.asks.stop()
         self.save_log()
         self._no_wait.set()
         return {"quit": True}, self.on_quit
@@ -385,6 +392,8 @@ class Api:
             return "a tool's run"
         if self._listscan["state"] == "going":
             return "a scan of the modlist"
+        if self._chat is not None and self._chat.going:
+            return "an answer of Claude's"
         try:
             work = self.working()
         except Exception:
@@ -398,6 +407,19 @@ class Api:
             return None
         log.info("%s: ModTrap saves its session and closes. Started again, it is back where it was", why[:1].upper() + why[1:])
         return self.quit({})[1]
+
+    # --- Claude Code: the Chat tab and the tools (MT111, DESIGN§63) ------------------------------------------------------
+
+    @property
+    def chat(self):
+        with self._lock:
+            if self._chat is None:
+                from . import chat
+                self._chat = chat.Chat(self, self.agent)
+            return self._chat
+
+    def agent_call(self, body: dict) -> dict:
+        return self.agent.call(body)
 
     def handover(self) -> tuple[dict, Callable[[], None] | None]:
         """Another start of ModTrap on this PC takes over (WHY§68): this one saves and closes, unless it is in the
@@ -3140,6 +3162,8 @@ class Api:
         out["recent"] = [r for r in settings.get("recent", []) if isinstance(r, str) and r][:8]
         out["log_epoch"] = self.log_epoch
         out["working"] = self.working()
+        # Without the count of what was written: the Chat tab asks for that itself, and every word would else be news here.
+        out["chat"] = {"on": self.agent.on(), "going": self._chat is not None and self._chat.going, "waiting": self.agent.asks.waiting()}
         every = self.store.all()
         live = [x for x in every if x.status != sessions.FINISHED]
         done = [x for x in every if x.status == sessions.FINISHED][-10:]
@@ -3332,6 +3356,10 @@ class Api:
             console.show(console.MINIMISED if value else console.HIDE)
         if name == "start_from_page":
             self.start_link(value)
+        if name == "agent_on" and not value:                        # switched off: what is going ends, what waits is let go
+            self.agent.asks.stop()
+            if self._chat is not None:
+                self._chat.stop()
         return now
 
     def tools_made(self) -> dict:
@@ -3496,6 +3524,12 @@ class Api:
                          "folder": str(downloads.folder()), "own": downloads.folder() == paths.home() / "downloads"}
         if path == "/api/history":
             return 200, self.history_events()
+        if path == "/api/chat":
+            try:
+                after = int(query.get("after", "0"))
+            except ValueError:
+                after = 0
+            return 200, self.chat.public(after)
         if path == "/api/log":
             try:
                 after = int(query.get("after", "0"))
@@ -3524,6 +3558,9 @@ class Api:
                 raise Bad(STALE_MO2)
         if path == "/api/settings":
             return 200, self.settings_set(body), None
+        if path.startswith("/api/chat/"):
+            answer, after = self.chat.do(path[len("/api/chat/"):], body)
+            return 200, answer, after
         if path.startswith("/api/updates/"):
             return 200, self.updates_do(path[len("/api/updates/"):], body), None
         if path.startswith("/api/updater/") or path == "/api/downloads/folder":

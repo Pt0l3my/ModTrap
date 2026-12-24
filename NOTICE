@@ -12,6 +12,9 @@ ModTrap is our own code under the MIT licence (LICENSE).
   No xEdit code or script is copied or bundled; ModTrap's scripts (modtrap/xedit/*.pas) are our own, written
   from scratch against xEdit's scripting functions, under ModTrap's MIT licence.
 
+- Claude Code (Anthropic's, under its own terms). For the Chat tab ModTrap starts the owner's own installed and signed-in
+  copy, once for each message. Nothing of it is copied or bundled.
+
 - 7-Zip (LGPL-2.1-or-later, with the unRAR restriction on its RAR code). ModTrap starts the owner's own installed
   copy to unpack a dropped .7z or .rar archive. No 7-Zip code is copied or bundled; a .zip is read with Python's
   own standard library.
@@ -37,6 +40,9 @@ lines, and is our own code.
 Wrye Bash, Synthesis, ParallaxGen (each GPL-3.0), DynDOLOD and the JVCL script engine inside xEdit (MPL 1.1) were
 read to learn how they name and mark their output, or which script constructs they accept (docs/research). Nothing
 of them is copied: ModTrap keeps only names, marks and facts, as data and notes.
+
+Concord (GPL-3.0-or-later, github.com/Dopem00/Concord) gave the idea of a chat with tools for a modlist. ModTrap's tools
+are written from its public description; its source was not opened, and nothing of it is copied.
 
 3. Dependencies
 ---------------

@@ -1,0 +1,630 @@
+"""What each tool for Claude Code does (MT111, MT113, DESIGN§63 and DESIGN§64). Each takes the arguments already checked
+against its schema and gives back a text or plain data; agent.py cleans and cuts it. They read through the same calls
+as the page, and what acts goes through the same endpoints, after the owner's Allow."""
+
+from __future__ import annotations
+
+import difflib
+import hashlib
+import json
+import os
+import re
+import time
+from pathlib import Path
+
+from . import adding, agent as agent_mod, crashlogs, dllcheck, dupes, gamelogs, logbook, modfiles, paths, plugin, saves
+from .instance import fold
+
+ToolError = agent_mod.ToolError
+NOTES_CAP = 60_000
+READY_WAIT = 180.0
+
+
+def _limit(args: dict, default: int, most: int) -> int:
+    return max(1, min(int(args.get("limit", default)), most))
+
+
+def _when(t: float) -> str:
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(t))
+
+
+def _near(name: str, names: list[str]) -> str:
+    """Names like the one asked for, for a second try."""
+    low = name.lower()
+    hits = [n for n in names if low in n.lower()][:8] or difflib.get_close_matches(name, names, 6, 0.55)
+    return "; names like it: " + ", ".join("“%s”" % n for n in hits) if hits else ""
+
+
+def _mod(m, name: str):
+    mod = m.instance.mod(name)
+    if mod is None or mod.kind == "separator":
+        raise ToolError("there is no mod “%s” in this modlist%s" % (name, _near(name, [x.name for x in m.instance.mods if x.kind == "mod"])))
+    return mod
+
+
+def _finding(f: dict, most: int = 12) -> dict:
+    out = {"level": f.get("level"), "title": f.get("title"), "text": f.get("text")}
+    if f.get("items"):
+        out["items"] = list(f["items"])[:most]
+        if len(f["items"]) + int(f.get("more") or 0) > most:
+            out["items_in_all"] = len(f["items"]) + int(f.get("more") or 0)
+    return out
+
+
+# --- ModTrap itself ------------------------------------------------------------------------------------------------
+
+def status(a, args: dict) -> dict:
+    api = a.api
+    st = api.state()
+    out: dict = {"modtrap": st["version"], "modlist": st["status"] + (": " + st["message"] if st.get("message") else ""), "may_change_the_modlist": st["changes"], "mo2": (st.get("mo2") or {}).get("state", "unknown")}
+    if st.get("version_differs"):
+        out["note"] = "ModTrap's files are not exactly those of its version"
+    for k in ("game", "profile", "mods", "mods_enabled", "plugins", "plugins_active", "unreadable", "issue_count", "notes", "scan"):
+        if k in st:
+            out[k] = st[k]
+    if st.get("game_version"):
+        out["game_version"] = st["game_version"]
+    out["doing"] = [w["text"] for w in st.get("working") or []]
+    if a.api.in_hand() and a.api.in_hand() not in out["doing"]:
+        out["doing"].append(a.api.in_hand())
+    job = api.job_state().get("job")
+    if job:
+        out["last_dry_run"] = {k: job[k] for k in ("state", "message", "mods", "started", "ended", "stale", "past") if k in job}
+    if st.get("tool"):
+        out["last_tool"] = {k: v for k, v in st["tool"].items() if k in ("title", "state", "message", "code", "notes")}
+    dm = st.get("demaster") or {}
+    if dm.get("state"):
+        out["demaster"] = {"state": dm["state"], "message": dm.get("message", "")}
+    going = [{"stage": s.get("title"), "tasks": [t.get("title") or t.get("text") for t in s.get("tasks", []) if t.get("state") in ("going", "running", "failed", "waiting")]}
+             for s in st.get("process") or [] if s.get("state") in ("going", "running", "failed")]
+    if going:
+        out["process"] = going
+    runs = {k: v.get("state") for k, v in list(api.updater.runs.items()) if v.get("state") == "going"}
+    if runs:
+        out["updating"] = sorted(runs)
+    out["session"] = (st.get("session") or {}).get("name")
+    out["waiting_for_the_owner"] = [r["title"] for r in a.asks.public() if r["state"] == "waiting"]
+    return out
+
+
+def log(a, args: dict) -> object:
+    show, limit = args.get("show", "log"), _limit(args, 120, 600)
+    find = args.get("find", "").lower()
+    if show == "log":
+        lines, _newest = logbook.lines_after(0, 100_000)
+        want = {"warn": ("warn", "error"), "error": ("error",)}.get(args.get("level", ""))
+        rows = [ln for ln in lines if (want is None or ln["level"] in want) and (not find or find in (ln["source"] + " " + ln["text"]).lower())]
+        return "\n".join("%s %-5s %-8s %s" % (ln["t"], ln["level"], ln["source"], ln["text"]) for ln in rows[-limit:]) + "\n(%d of %d lines that fit)" % (min(limit, len(rows)), len(rows))
+    if show == "history":
+        h = a.api.history_events()
+        rows = [e for e in h["events"] if not find or find in json.dumps(e, ensure_ascii=False).lower()]
+        return {"events": rows[:min(limit, 60)], "in_all": h["total"], "changes_to_the_lists": [{k: v for k, v in j.items() if k != "profile"} for j in (h.get("list_jobs") or [])[:20]]}
+    got = a.api.job_state().get("job")
+    if not got:
+        return "no dry run or demaster was made in this session yet"
+    res = a.api.job_result().get("result") or {}
+    return {"job": {k: v for k, v in got.items() if k not in ("plan",)}, "files": [{k: v for k, v in f.items() if not isinstance(v, (list, dict)) or len(str(v)) < 600} for f in res.get("files", [])][:80],
+            "not_loaded": res.get("not_loaded", [])[:40]}
+
+
+# --- the modlist ---------------------------------------------------------------------------------------------------
+
+def modlist(a, args: dict) -> object:
+    api, show = a.api, args.get("show", "overview")
+    m = api._need()
+    find, state = args.get("find", "").lower(), args.get("state")
+    offset, limit = max(0, args.get("offset", 0)), _limit(args, 150, 600)
+    if show == "overview":
+        rows = [x for x in api.mods()["mods"]]
+        seps, now = [], 0
+        for x in rows[::-1]:                                       # lowest priority first; a separator stands above what it heads
+            if x["kind"] == "separator":
+                seps.append("%s: %d enabled" % (x["name"].replace("_separator", ""), now))
+                now = 0
+            elif x["kind"] == "mod" and x["enabled"]:
+                now += 1
+        full = sum(1 for r in m.plugins.values() if r.active and r.source and not adding.is_light(r.kind))
+        light = sum(1 for r in m.plugins.values() if r.active and r.source and adding.is_light(r.kind))
+        return {"status": status(a, {}), "slots": {"full": "%d of %d" % (full, adding.FULL_SLOTS), "light": "%d of %d" % (light, adding.LIGHT_SLOTS)},
+                "separators_from_the_lowest_priority_up": seps[:120], "above_the_last_separator": now}
+    if show == "mods":
+        rows = [x for x in api.mods()["mods"] if (state is None or x["enabled"] == (state == "enabled")) and (not find or find in x["name"].lower() or any(find in p.lower() for p in x["plugins"]))]
+        lines = ["%5d %s %s%s%s" % (x["priority"], "+" if x["enabled"] else "-", x["name"], " | " + ", ".join(x["plugins"][:6]) + (" and %d more" % (len(x["plugins"]) - 6) if len(x["plugins"]) > 6 else "") if x["plugins"] else "",
+                                    " | needed by %d mod(s)" % len(x["needed_by"]) if x["needed_by"] else "") for x in rows[offset:offset + limit]]
+        return "priority, + enabled or - disabled, name | plugins it provides | highest priority first\n" + "\n".join(lines) + "\n(%d to %d of %d)" % (min(offset + 1, len(rows)), min(offset + limit, len(rows)), len(rows))
+    if show == "mod":
+        mod = _mod(m, args.get("name", ""))
+        out = api.mod(mod.name)
+        out["groups"] = [dict(g, plugins=[p["name"] for p in g["plugins"]][:30]) for g in out["groups"][:60]]
+        row = api._source_row(m, mod.name) or {}
+        out["source"] = {k: row[k] for k in ("host", "mod_id", "repo", "version", "archive", "notes", "comments") if row.get(k)}
+        return out
+    if show == "plugins":
+        rows = [m.plugins[f] for f in m.order]
+        rows = [r for r in rows if (state is None or r.active == (state == "enabled")) and (not find or find in r.name.lower() or find in (r.source or "").lower())]
+        lines = ["%s %s %s [%s] | %s%s%s" % ("%4d" % r.position if r.position is not None else "   -", "*" if r.active else " ", r.name, r.kind or "?", r.source or "no file",
+                                          " | missing master: " + ", ".join(r.missing_masters) if r.missing_masters else "", " | inactive master: " + ", ".join(r.inactive_masters) if r.inactive_masters else "") for r in rows[offset:offset + limit]]
+        return "place in the load order, * active, plugin [kind] | the mod it comes from\n" + "\n".join(lines) + "\n(%d to %d of %d)" % (min(offset + 1, len(rows)), min(offset + limit, len(rows)), len(rows))
+    if show == "plugin":
+        name = args.get("name", "")
+        r = m.row(name)
+        if r is None:
+            raise ToolError("there is no plugin “%s” in this profile%s" % (name, _near(name, [x.name for x in m.plugins.values()])))
+        out = api.plugin(name)
+        out["dependants_in_all"], out["dependants"] = len(out["dependants"]), out["dependants"][:150]
+        return out
+    if show == "problems":
+        sc = api.listscan()
+        found = [f for f in (sc["quick"] or []) + (sc["deep"] or []) if f["level"] in ("bad", "warn")]
+        return {"masters": ["%s needs %s, which is %s" % (i.plugin, i.master, "not active" if i.what == "inactive" else "missing") for i in m.issues[:120]], "masters_in_all": len(m.issues),
+                "unreadable_plugins": ["%s: %s" % (r.name, r.unreadable) for r in m.plugins.values() if r.unreadable and r.source][:40],
+                "limits_and_notes": api._over_limit(m) + list(m.instance.notes), "health_scan": "made" if sc["deep"] is not None else "going" if sc["state"] == "going" else "not made yet: ask_to_do scan_files",
+                "findings": [_finding(f) for f in found[:40]], "findings_in_all": len(found)}
+    made = api.tools_made()
+    return {"programs": api._tools(m.instance), "made": [dict(p, kinds=(p.get("kinds") or [])[:12]) for p in made.get("plugins", [])[:120]]}
+
+
+def mod_check(a, args: dict) -> dict:
+    m = a.api._need()
+    mod = _mod(m, args["mod"])
+    ev = a.api.mod_evaluate({"mod": mod.name})
+    out = {k: ev[k] for k in ("mod", "verdict", "summary", "counts", "files", "cut")}
+    out["findings"] = [_finding(f) for f in ev["findings"]]
+    if mod.kind == "mod":
+        web = a.api.mod_web({"mod": mod.name, "deep": bool(args.get("deep"))})
+        out["tied_to"] = [{k: (v[:8] if isinstance(v, list) else v) for k, v in x.items() if k not in ("weight",) and v not in ("", None, [])} for x in web["links"][:40]]
+        out["tied_to_in_all"] = len(web["links"])
+    return out
+
+
+def files(a, args: dict) -> object:
+    m = a.api._need()
+    try:
+        if args["do"] == "find":
+            if not args.get("pattern"):
+                raise ToolError("give a pattern, such as SKSE/Plugins/*.ini")
+            only = _mod(m, args["mod"]).name if args.get("mod") else ""
+            got = modfiles.find(m.instance, args["pattern"], _limit(args, 100, 400), only)
+            return {"files": ["%s | %s" % (f["file"], " > ".join(f["mods"][:8]) + (" and %d more" % (len(f["mods"]) - 8) if len(f["mods"]) > 8 else "")) for f in got["files"]], "found": got["found"],
+                    "reading": "each file | the mod whose copy is in force > the mods it overwrites", **({"cut_short": True} if got["cut_short"] else {})}
+        text, mod = modfiles.read(m.instance, _mod(m, args["mod"]).name if args.get("mod") else "", args.get("file", ""))
+    except ValueError as e:
+        raise ToolError(str(e)) from None
+    return "from “%s”\n%s" % (mod, _window(text, args))
+
+
+def _window(text: str, args: dict, default: int = 300) -> str:
+    rows = list(enumerate(text.splitlines(), 1))
+    total, find = len(rows), args.get("find", "").lower()
+    if find:
+        rows = [r for r in rows if find in r[1].lower()]
+    rows = [r for r in rows if r[0] >= max(1, args.get("start", 1))][:_limit(args, default, 1500)]
+    return "\n".join("%d: %s" % (n, t[:1200]) for n, t in rows) + "\n(%d lines shown of %d)" % (len(rows), total)
+
+
+# --- records -------------------------------------------------------------------------------------------------------
+
+def _slots(m) -> tuple[list, list]:
+    """The active plugins as the game numbers them: the full ones in order, and the light ones."""
+    full, light = [], []
+    for f in m.order:
+        r = m.plugins[f]
+        if r.active and r.source is not None and r.position is not None:
+            (light if adding.is_light(r.kind) else full).append(r)
+    return full, light
+
+
+def _form(m, text: str) -> tuple[object, int]:
+    """A record named as a crash log or a person names it -> (its plugin's row, its id in that plugin)."""
+    text = text.strip()
+    if ":" in text or "|" in text:
+        name, _, rest = re.split(r"([:|])", text, maxsplit=1)
+        if not name.lower().endswith((".esp", ".esm", ".esl")):
+            name, rest = rest, name
+        r = m.row(name.strip())
+        ident = re.sub(r"^0x", "", rest.strip(), flags=re.IGNORECASE)
+        if r is None or r.path is None:
+            raise ToolError("there is no plugin “%s” with a file in this profile%s" % (name.strip(), _near(name.strip(), [x.name for x in m.plugins.values()])))
+        if not re.fullmatch(r"[0-9A-Fa-f]{1,8}", ident):
+            raise ToolError("the id is to be up to eight hexadecimal digits")
+        return r, int(ident, 16) & (0xFFF if adding.is_light(r.kind) else 0xFFFFFF)
+    ident = re.sub(r"^0x", "", text, flags=re.IGNORECASE)
+    if not re.fullmatch(r"[0-9A-Fa-f]{8}", ident):
+        raise ToolError("give a FormID of eight hexadecimal digits, or a plugin and its own id as Name.esp:00A123")
+    n = int(ident, 16)
+    full, light = _slots(m)
+    if n >> 24 == 0xFF:
+        raise ToolError("FF%06X was made during play: it is in no plugin, only in the save" % (n & 0xFFFFFF))
+    rows, at, own = (light, n >> 12 & 0xFFF, n & 0xFFF) if n >> 24 == 0xFE else (full, n >> 24, n & 0xFFFFFF)
+    if at >= len(rows):
+        raise ToolError("no active plugin has that place in the load order as it is now (the load order may have changed since)")
+    return rows[at], own
+
+
+def _edid(fields: list | None) -> str:
+    for kind, data in fields or []:
+        if kind == "EDID":
+            return data.split(b"\0", 1)[0].decode("utf-8", "replace")
+    return ""
+
+
+def _differs(a: list, ra, b: list, rb) -> list[str]:
+    """The kinds of field in which two versions of a record differ."""
+    def by(fields: list) -> dict[str, list[bytes]]:
+        out: dict[str, list[bytes]] = {}
+        for k, d in fields:
+            out.setdefault(k, []).append(d)
+        return out
+    x, y = by(a), by(b)
+    return [k for k in dict.fromkeys([*x, *y]) if len(x.get(k, [])) != len(y.get(k, []))
+            or any(not plugin.same_field(plugin.canonical(k, p), ra, plugin.canonical(k, q), rb) for p, q in zip(x.get(k, []), y.get(k, [])))]
+
+
+def records(a, args: dict) -> dict:
+    m = a.api._need()
+    if args.get("form"):
+        owner, own = _form(m, args["form"])
+        key = (fold(owner.name), own)
+        until = time.monotonic() + 40
+        out: dict = {"record": "%s:%06X" % (owner.name, own), "holders": []}
+        try:
+            with plugin.Records(owner.path, 15.0) as first:
+                kind = first.kind_of(key)
+                if not kind:
+                    return dict(out, note="%s holds no such record%s" % (owner.name, " (the reading was cut short)" if first.cut else ""), plugin=owner.name, mod=owner.source)
+                out.update(kind=kind, editor_id=_edid(first.fields(key)), plugin=owner.name, mod=owner.source)
+                base = first.fields(key) or []
+                skipped = 0
+                holders = [owner] + [r for r in (m.row(d) for d in owner.dependants) if r is not None and r.active and r.path is not None and r.position is not None]
+                holders[1:] = sorted(holders[1:], key=lambda r: r.position)
+                for r in holders[1:]:
+                    if time.monotonic() > until:
+                        skipped += 1
+                        continue
+                    try:
+                        with plugin.Records(r.path, 6.0, frozenset({kind})) as rec:
+                            got = rec.fields(key)
+                            if got is not None:
+                                deleted = bool(rec.index[key][2] & 0x20)
+                                out["holders"].append({"plugin": r.name, "mod": r.source, "position": r.position, "differs_from_the_original_in": _differs(base, first, got, rec)[:40], **({"deleted": True} if deleted else {})})
+                    except plugin.Unreadable:
+                        continue
+                out["wins"] = out["holders"][-1]["plugin"] if out["holders"] else owner.name
+                if skipped:
+                    out["note"] = "%d of the plugins that depend on it were not looked into, for time" % skipped
+        except plugin.Unreadable as e:
+            raise ToolError("%s could not be read: %s" % (owner.name, e)) from None
+        return out
+    name = args.get("plugin", "")
+    r = m.row(name)
+    if r is None or r.path is None:
+        raise ToolError("there is no plugin “%s” with a file in this profile%s" % (name, _near(name, [x.name for x in m.plugins.values()])))
+    kinds: dict[str, int] = {}
+    over: dict[str, dict[str, int]] = {}
+    some: list[str] = []
+    try:
+        with plugin.Records(r.path, 20.0) as rec:
+            for (whose, ident), (_p, _l, _f, kind) in rec.index.items():
+                kinds[kind] = kinds.get(kind, 0) + 1
+                if whose != rec.own:
+                    o = over.setdefault(whose, {})
+                    o[kind] = o.get(kind, 0) + 1
+                if len(some) < _limit(args, 40, 400):
+                    some.append("%s %s:%06X" % (kind, whose if whose != rec.own else r.name, ident))
+            cut = rec.cut
+    except plugin.Unreadable as e:
+        raise ToolError("%s could not be read: %s" % (r.name, e)) from None
+    return {"plugin": r.name, "mod": r.source, "active": r.active, "records": sum(kinds.values()), "kinds": dict(sorted(kinds.items(), key=lambda x: -x[1])), "overrides_of": over, "first_ones": some, **({"cut_short": True} if cut else {})}
+
+
+# --- Skyrim's logs ---------------------------------------------------------------------------------------------------
+
+def _dll_mods(m, names: list[str]) -> dict[str, str]:
+    """The mod whose copy of a script extender plugin is in force, by the file's name."""
+    out: dict[str, str] = {}
+    want = {n.lower(): n for n in names}
+    for mod in modfiles.order(m.instance):
+        if not want:
+            break
+        at = dupes._find(mod.folder, "skse", "plugins")
+        if at is None:
+            continue
+        try:
+            for e in os.scandir(at):
+                if e.name.lower() in want:
+                    out[want.pop(e.name.lower())] = mod.name
+        except OSError:
+            continue
+    return out
+
+
+def _keep(a) -> Path | None:
+    s = a.api.session
+    return a.api.store.dir(s.id) if s is not None else None
+
+
+def crashes(a, args: dict) -> object:
+    m = a.api._need()
+    do = args["do"]
+    if do == "read":
+        row = gamelogs.find(m.instance, args.get("log", ""))
+        if row is None or row["kind"] != "crash":
+            raise ToolError("there is no crash log of that name: list them first")
+        return "%s, written %s\n%s" % (row["name"], _when(row["when"]), _window(crashlogs.without_machine(gamelogs.text(row["path"])[0]), args))
+    got = crashlogs.groups(m.instance, _keep(a), memo=a.memo)
+    by = {g["crash"]: g for g in got["crashes"]}
+    if do == "list":
+        rows = got["crashes"][:_limit(args, 40, 200)]
+        mods = _dll_mods(m, [d for g in rows for d in g["extender_plugins"][:4]])
+        return {"crash_logs": got["logs"], "read": got["read"], "different_crashes": len(by), "not_understood": got["not_understood"][:20],
+                "crashes": [{"crash": g["crash"], **({"state": g["state"]} if g["state"] else {}), "times": g["times"], "last": _when(g["last"]), "first": _when(g["first"]), "exception": g["exception"], "at": g["at"],
+                             "extender_plugins_in_the_call_stack": ["%s (%s)" % (d, mods.get(d, "in no enabled mod")) for d in g["extender_plugins"][:4]], "plugins_named": g["plugins_named"][:5]} for g in rows],
+                **({} if got["logs"] else {"note": "no crash log was found: Skyrim writes none by itself, a crash logger (an SKSE plugin) does"})}
+    g = by.get(args.get("crash", ""))
+    if g is None:
+        raise ToolError("there is no crash of that mark: list them first")
+    if do == "show":
+        mods = _dll_mods(m, g["extender_plugins"])
+        named = []
+        for p in g["plugins_named"]:
+            r = m.row(p)
+            named.append({"plugin": p, "mod": r.source if r is not None and r.source else None, "active": bool(r is not None and r.active)})
+        return {**{k: g[k] for k in ("crash", "state", "exception", "at", "times", "game", "logger", "calls", "forms") if g.get(k)}, "note": g.get("note", ""), "last": _when(g["last"]), "first": _when(g["first"]),
+                "extender_plugins": [{"file": d, "mod": mods.get(d)} for d in g["extender_plugins"]], "plugins_named_most_often_first": named, "logs": g["logs"][:12],
+                "reading": "The mark holds for this build of the game and of the plugins. What stands on the stack was in use; it is not thereby the cause."}
+    keep = _keep(a)
+    if keep is None:
+        raise ToolError("there is no session to keep that in")
+    crashlogs.set_mark(keep, g["crash"], do == "mark_fixed", args.get("note", ""))
+    return "crash %s is %s" % (g["crash"], "marked fixed; one that comes later is told as come back" if do == "mark_fixed" else "open again")
+
+
+def _script_mods(a, m) -> dict[str, str]:
+    """script name, lower case -> the mod whose loose copy is in force; made once for each reading of the modlist."""
+    hit = a.memo.get("scripts")
+    if hit is not None and hit[0] is m:
+        return hit[1]
+    out: dict[str, str] = {}
+    for mod in modfiles.order(m.instance):
+        at = dupes._find(mod.folder, "scripts")
+        if at is None:
+            continue
+        try:
+            for e in os.scandir(at):
+                if e.name.lower().endswith(".pex"):
+                    out.setdefault(e.name.lower()[:-4], mod.name)
+        except OSError:
+            continue
+    a.memo["scripts"] = (m, out)
+    return out
+
+
+def game_logs(a, args: dict) -> object:
+    m = a.api._need()
+    inst, do = m.instance, args["do"]
+    if do == "list":
+        rows = [r for r in gamelogs.listing(inst, args.get("kind", "")) if r["kind"] != "crash"]
+        return {"logs": ["%s | %s | %d KB" % (r["id"], _when(r["when"]), (r["size"] + 1023) // 1024) for r in rows[:_limit(args, 120, 400)]], "found": len(rows),
+                **({} if rows else {"note": "none found: the game's folder under Documents\\My Games was not there, or the game was not started through SKSE yet"})}
+    if do == "papyrus":
+        rows = gamelogs.listing(inst, "papyrus")
+        row = next((r for r in rows if r["id"].lower() == args["log"].lower()), None) if args.get("log") else (rows[0] if rows else None)
+        if row is None:
+            raise ToolError("there is no Papyrus log. The game writes one only with bEnableLogging=1 under [Papyrus] in Skyrim.ini")
+        got = gamelogs.papyrus(row["path"], _limit(args, 40, 150))
+        mods = _script_mods(a, m)
+        for g in got["groups"]:
+            g["mod"] = mods.get(g["script"].lower().rpartition(":")[2], "") or "no loose script of that name in an enabled mod" if g["script"] else ""
+        return {"log": row["id"], "when": _when(row["when"]), **got}
+    row = gamelogs.find(inst, args.get("log", ""))
+    if row is None or row["kind"] == "crash":
+        raise ToolError("there is no such log: list them first" + ("; a crash log is read with the tool crashes" if row else ""))
+    got = gamelogs.lines(row["path"], args.get("find", ""), args.get("start"), _limit(args, 200, 1500))
+    return "%s, written %s, %d lines%s\n%s" % (row["id"], _when(row["when"]), got["total"], ", %d that fit" % got["matching"] if got["matching"] is not None else "", "\n".join(got["lines"]))
+
+
+def skse_plugins(a, args: dict) -> dict:
+    m = a.api._need()
+    got = dllcheck.check(m.instance, memo=a.memo)
+    trouble = [r for r in got["plugins"] if r["log"] == "failed" or r["expected"] != "loads"]
+    rows = got["plugins"] if args.get("all") else trouble
+    lib = got["address_library"]
+    return {"game": got["game"], "script_extender": got["script_extender"], "last_start_logged": _when(got["log_when"]) if got["log_when"] else "no script extender log was found",
+            "address_library": "" if lib is None else "%s is %s" % (lib["wanted"], "there" if lib["there"] else "missing: plugins that need it for this game version will not load"),
+            "plugins": len(got["plugins"]), "with_trouble_or_doubt": len(trouble),
+            "rows": [{k: v for k, v in r.items() if v not in ("", [])} for r in rows[:200]], "reading": "expected: by the file's own record; log: what the script extender said at the last start, which is the proof"}
+
+
+def saves_tool(a, args: dict) -> dict:
+    return saves.check(a.api._need(), _limit(args, 8, 30))
+
+
+def updates(a, args: dict) -> dict:
+    api = a.api
+    m = api._need()
+    acc = api.updating.account(m, *api._updates_for())
+    find = args.get("find", "").lower()
+    rows = [r for r in acc["rows"] if (args.get("show") == "all" or r["state"] in ("update", "maybe")) and (not find or find in r["mod"].lower())]
+    return {"last_check": acc["last"], "checking_now": acc["scan"].get("state") == "going", "counts": acc["counts"],
+            "rows": [{k: r[k] for k in ("mod", "state", "version", "newest", "when", "page", "text") if r.get(k)} for r in rows[:_limit(args, 80, 300)]], "found": len(rows)}
+
+
+# --- Claude's memory of the modlist ------------------------------------------------------------------------------------
+
+def notes_file(api) -> Path:
+    s = api.session
+    if s is None:
+        raise ToolError("no modlist is open")
+    return paths.home() / "notes" / (hashlib.sha256(s.key.encode("utf-8")).hexdigest()[:16] + ".md")
+
+
+def notes_text(api) -> str:
+    try:
+        return notes_file(api).read_text(encoding="utf-8")
+    except (OSError, ToolError):
+        return ""
+
+
+def notes(a, args: dict) -> str:
+    path, now = notes_file(a.api), notes_text(a.api)
+    if args["do"] == "read":
+        return now or "(no notes on this modlist yet)"
+    text = args.get("text", "").strip()
+    if not text and args["do"] == "add":
+        raise ToolError("there is nothing to add")
+    text = a.clean().text(text)
+    new = (now.rstrip() + "\n\n" if now.strip() else "") + "## %s\n%s\n" % (time.strftime("%Y-%m-%d"), text) if args["do"] == "add" else (text + "\n" if text else "")
+    if len(new.encode("utf-8")) > NOTES_CAP:
+        raise ToolError("the notes would be longer than %d KB: shorten them with replace first" % (NOTES_CAP // 1000))
+    paths.write_atomic(path, new.encode("utf-8"))
+    return "kept"
+
+
+# --- what acts ----------------------------------------------------------------------------------------------------------
+
+def _ready(api) -> str:
+    """Waits for the modlist to be read again after a change; what to say of it."""
+    end = time.monotonic() + READY_WAIT
+    while api.status == "reading" and time.monotonic() < end:
+        time.sleep(0.2)
+    m = api.model
+    if api.status != "ready" or m is None:
+        return "The modlist is still being read again."
+    return "The modlist was read again: %d problem(s) with masters%s." % (len(m.issues), " (%s)" % "; ".join("%s needs %s" % (i.plugin, i.master) for i in m.issues[:5]) if m.issues else "")
+
+
+def _asked(a, title: str, lines: list[str], warnings: list[dict], args: dict, button: str, do, lists: bool = True) -> str:
+    """Shows the ask, waits, and does it when allowed. Exactly what was shown is done, or nothing."""
+    row = a.asks.ask(title, lines, warnings, a.clean().text(args["why"].strip())[:400], button, lists)
+    if row["state"] != "allowed":
+        raise ToolError({"refused": "The owner refused. Nothing was done; do not ask for the same again.", "late": "Nobody answered within %d minutes, so nothing was done." % (a.asks.wait // 60),
+                         "stopped": "It was stopped before an answer. Nothing was done."}[row["state"]])
+    with a.acting:
+        try:
+            said = do()
+        except Exception as e:
+            a.asks.done(row, "failed", str(e) if isinstance(e, (ToolError, agent_mod.Bad)) else logbook.why(e))
+            raise
+        a.asks.done(row, "done", said)
+        return "Allowed and done. " + said
+
+
+def _some(names: list[str], n: int = 4) -> str:
+    return ", ".join("“%s”" % x for x in names[:n]) + (" and %d more" % (len(names) - n) if len(names) > n else "")
+
+
+def ask_to_do(a, args: dict) -> str:
+    api, do = a.api, args["do"]
+    if do == "rescan":
+        api.post("/api/rescan", {})
+        return _ready(api)
+    if do == "scan_files":
+        api.post("/api/listscan/start", {})
+        return "The health scan of every mod's files is going; modlist show=problems has its findings when it is done."
+    m = api._need()
+    if do == "check_updates":
+        def go() -> str:
+            api.post("/api/updates/scan", {})
+            return "The update check is going: updates shows what it finds."
+        return _asked(a, "Ask Nexus and GitHub for newer versions of the mods", ["ModTrap's own update check: it sends the mods' numbers at those sites, nothing else."], [], args, "Allow", go, False)
+    if do == "dry_run":
+        names = [_mod(m, n).name for n in args.get("mods", [])]
+        if not names:
+            raise ToolError("name the mods to demaster")
+        def dry() -> str:
+            api.post("/api/dryrun/start", {"mods": names})
+            return "The dry run is going, through MO2 and xEdit; it changes no plugin. log show=job tells how it goes."
+        return _asked(a, "Start a dry run for %s" % _some(names), ["It opens MO2 and xEdit for a while and changes nothing in the modlist."], [], args, "Allow", dry, False)
+    if api.changes is None:
+        raise ToolError("this ModTrap was started without the leave to change a modlist (--allow-changes), so it cannot do that")
+    if do == "undo":
+        last = next((j for j in api.changes.list_jobs() if not j["undone"] and j["profile"] in ("", m.instance.profile)), None)
+        if last is None:
+            raise ToolError("there is no change of the lists to undo")
+        def undo() -> str:
+            api.post("/api/list/undo", {"job": last["job"]})
+            return _ready(api)
+        return _asked(a, "Undo the last change to the lists", ["%s (%s)" % (last["text"] or last["op"], last["when"])], [], args, "Allow: undo it", undo)
+    if do in ("enable_mods", "disable_mods"):
+        names, on = [_mod(m, n).name for n in args.get("mods", [])], do == "enable_mods"
+        body = {"mods": names, "on": on}
+        def look() -> dict:
+            return api.post("/api/list/set", dict(body, look=True))[1]["plan"]
+        if not names:
+            raise ToolError("name the mods")
+        plan = look()
+        if not plan["mods"]:
+            return "Nothing to do: %s already %s." % ("it is" if len(names) == 1 else "they are", "enabled" if on else "disabled")
+        def change() -> str:
+            if look() != plan:
+                raise ToolError("the modlist has changed since this was shown, so nothing was done; look again and ask anew")
+            got = api.post("/api/list/set", dict(body, sure=True))[1]
+            if not got.get("done"):
+                raise ToolError("nothing was changed")
+            return _ready(api)
+        word = "Enable" if on else "Disable"
+        what = [x["name"] for x in plan["mods"]]
+        return _asked(a, "%s %s" % (word, _some(what)), ["%s “%s” (priority %d)" % (word, x["name"], x["priority"]) for x in plan["mods"]]
+                      + ["%s: %s, %s" % (x["name"], x["how"], x["why"]) for x in plan["plugins"]] + plan["notes"], plan["warnings"], args, "Allow: %s" % word.lower(), change)
+    if do == "move_mods":
+        inst, before = m.instance, args.get("before")
+        if before is None:
+            raise ToolError("say where to: before = the entry it is to stand directly before, or \"\" for the highest priority")
+        names = [n for n in args.get("mods", [])]
+        rows = [inst.mod(n) for n in names]
+        if not names or any(r is None for r in rows):
+            raise ToolError("name mods of the list")
+        to = inst.mod(before) if before else None
+        if before and to is None:
+            raise ToolError("there is no “%s” in the list to move before%s" % (before, _near(before, [x.name for x in inst.mods])))
+        def move() -> str:
+            if api.model is not m:
+                raise ToolError("the modlist was read again since this was shown, so nothing was done; look again and ask anew")
+            api.post("/api/list/move", {"mods": [r.name for r in rows], "before": to.name if to else ""})
+            return _ready(api)
+        place = "directly before “%s” (priority %d)" % (to.name.replace("_separator", ""), to.priority) if to else "to the end, the highest priority"
+        return _asked(a, "Move %s" % _some([r.name for r in rows]), ["“%s”, now at priority %d, %s" % (r.name, r.priority, place) for r in rows] + ["Which mod's files win can change with this."], [], args, "Allow: move", move)
+    names, on = args.get("plugins", []), do == "activate_plugins"
+    rows = [m.row(n) for n in names]
+    if not names or any(r is None for r in rows):
+        bad = next((n for n, r in zip(names, rows) if r is None), "")
+        raise ToolError("name plugins of this profile%s" % (_near(bad, [x.name for x in m.plugins.values()]) if bad else ""))
+    off = {fold(r.name) for r in rows}
+    warn = [] if on else [{"level": "bad", "text": "%s is a master of %d active plugin(s), which would then lack it: %s" % (r.name, len(d), ", ".join(d[:6]))}
+                          for r in rows if (d := [x for x in r.dependants if fold(x) not in off and (dr := m.row(x)) is not None and dr.active])]
+    def switch() -> str:
+        if api.model is not m:
+            raise ToolError("the modlist was read again since this was shown, so nothing was done; look again and ask anew")
+        got = api.post("/api/list/plugins/set", {"plugins": [r.name for r in rows], "on": on})[1]
+        return "They were so already." if got.get("nothing") else _ready(api)
+    word = "Activate" if on else "Deactivate"
+    return _asked(a, "%s %s" % (word, _some([r.name for r in rows])), ["%s %s, of “%s”" % (word, r.name, r.source or "no mod") for r in rows], warn, args, "Allow: %s" % word.lower(), switch)
+
+
+# --- ModTrap's own code ------------------------------------------------------------------------------------------------
+
+def modtrap_code(a, args: dict) -> object:
+    w, do, file = a.workshop, args["do"], args.get("file", "")
+    if do == "list":
+        return "\n".join(w.files(args.get("text", "") or file)) or "no file of that name"
+    if do == "find":
+        return "\n".join(w.search(args.get("text", ""), _limit(args, 80, 300))) or "nowhere"
+    if do == "read":
+        name, text = w.text(file)
+        return "%s\n%s" % (name, _window(text, args, 250))
+    if do == "edit":
+        return "%s is changed in the workshop. Run check when you are done." % w.edit(file, args.get("old", ""), args.get("new", ""))
+    if do == "new":
+        return "%s is written in the workshop" % w.new(file, args.get("text", "") or args.get("new", ""))
+    if do == "discard":
+        return "%s: discarded" % w.discard(file)
+    if do == "check":
+        got = w.check()
+        return dict(got, reading="Python and JSON are read for their form only; nothing is run. The owner sees the change on the Chat page and decides.")
+    return w.diff() or "there is no change in the workshop"
+
+
+HANDLERS = {"status": status, "log": log, "modlist": modlist, "mod_check": mod_check, "files": files, "records": records, "crashes": crashes, "game_logs": game_logs, "skse_plugins": skse_plugins,
+            "saves": saves_tool, "updates": updates, "notes": notes, "ask_to_do": ask_to_do, "modtrap_code": modtrap_code}
+
+__all__ = ["HANDLERS", "notes_file", "notes_text"]

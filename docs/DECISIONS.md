@@ -144,7 +144,11 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   questions about it are answered with it). MT107 (an updated mod's plugin stands where the older version's
   stood). MT109 (a file is a newer version only if it is for this game, of the same kind, and of a higher version).
   MT110 (a file that is installed, or one of the installed version, is never the mod's newer version).
-- **Open.** None. Followed meanwhile, for the owner to confirm: MT12 (no
+- **2026-12-24.** MT111 (a Chat tab: the owner's own Claude Code with ModTrap's tools). MT112 (the bridge, for the owner's
+  own Claude Code window). MT113 (what Claude Code can read). MT114 (nothing is changed without the owner's Allow, and
+  what leaves is cleaned). MT115 (the workshop: a change to ModTrap written in a copy, put in by the owner).
+- **Open.** MT116 (mod names and lines of logs going to Anthropic while Chat is on), MT117 (what of Concord is still to
+  come), MT118 (the owner's own Claude Code window can reach more than the Chat tab). Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
 
 ## MT1
@@ -3183,3 +3187,100 @@ replaced the installed one (by the file's number): [the mod's file], version 1.3
 - **A current installed file speaks for the mod.** An older installed file is left out where the current one is its
   own newer version: what replaced it by the page's word, a file of its group, or a main file or update of a higher
   version. An older main file beside an optional one still speaks for itself, as before.
+
+## MT111
+
+**A Chat tab: the owner's own Claude Code, with ModTrap's tools** · *2026-12-24 · The owner's message*
+
+**Owner's words.** "I would like to have something similar build with modtrap: [Concord's page on Nexus] basically what I
+would like is to be able to have a Chat tab and connect Claude Code, then be able to have all the tools that concord ship
+converted for modtrap, and made accessible for Claude Code, and also other tools added specifically for Modtrap. I would
+like Claude Code to be able to see what modtrap is doing, analyze the modlist, and logs from Modtrap and Skyrim itself.
+also to improve/fix modtrap if needed."
+
+**Settled** (WHY§178, WHY§179, DESIGN§63; the how is ModTrap's, the owner may overrule any of it):
+
+- ModTrap starts the Claude Code the owner has installed and signed in to, once for each message. It holds no key and no
+  login of its own, and speaks with no server for this.
+- **Off until the owner switches it on**, on the Chat tab, where it says what goes where. Off, every tool refuses.
+- In the Chat tab Claude Code has ModTrap's tools and nothing else: no files, no commands, no web. A web search is a
+  switch of its own, off at first.
+- The conversation, and what Claude is to remember of a modlist, are kept with ModTrap's own files on the PC.
+
+## MT112
+
+**The bridge: the same tools for the owner's own Claude Code window** · *2026-12-24 · From MT111*
+
+- `python -m modtrap mcp` speaks Claude Code's protocol for tools (MCP) and hands each call to the ModTrap that is
+  running. It decides nothing. With ModTrap closed, each call says so.
+- It has a key of its own, new at each start, beside the handover's in ModTrap's folder. That key opens the tools and
+  nothing else: not the page, not the settings, and not the Allow.
+- The Chat tab copies the one line that enters it in the owner's own Claude Code.
+
+## MT113
+
+**What Claude Code can read** · *2026-12-24 · From MT111*
+
+- Fourteen tools: ModTrap's state, log and history; the mods, plugins, problems and tools of the modlist; a mod's check;
+  files of mods; records; crash logs, gathered into different crashes; the script extender's, Papyrus' and MO2's logs;
+  which script extender plugins fit this game and which loaded; which plugins the saves need; updates; Claude's own
+  notes on the modlist; asking to do something (MT114); ModTrap's own code (MT115).
+- They only read. A log or a file is found among those ModTrap lists: no path is taken from Claude.
+- Of a crash log, the part that describes the PC is left out; of a save, the character's name and the file's name.
+- Written from what Concord's pages say it does, with none of its code or data: it is GPL-3.0, ModTrap is MIT.
+
+## MT114
+
+**Nothing is changed without the owner's Allow, and what leaves is cleaned** · *2026-12-24 · From MT111 and the owner's rule on privacy*
+
+**Owner's words.** "every upload and commit to github must be swept first for privacy, security and sensitive information
+[…] basically don't upload anything personal about me."
+
+- Enabling, disabling, moving, activating, undoing, a dry run and an update check are shown on the Chat tab first, in
+  ModTrap's words and with ModTrap's own warnings, and wait for Allow or Refuse. Claude's reason is shown as Claude's.
+- What was shown is what is done: ModTrap works out the change again at the Allow, and does nothing where it differs.
+  Every other guard stays: MO2 closed, a copy first, the history, the undo.
+- Before anything goes to Claude Code, ModTrap takes out the owner's folders, the account's name, the PC's name, mail
+  addresses, private addresses, Steam ids, keys and passwords. By rules, so not every form there could be: the tab
+  says so. The names of mods and plugins stay, or the tools would be of no use.
+
+## MT115
+
+**The workshop: Claude Code may write a change to ModTrap, the owner puts it in** · *2026-12-24 · From MT111*
+
+- Claude works on a copy of ModTrap's program in ModTrap's own folder. The program in use is not touched, and nothing
+  in the copy is run.
+- The owner sees the change as a text, can copy it for whoever develops ModTrap, discard it, or put it in place. Put in,
+  it goes through ModTrap's own update (MT58): the version before is kept, and comes back when the new one does not start.
+- A change to a part that guards the modlist or the privacy is pointed out first. The version gets a fourth number
+  (0.3.98.1), so that the next release is still newer.
+
+## MT116
+
+**Is it right that mod names and lines of logs go to Anthropic when Chat is on?** · *2026-12-24 · **Open***
+
+`CLAUDE.md` says "ModTrap's output stays on the owner's PC". With Chat on, what Claude reads goes to Anthropic through the
+owner's own account, cleaned as MT114 has it. The owner asked for just that, but not in these words.
+
+- **Recommendation:** yes, as built: off at first, said plainly on the tab, cleaned. The sentence in `CLAUDE.md` then gets
+  "but for what the owner's own Claude Code reads (MT114)".
+
+## MT117
+
+**What of Concord is still to come?** · *2026-12-24 · **Open***
+
+Not built: its list of known crashes with the mod that fixes each (GPL-3.0 data, which ModTrap may not copy); its two
+look-ups at Nexus (which download holds a file, which mods need a mod); its run of LOOT; its reading of MCM settings from
+the running game through a plugin of its own.
+
+- **Recommendation:** ModTrap's own list of known crashes, begun from the crashes Claude and the owner solve; then the
+  look-ups at Nexus. LOOT and the game plugin only if missed.
+
+## MT118
+
+**May the owner's own Claude Code window reach more than the Chat tab does?** · *2026-12-24 · **Open***
+
+In the Chat tab Claude Code has no commands, so the Allow holds. A Claude Code window to which the owner gave leave to run
+commands could, as any program on the PC could before this, open ModTrap's page itself and press what the page presses.
+
+- **Recommendation:** leave it: that leave is given in Claude Code, and ModTrap says so beside the line it copies.

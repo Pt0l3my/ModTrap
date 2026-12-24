@@ -200,6 +200,9 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 175 | 2026-12-18 | "Purge" and "remove the pack": what each was read as, by the owner's own answer | DECIDED | #page #demaster #probe #updates #search |
 | 176 | 2026-12-20 | The queued items built; a VR file taken for the main file's newer version | FACT | #updates #updater #installer #loadorder #mo2 #game |
 | 177 | 2026-12-20 | "Still needs an update after an update": the installed version taken for a newer one | LIKELY | #updates #updater #mo2 |
+| 178 | 2026-12-24 | Concord looked at: what ModTrap takes up from it, and what not | LIKELY | #tools #process |
+| 179 | 2026-12-24 | Claude Code run for each message, and what it sends by itself | FACT | #server #safety |
+| 180 | 2026-12-24 | The account's name left ModTrap where it stood outside a path | FACT | #safety |
 
 ## Entries
 
@@ -4976,3 +4979,40 @@ them; the addresses were read by a session that can), and the time the second pa
 - Both reproduced with invented files: the code at 0.3.96 says "update", the fix says "current"; a truly newer file
   stays an update.
 - DECIDED (MT110).
+
+### 178. Concord looked at: what ModTrap takes up from it, and what not
+`2026-12-24` · LIKELY · `#tools #process` · refs: MT111, MT113, MT117, DESIGN§63, DESIGN§64
+
+- The owner named Concord (by Dopem, `nexusmods.com/skyrimspecialedition/mods/204041`, source
+  `github.com/Dopem00/Concord`, GPL-3.0-or-later, first public on 20 December 2026) as the thing to build alike.
+- METHOD. Its Nexus page answers no program (a check for a person), and that was not worked around. What follows is from
+  search results on its pages and releases; its source was not opened, and nothing of it was run.
+- LIKELY. A command-line tool and a window, and a server with 10 grouped tools and 7 skills for Claude Code: crash logs
+  gathered into different crashes, a list of known crashes with the mod that fixes each, script extender plugins that do
+  not load, broken plugins (through houseCARL, GPL-3.0), Papyrus, LOOT, saves, updates, two look-ups at Nexus, and MCM
+  settings through a plugin in the game.
+- Its strength is the list of known crashes. That is data under the GPL: not to be copied into ModTrap (MT117).
+- What ModTrap has that it needs no second program for: the modlist read as MO2 has it, the web of what needs what,
+  records, the health scan, the update check, changes with an undo. So ModTrap's tools are thin: most hand out what the
+  page is told already.
+- Not taken up: a separate program and skills. What a skill would say stands in the tools' own instructions, since the
+  Chat tab switches skills off.
+
+### 179. Claude Code run for each message, and what it sends by itself
+`2026-12-24` · FACT · `#server #safety` · refs: MT111, CC01§2, CC01§3, CC01§4, DESIGN§63
+
+- The first thought was a client of Anthropic's own interface inside ModTrap. Ruled out: it needs a key in ModTrap's keep
+  and a bill beside the owner's plan. Claude Code is signed in already, and is what the owner asked for.
+- Run against a stand-in server that wrote every request down, Claude Code sent the full path of the folder it ran in.
+  In ModTrap's own folder that path holds the Windows account's name. Hence `%ProgramData%`, and the check that the
+  folder is empty: other accounts of the PC may write there.
+- It also sent the bridge's instructions a second time beside the chat's own; the bridge now leaves them out in the chat.
+- A login not taken cost over a minute of tries: ModTrap ends it at the first and says what to do.
+
+### 180. The account's name left ModTrap where it stood outside a path
+`2026-12-24` · FACT · `#safety` · refs: MT114, DESIGN§65
+
+- `savelog.Cleaner` takes the account's name out of paths only, so that an account called "User" does not spoil every
+  "user" in a session's file. For what goes to Claude that is too little; a test of a plain sentence showed it.
+- `agent.Clean` takes it out as a word of its own too, but not an everyday word, nor one that stands in a mod's name.
+- Left as it is: "Save this session" still cleans paths only. That file goes where the owner sends it.

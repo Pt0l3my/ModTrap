@@ -27,11 +27,14 @@ from . import NAME, VERSION, logbook, pagewatch, startlink
 HOST = "127.0.0.1"
 PAGE_DIR = Path(__file__).resolve().parent / "page"
 # The page's script and style, each assembled from these files in this order.
-PAGE_JS = ("app.js",)
-PAGE_CSS = ("app.css",)
+PAGE_JS = ("app.js", "chat.js")
+PAGE_CSS = ("app.css", "chat.css")
 TOKEN_HEADER = "X-ModTrap-Token"
 HANDOVER_PATH = "/api/handover"
 HANDOVER_HEADER = "X-ModTrap-Handover"
+AGENT_PATH = "/api/agent/call"    # a tool that Claude Code asks for, through ModTrap's own bridge (MT112)
+AGENT_HEADER = "X-ModTrap-Agent"
+AGENT_MAX = 2 * 1024 * 1024
 LOCATE_PATH = "/api/locate"
 SAVE_PATH = "/api/save/download"  # the packed session, handed out once (WHY§48)
 UPLOAD_PATH = "/api/add/upload"   # a dropped mod archive, as its bytes (DESIGN§16.1)
@@ -81,6 +84,7 @@ class App:
         self.token = secrets.token_urlsafe(24)
         self.nonce = secrets.token_urlsafe(16)
         self.handover = secrets.token_urlsafe(24)     # for another start of ModTrap on this PC, never the page (WHY§68)
+        self.agent = secrets.token_urlsafe(24)        # for the bridge Claude Code starts: it opens the tools and nothing else (MT112)
         self.hosts: set[str] = set()
         self.origins: set[str] = set()
         self.api = api
@@ -364,9 +368,40 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 pass
             threading.Thread(target=after, name="after-answer", daemon=True).start()
 
+    def _agent(self) -> None:
+        """A tool that Claude Code asks for (MT112). It comes from ModTrap's own bridge on this PC, not from a page: it
+        sends no Origin, and it has this start's agent key from ModTrap's own folder. The key opens this path only."""
+        got = self.headers.get(AGENT_HEADER, "").encode("utf-8", "surrogateescape")
+        if (self.headers.get("Host", "") not in self.app.hosts or self.headers.get("Origin") is not None or self.headers.get("Transfer-Encoding")
+                or not hmac.compare_digest(got, self.app.agent.encode("ascii"))):
+            return self._refuse("not ModTrap's bridge")
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = -1
+        if not 0 < n <= AGENT_MAX:
+            self._will_not_read()
+            return self.send(413 if n > AGENT_MAX else 400, {"error": "too large" if n > AGENT_MAX else "no length"})
+        ask = getattr(self.app.api, "agent_call", None)
+        if ask is None:
+            self._will_not_read()
+            return self.send(404, {"error": "not found"})
+        try:
+            try:
+                body = json.loads(self.rfile.read(n).decode("utf-8"))
+            except (ValueError, UnicodeDecodeError):
+                raise Bad("a request is a JSON object") from None
+            if not isinstance(body, dict):
+                raise Bad("a request is a JSON object")
+            return self.send(200, ask(body))
+        except Exception as e:
+            return self._error(e)
+
     def do_POST(self) -> None:  # noqa: N802
         if self.path == HANDOVER_PATH:
             return self._handover()
+        if self.path == AGENT_PATH:
+            return self._agent()
         why = self.guard(True)
         if why:
             return self._refuse(why)

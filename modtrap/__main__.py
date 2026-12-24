@@ -3,7 +3,8 @@
 `python -m modtrap` starts ModTrap: a page in your browser, served on this PC only (127.0.0.1).
 `python -m modtrap scan FOLDER [--profile NAME] [--mod NAME] [--plugin NAME]` prints what ModTrap sees in an MO2
 instance. `python -m modtrap add FOLDER --mod NAME` prints what it takes to add a mod MO2 has installed. All three
-only read the instance: its text files, each plugin's header, and file names in mod folders."""
+only read the instance: its text files, each plugin's header, and file names in mod folders.
+`python -m modtrap mcp` is the bridge Claude Code starts to use the tools of the ModTrap that is running (MT112)."""
 
 from __future__ import annotations
 
@@ -199,7 +200,7 @@ def serve(a: argparse.Namespace) -> int:
                  "folder", VERSION)
     if took == "quit":
         log.info("%s %s was still running when this one started: it saved its session and closed", NAME, was or "(earlier)")
-    handover.note(httpd.port, app.handover)
+    handover.note(httpd.port, app.handover, app.agent)
     log.info("the page is at %s (this PC only)", url)
     # Quit (MT20): the answer is sent first, then the server stops and this program ends.
     api.on_quit = lambda: threading.Thread(target=httpd.shutdown, name="quit", daemon=True).start()
@@ -274,7 +275,11 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("folder", help="the modlist's folder (the one holding ModOrganizer.ini)")
     d.add_argument("--profile", help="the profile to read (default: the one MO2 last used)")
     d.add_argument("--mod", action="append", required=True, help="a mod to add, by its name in MO2 (repeat for more)")
+    sub.add_parser("mcp", help="the bridge Claude Code starts to use ModTrap's tools (it speaks on standard input and output)")
     a = ap.parse_args(argv)
+    if a.cmd == "mcp":
+        from . import mcp
+        return mcp.serve()
     if a.cmd in ("scan", "add"):
         return scan(a) if a.cmd == "scan" else add(a)
     try:

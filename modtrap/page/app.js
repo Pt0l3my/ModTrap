@@ -68,7 +68,8 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").cat
 // question waits there until what a round would be told has changed, and the round is made then. A round is also
 // made when something was done on the page. `ROUND_OWN` are the round's own questions, which are no such doing.
 const round = { mark: "", stop: null, nudged: false, quick: 0, last: 0, calm: 0 };
-const ROUND_OWN = new Set(["/api/wait", "/api/steps", "/api/add", "/api/add/status", "/api/page/slow", "/api/transfer", "/api/session/ui"]);
+const ROUND_OWN = new Set(["/api/wait", "/api/steps", "/api/add", "/api/add/status", "/api/page/slow", "/api/transfer", "/api/session/ui",
+  "/api/chat/send", "/api/chat/stop", "/api/chat/terminal", "/api/chat/look", "/api/chat/work/diff"]);
 function roundNudge() {
   round.nudged = true;
   if (round.stop) round.stop.abort();
@@ -167,7 +168,7 @@ function modalBox(text, opts) {
     if (choices) input.setAttribute("list", "modal-list");
     const yes = el("button", { type: "button", class: "primary", text: o.yes || "Yes" });
     const no = el("button", { type: "button", text: o.no || "No" });
-    const box = el("div", { class: "modal" + (o.wide ? " wide" : ""), role: "dialog", "aria-modal": "true" }, ...paras, ...(o.nodes || []), input, choices, el("div", { class: "actions" }, yes, no));
+    const box = el("div", { class: "modal" + (o.wide ? " wide" : ""), role: "dialog", "aria-modal": "true" }, ...paras, ...(o.nodes || []), input, choices, el("div", { class: "actions" }, yes, o.only ? null : no));
     const back = el("div", { class: "modal-back" }, box);
     const before = document.activeElement;
     const done = (answer) => {
@@ -180,7 +181,7 @@ function modalBox(text, opts) {
       if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); done(input ? null : false); }
       else if (ev.key === "Enter" && (input || document.activeElement !== no)) { ev.preventDefault(); ev.stopPropagation(); done(input ? input.value : true); }
       else if (ev.key === "Tab") {                       // the question keeps the keyboard until it is answered
-        const stops = [input, yes, no].filter(Boolean);
+        const stops = [input, yes, o.only ? null : no].filter(Boolean);
         const i = stops.indexOf(document.activeElement);
         ev.preventDefault();
         stops[(i + (ev.shiftKey ? stops.length - 1 : 1)) % stops.length].focus();
@@ -337,6 +338,8 @@ function renderTools(s) {
 
 // The Settings tab (DESIGN§19): how ModTrap goes about its work. Kept by the server, for every session.
 const SETTING_TEXT = [
+  ["agent_on", "Let Claude Code use ModTrap's tools", "On: the Chat tab talks with the Claude Code you have installed, and Claude Code may read this modlist, ModTrap's log and Skyrim's logs through ModTrap. What it reads goes to Anthropic through your own Claude account, with your folders' paths, your Windows name, addresses, keys and passwords taken out first. It changes nothing without your Allow. Off: every one of its questions is refused."],
+  ["agent_web", "On the Chat tab, let Claude search the web", "On: Claude Code's own web search may be used for an answer; what is searched for leaves this PC. Off: it has ModTrap's tools only."],
   ["auto_go", "After the dry run, go ahead without asking", "When the plan leaves nothing to you, the demaster goes on by itself: no “Go ahead” to press. If anything is left to you, or a plugin cannot be demastered, it still stops and asks. Off: it always shows the plan and waits."],
   ["follow", "Show the Process tab when a demaster starts", "“Demaster Selected” takes you to the Process tab, where each stage and task is shown as it happens."],
   ["close_mo2", "Close this modlist's MO2 without asking", "Some steps change MO2's lists and need MO2 closed (putting a demaster in place, Revert, adding a mod). On: ModTrap asks MO2 to close, as a click on its X does, without asking you first. It never ends MO2 by force. The one go closes MO2 for its last step either way: its plan says so."],
@@ -7436,6 +7439,7 @@ function showTab(name) {
   if (name !== "mods" && state.placing) endPlacement();
   if (pane !== "mods" && !split) dragEnd();
   if (name === "downloads") loadDownloads();
+  if (name === "chat") chatPoll();
   if (name === "job") paneFollow("job-log");
   if (name === "log") paneFollow("log");
 }
@@ -7525,6 +7529,7 @@ async function tick() {
   renderMo2();
   state.settings = s.settings || {};
   renderSettings();
+  chatTick(s.chat);
   if (s.status === "ready" && state.updater === undefined && !state.updaterBusy) pollUpdater(true);     // updates begun before the page was opened
   state.process = s.process || [];
   renderProcess();
@@ -8233,7 +8238,7 @@ $("rescan").addEventListener("click", async () => {
   tick();
 });
 document.querySelectorAll("#tabs button[data-tab]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
-const GROUP_FIRST = { modlist: "mods", demaster: "pick", add: "add", update: "updates", downloads: "downloads", record: "history", settings: "settings" };
+const GROUP_FIRST = { modlist: "mods", demaster: "pick", add: "add", update: "updates", downloads: "downloads", chat: "chat", record: "history", settings: "settings" };
 document.querySelectorAll("#groups button[data-group]").forEach((b) => b.addEventListener("click", () =>
   showTab((state.groupTab || {})[b.dataset.group] || GROUP_FIRST[b.dataset.group])));
 $("dry-run").addEventListener("click", showPlan);

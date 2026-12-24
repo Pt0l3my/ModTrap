@@ -60,6 +60,7 @@
   <button data-group="add" title="Install a new mod into the modlist safely: what it needs, where it goes, what it replaces, and the steps">Install mods</button>
   <button data-group="update" title="Which mods have a newer version, and the update of a mod from start to finish">Updater <span id="updater-group-dot" class="live-dot" hidden></span></button>
   <button data-group="downloads" title="The mod files ModTrap has downloaded or taken over, each with where it came from">Downloads</button>
+  <button data-group="chat" title="Talk with your own Claude Code about this modlist: it reads the modlist, ModTrap and Skyrim's logs, and asks before anything is changed">Chat <span id="chat-dot" class="live-dot" hidden></span></button>
   <button data-group="record" title="What ModTrap changed, and its log">History</button>
   <button data-group="settings" title="How ModTrap goes about its work">Settings</button>
   <span id="tray" class="tray" hidden>
@@ -86,6 +87,7 @@
   <button data-group="update" data-tab="updates" title="Where each mod came from, and whether a newer file of it is out">Updater list <span id="updates-count" class="count" hidden></span></button>
   <button data-group="update" data-tab="updater" title="The update of a mod as it goes: each stage a box, its tasks inside, coloured as they are carried out">Updater tool <span id="updater-dot" class="live-dot" hidden></span></button>
   <button data-group="downloads" data-tab="downloads" title="The mod files ModTrap has downloaded or taken over, each with where it came from">Downloads</button>
+  <button data-group="chat" data-tab="chat">Chat</button>
   <button data-group="record" data-tab="history" title="Everything ModTrap changed in this modlist, with date and time">History</button>
   <button data-group="record" data-tab="log">Log</button>
   <button data-group="settings" data-tab="settings">Settings</button>
@@ -108,7 +110,7 @@
         <div id="recent-list" class="recent-list"></div>
       </div>
       <p class="dim">Adding a mod instead? Once the modlist is open, drop the mod's archive on the page: the Install mods tab tells what it needs, where it should go, what it replaces, and the steps to add it safely.</p>
-      <p class="dim small">ModTrap runs on this PC only and sends nothing anywhere.</p>
+      <p class="dim small">ModTrap runs on this PC only. It asks Nexus and GitHub about newer versions of your mods, and nothing about you or your modlist is sent anywhere unless you switch Claude Code on (Chat).</p>
     </div>
   </section>
 
@@ -376,6 +378,47 @@
       <p class="dim" id="process-intro">The demaster from start to finish, as it happens. Each box is a stage, linked to the next; inside it are the tasks that finish it. Click a box's title to go where that stage is worked.</p>
       <div id="process-wait" hidden></div>
       <div id="process-flow" class="flow"></div>
+    </div>
+  </section>
+
+  <section id="tab-chat" class="tab" hidden>
+    <div class="tools">
+      <strong>Claude Code</strong>
+      <span id="chat-state" class="dim" role="status"></span>
+      <span class="spacer"></span>
+      <label id="chat-model-box" title="Which Claude answers, by Claude Code's own names. It holds from the next message on." hidden>Model <select id="chat-model"></select></label>
+      <label id="chat-web-box" title="Claude may search the web while it answers. What it searches for leaves this PC through Claude Code; ModTrap fetches nothing for it." hidden><input id="chat-web" type="checkbox"> May search the web</label>
+      <button id="chat-new" type="button" title="Begins a new conversation" hidden>New chat</button>
+      <button id="chat-off" type="button" title="Claude Code gets nothing from ModTrap any more, here or in your own window, until you switch it on again" hidden>Switch off</button>
+    </div>
+    <div class="split">
+      <div class="chat-main">
+        <div id="chat-welcome" class="pad" hidden>
+          <div class="card">
+            <h2>Let Claude Code look at this modlist with you</h2>
+            <p>ModTrap can give the Claude Code on this PC its own tools: to read the modlist, to see what ModTrap is doing, to read ModTrap's and Skyrim's logs, and to work out a fix for ModTrap itself. You talk with it here.</p>
+            <ul>
+              <li><strong>It uses your own Claude account.</strong> ModTrap starts the Claude Code you have installed and signed in to. It holds no key and no password, and your plan's limits or costs are the ones that count.</li>
+              <li><strong>What Claude reads goes to Anthropic</strong>, as with anything you do in Claude Code: names of mods and plugins, lines of logs and settings files, and what you write. Your folders' paths, your Windows name, this PC's name, e-mail addresses, keys and passwords are taken out first. That is done by rules and catches the usual forms, not every form there could be. Claude Code itself tells Anthropic whose account it is, as it always does.</li>
+              <li><strong>It changes nothing by itself.</strong> Whatever would change the modlist, start a program or ask a site is shown to you first, in ModTrap's words, with Allow and Refuse.</li>
+              <li><strong>It can be switched off</strong> at any time, at the top of this tab.</li>
+            </ul>
+            <div class="actions"><button id="chat-on" type="button" class="primary">Switch it on</button></div>
+          </div>
+        </div>
+        <div id="chat-talk" hidden>
+          <div id="chat-missing" class="card warn" hidden><p id="chat-missing-why"></p><div class="actions"><button id="chat-look" type="button">Look again</button></div></div>
+          <div id="chat-first" hidden><h2>Ask about this modlist, its crashes, or ModTrap</h2><p class="dim">For instance:</p><div id="chat-first-list"></div></div>
+          <div id="chat-rows" class="scroll" role="log" aria-label="The conversation" tabindex="0"></div>
+          <div id="chat-asks" aria-live="assertive"></div>
+          <form id="chat-form" autocomplete="off">
+            <textarea id="chat-input" rows="2" maxlength="15000" placeholder="Write to Claude. Enter sends, Shift+Enter begins a new line." aria-label="Your message to Claude"></textarea>
+            <button id="chat-send" type="submit">Send</button>
+            <button id="chat-stop" type="button" hidden>Stop</button>
+          </form>
+        </div>
+      </div>
+      <aside id="chat-side" class="detail" aria-label="About this chat"></aside>
     </div>
   </section>
 

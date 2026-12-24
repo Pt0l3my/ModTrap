@@ -302,7 +302,8 @@ class DemasterThroughThePage(unittest.TestCase):
         self.assertEqual(self.api.state()["settings"], {"auto_go": False, "close_mo2": False, "open_mo2_after": False,
                                                         "follow": True, "script_props": True, "conditions_out": True, "retire_copies": True,
                                                         "auto_tools": False, "tools_self": True, "tool_versions": True, "tool_prebuild": True, "mo2_plugin_off": True, "mo2_leave_alone": True, "tidy_lists": True, "settings_tidy": False,
-                                                    "updates_at_launch": True, "updates_go": False, "update_removes_old": False, "site_window": False, "site_window_closes": True, "downloads_move": True, "stay_on_tab": True, "manual_placement": False, "install_on_drop": True, "mod_pictures": True, "console_window": False, "quit_with_page": True, "start_from_page": True, "ask_name": True})
+                                                    "updates_at_launch": True, "updates_go": False, "update_removes_old": False, "site_window": False, "site_window_closes": True, "downloads_move": True, "stay_on_tab": True, "manual_placement": False, "install_on_drop": True, "mod_pictures": True, "console_window": False, "quit_with_page": True, "start_from_page": True, "ask_name": True,
+                                                    "agent_on": False, "agent_web": False})
         self.assertTrue(self.api.post("/api/settings", {"name": "auto_go", "value": True})[1]["auto_go"])
         self.assertTrue(self.api.state()["settings"]["auto_go"])
         for bad in ({"name": "anything", "value": True}, {"name": "auto_go", "value": "yes"}, {}):

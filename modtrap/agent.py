@@ -1,0 +1,264 @@
+"""What stands between Claude Code and ModTrap (MT111 to MT114, DESIGN§63 and DESIGN§65): a tool asked for by name,
+the owner's Allow for whatever acts, and everything that leaves cleaned first.
+
+- Off until the owner switches it on (`agent_on`): until then every call is refused.
+- What a tool answers leaves this PC for Anthropic, through the owner's own Claude account. So every answer has the
+  folders, the account's name, this PC's name, addresses, keys and passwords taken out (`Clean`), and is cut to a size.
+- What changes the modlist, starts a program or asks a site is shown on the page in ModTrap's own words, made from
+  ModTrap's own plan, and waits there for Allow or Refuse. The words that Claude gives for it are shown as Claude's.
+"""
+
+from __future__ import annotations
+
+import getpass
+import json
+import platform
+import re
+import secrets
+import tempfile
+import threading
+import time
+
+from . import agentdefs, logbook, paths, savelog, workshop
+from .server import Bad
+
+log = logbook.get("chat")
+MOST = 45_000                           # characters of one answer: Claude Code puts longer ones aside in a file
+ASK_WAIT = 15 * 60.0                    # seconds an ask waits for the owner
+ASKS_KEPT = 30
+
+
+class ToolError(Exception):
+    """The tool could not do it; the text says why, for Claude to read."""
+
+
+# --- taking private things out -------------------------------------------------------------------------------------
+
+SECRET = "<secret left out>"
+_NAMED = re.compile(r"""(?ix)
+    ( ["']? [\w.\-]* (?: api[_\-\ ]?key | secret | passw(?:or)?d | passphrase | auth[_\-]?token | access[_\-]?token | refresh[_\-]?token | bearer | authori[sz]ation | credential s? | \b token ) [\w.\-]* ["']?
+      \s* [:=] \s* )
+    ( "(?:[^"\\]|\\.){4,}" | '[^']{4,}' | (?! (?:true|false|null|none|yes|no|\d{1,7}) \b ) [^\s"',;{}\[\]<>]{6,} (?:[ ][^\s"',;{}\[\]<>]{16,})? )""")
+_SHAPED = re.compile(r"""(?x) \b (?: sk-[A-Za-z0-9_\-]{16,} | gh[pousr]_[A-Za-z0-9]{20,} | github_pat_[A-Za-z0-9_]{20,} | AIza[A-Za-z0-9_\-]{30,} | hf_[A-Za-z0-9]{20,} | xox[abps]-[A-Za-z0-9\-]{10,}
+    | AKIA[A-Z0-9]{16} | eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]* ) """)
+_BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9+/_\-.=]{12,}")
+_MAIL = re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}\b")
+_WEB_LOGIN = re.compile(r"(?i)\b([a-z][a-z0-9+.\-]*://)[^\s/@:]+:[^\s/@]+@")
+_WEB_NUMBER = re.compile(r"(?i)\b([a-z][a-z0-9+.\-]*://)(?!127\.0\.0\.1\b)(\d{1,3}(?:\.\d{1,3}){3})(?=[:/\s\"']|$)")
+_NEAR = re.compile(r"(?<![\d.])(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])|169\.254)\.\d{1,3}\.\d{1,3}(?![\d.])")
+_STEAM = re.compile(r"\b7656119\d{10}\b")
+# Account names that are everyday words: taken out of paths only.
+_ANYONE = {"user", "users", "admin", "administrator", "owner", "player", "guest", "default", "public", "home", "root", "windows", "skyrim", "steam", "game", "games", "gamer", "gaming", "test"}
+
+
+class Clean:
+    """Takes secrets, addresses, the account's name and the owner's folders (savelog.Cleaner) out of what leaves.
+
+    The name goes wherever it stands as a word of its own, not in paths only; but not where it is an everyday word,
+    or a word in `names`, the modlist's own mods and plugins: a mod could then no longer be named."""
+
+    def __init__(self, folders: dict[str, str | None], computer: str | None = None, home: str | None = None, user: str | None = None, names: str = "") -> None:
+        self.folders = savelog.Cleaner(folders, home=home, user=user)
+        if user is None:
+            try:
+                user = getpass.getuser()
+            except Exception:
+                user = ""
+        whole = re.compile(r"(?<!\w)" + re.escape(user) + r"(?!\w)", re.IGNORECASE)
+        self._user = whole if len(user) >= 3 and user.lower() not in _ANYONE and not whole.search(names) else None
+        computer = platform.node() if computer is None else computer
+        self._computer = re.compile(r"(?<![\w-])" + re.escape(computer) + r"(?![\w-])", re.IGNORECASE) if len(computer) >= 5 else None
+
+    def text(self, s: str) -> str:
+        s = _WEB_LOGIN.sub(r"\1", s)
+        s = _SHAPED.sub(SECRET, s)
+        s = _BEARER.sub(r"\1 " + SECRET, s)
+        s = _NAMED.sub(lambda m: m.group(1) + (m.group(2)[0] + SECRET + m.group(2)[0] if m.group(2)[0] in "\"'" else SECRET), s)
+        s = _MAIL.sub("<address>", s)
+        s = _WEB_NUMBER.sub(r"\1<address>", s)
+        s = _NEAR.sub("<address>", s)
+        s = _STEAM.sub("<account>", s)
+        if self._computer is not None:
+            s = self._computer.sub("<computer>", s)
+        s = self.folders.text(s)
+        return self._user.sub("<user>", s) if self._user is not None else s
+
+    def value(self, v: object, depth: int = 0) -> object:
+        if isinstance(v, str):
+            return self.text(v)
+        if depth > 60:
+            return savelog.LEFT_OUT
+        if isinstance(v, (list, tuple)):
+            return [self.value(x, depth + 1) for x in v]
+        if isinstance(v, dict):
+            out = {}
+            for k, x in v.items():
+                k = str(k)
+                # A key's name says what its value is, where the two stand apart in a parsed file.
+                named = isinstance(x, str) and len(x) >= 4 and _NAMED.search("%s: \"%s\"" % (k, "x" * 12))
+                out[self.text(k)] = SECRET if named else self.value(x, depth + 1)
+            return out
+        return v
+
+
+def folders_of(api) -> dict[str, str | None]:
+    """The owner's folders, by the names that stand for them (as "Save this session" has them)."""
+    out: dict[str, str | None] = {"<modlist>": api.folder or None, "<modtrap>": str(paths.home()), "<temp>": tempfile.gettempdir()}
+    m = api.model
+    if m is not None:
+        inst = m.instance
+        out.update({"<game>": str(inst.game_dir) if inst.game_dir else None, "<mods>": str(inst.mods_dir), "<overwrite>": str(inst.overwrite_dir),
+                    "<profiles>": str(inst.profiles_dir), "<downloads>": str(inst.downloads_dir) if inst.downloads_dir else None})
+    return out
+
+
+def told(value: object) -> str:
+    """An answer as text: a text as it is, anything else as compact JSON; cut where it is too long to be read."""
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
+    if len(text) > MOST:
+        text = text[:MOST] + "\n[cut here: %d of %d characters. Ask for less: a find, a smaller limit, an offset or a start.]" % (MOST, len(text))
+    return text
+
+
+# --- the owner's Allow -----------------------------------------------------------------------------------------------
+
+class Asks:
+    """What waits for the owner's word, and what became of what waited."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._rows: list[dict] = []
+        self._events: dict[str, threading.Event] = {}
+        self.wait = ASK_WAIT                    # shorter in tests
+
+    def ask(self, title: str, lines: list[str], warnings: list[dict], why: str, button: str = "Allow", lists: bool = False) -> dict:
+        """Shows an ask and waits for the answer. The row that comes back has the state: allowed, refused, late, stopped.
+        `lists`: it changes MO2's lists, which needs MO2 closed; the page says so and greys Allow while it is open."""
+        row = {"id": secrets.token_hex(6), "when": time.time(), "title": title, "lines": lines[:60], "more": max(0, len(lines) - 60), "warnings": warnings[:20],
+               "why": why, "button": button, "lists": lists, "state": "waiting", "result": ""}
+        event = threading.Event()
+        with self._lock:
+            self._rows = [r for r in self._rows if r["state"] == "waiting"] + [r for r in self._rows if r["state"] != "waiting"][-ASKS_KEPT:]
+            self._rows.append(row)
+            self._events[row["id"]] = event
+        log.info("Claude Code asks: %s. It waits for Allow or Refuse on the Chat tab", title)
+        event.wait(self.wait)
+        with self._lock:
+            self._events.pop(row["id"], None)
+            if row["state"] == "waiting":
+                row["state"] = "late"
+        if row["state"] == "late":
+            log.info("nobody answered “%s”: nothing was done", title)
+        return row
+
+    def decide(self, ask_id: object, allow: object) -> dict:
+        with self._lock:
+            row = next((r for r in self._rows if r["id"] == ask_id), None)
+            if row is None or row["state"] != "waiting":
+                raise Bad("that is not waiting any more")
+            if not isinstance(allow, bool):
+                raise Bad("allow or refuse was not said")
+            row["state"] = "allowed" if allow else "refused"
+            event = self._events.get(row["id"])
+        log.info("you %s: %s", "allowed" if allow else "refused", row["title"])
+        if event is not None:
+            event.set()
+        return dict(row)
+
+    def done(self, row: dict, state: str, result: str) -> None:
+        with self._lock:
+            row["state"], row["result"] = state, result[:600]
+
+    def stop(self) -> None:
+        """Whatever waits is let go, with nothing done."""
+        with self._lock:
+            for r in self._rows:
+                if r["state"] == "waiting":
+                    r["state"] = "stopped"
+            for e in self._events.values():
+                e.set()
+
+    def waiting(self) -> int:
+        with self._lock:
+            return sum(r["state"] == "waiting" for r in self._rows)
+
+    def public(self) -> list[dict]:
+        with self._lock:
+            return [dict(r) for r in self._rows]
+
+
+# --- the tools by name -----------------------------------------------------------------------------------------------
+
+class Agent:
+    def __init__(self, api) -> None:
+        self.api = api
+        self.asks = Asks()
+        self.workshop = workshop.Workshop()
+        self.memo: dict = {}                    # logs and files already read, by path, size and time
+        self.acting = threading.Lock()          # one change at a time
+        self.last = 0.0                         # when a tool was last called, from anywhere
+
+    def on(self) -> bool:
+        return bool(self.api.settings().get("agent_on"))
+
+    def clean(self) -> Clean:
+        m = self.api.model
+        names = "" if m is None else "\n".join([x.name for x in m.instance.mods] + [r.name for r in m.plugins.values()])
+        return Clean(folders_of(self.api), names=names)
+
+    def call(self, body: dict) -> dict:
+        """One tool, as the bridge asks for it: {"tool", "args"} -> {"text", "error"}."""
+        from . import agenttools
+        if not self.on():
+            return {"text": "ModTrap's tools for Claude Code are switched off. The owner switches them on in ModTrap, on its Chat tab.", "error": True}
+        name, args = body.get("tool"), body.get("args")
+        tool = agentdefs.BY_NAME.get(name) if isinstance(name, str) else None
+        if tool is None or not isinstance(args, dict):
+            return {"text": "ModTrap has no tool of that name", "error": True}
+        self.last = time.time()
+        try:
+            args = _checked(tool, args)
+            got, error = agenttools.HANDLERS[name](self, args), False
+        except (ToolError, Bad, workshop.Refused) as e:
+            got, error = str(e), True
+        except Exception as e:
+            log.error("the tool “%s” failed: %s", name, logbook.why(e))
+            got, error = "the tool failed: %s" % logbook.why(e), True
+        clean = self.clean()
+        text = told(clean.text(got) if isinstance(got, str) else clean.value(got))
+        if tool["acts"] or error:
+            log.info("Claude Code %s%s%s", tool["label"], " (%s)" % args["do"] if isinstance(args.get("do"), str) else "", ": " + text[:160].splitlines()[0] if error and text else "")
+        return {"text": text, "error": error}
+
+
+def _checked(tool: dict, args: dict) -> dict:
+    """The arguments as the tool's own schema has them; ToolError where they are not."""
+    props = tool["schema"]["properties"]
+    for k in tool["schema"]["required"]:
+        if k not in args:
+            raise ToolError("“%s” is needed" % k)
+    out = {}
+    for k, v in args.items():
+        p = props.get(k)
+        if p is None:
+            raise ToolError("there is no “%s” to give; there is: %s" % (str(k)[:40], ", ".join(props) or "nothing"))
+        if v is None:
+            continue
+        kind = p["type"]
+        if kind == "integer" and isinstance(v, str) and re.fullmatch(r"-?\d{1,9}", v):
+            v = int(v)
+        if kind == "boolean" and v in ("true", "false"):
+            v = v == "true"
+        if kind == "array" and isinstance(v, str):
+            v = [v]
+        good = {"string": isinstance(v, str), "integer": isinstance(v, int) and not isinstance(v, bool), "boolean": isinstance(v, bool),
+                "array": isinstance(v, list) and len(v) <= 500 and all(isinstance(x, str) and 0 < len(x) <= 300 for x in v)}[kind]
+        if not good:
+            raise ToolError("“%s” is to be %s" % (k, {"string": "a text", "integer": "a whole number", "boolean": "true or false", "array": "a list of names"}[kind]))
+        if "enum" in p and v not in p["enum"]:
+            raise ToolError("“%s” is one of: %s" % (k, ", ".join(p["enum"])))
+        out[k] = v
+    return out
+
+
+__all__ = ["Agent", "Asks", "Clean", "ToolError", "folders_of", "told"]

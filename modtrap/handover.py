@@ -25,10 +25,10 @@ NOTE = "running.json"
 HOST = "127.0.0.1"
 
 
-def note(port: int, key: str) -> None:
+def note(port: int, key: str, agent: str = "") -> None:
     """Leaves this start's note. Not being able to is no reason not to run."""
     try:
-        paths.write_atomic(paths.home() / NOTE, (json.dumps({"port": port, "key": key, "version": VERSION,
+        paths.write_atomic(paths.home() / NOTE, (json.dumps({"port": port, "key": key, "agent": agent, "version": VERSION,
                                                               "pid": os.getpid()}, indent=1) + "\n").encode("utf-8"))
     except OSError:
         pass
