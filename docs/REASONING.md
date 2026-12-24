@@ -5167,3 +5167,6 @@ them; the addresses were read by a session that can), and the time the second pa
   animation's end only after that, and a handler on that alone put the second light out at once. It goes by whether the
   thing is still shown.
 - One more page made the column too tall for windows of 890 to 960 pixels: its two steps to smaller rows come earlier now.
+- Later, 2026-12-24: the first guide said that only installing and demastering wait for the probe. Every change of the lists
+  does (`Changes.gate`, in `_list_job` too); the other session's check found it. The test holds names and places to the
+  page, not what a sentence claims: that is still for somebody to read.

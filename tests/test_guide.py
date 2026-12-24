@@ -63,9 +63,9 @@ class TheGuide(unittest.TestCase):
         self.assertEqual({n for n in named if n not in self.rest}, set())
         drawn = {re.search(STRING, x)[1] for x in re.findall(r'\["btn", \d+, [\d.]+, ("[^"]+")', self.words)}
         self.assertEqual({n for n in drawn if n not in self.rest} - {"Authorise", "Slow download"}, set())          # those two are other sites' own
-        for said in ("Claude Code was not found", "Claude Code is not signed in on this PC", "Anthropic did not answer", "could not reach ModTrap's tools", "Get what the mod needs", "Another modlist's MO2 is open", "ModTrap is not answering"):
+        for said in ("Claude Code was not found", "Claude Code is not signed in on this PC", "Anthropic did not answer", "could not reach ModTrap's tools", "Get what the mod needs", "Another modlist's MO2 is open", "ModTrap is not answering", "The probe has not been run on this modlist yet"):
             self.assertIn("“" + said + "”", self.words)
-            self.assertIn(said, self.rest)
+            self.assertTrue(said in self.rest or said[0].lower() + said[1:] in self.rest, said)
 
     def test_the_steps_are_counted_through_and_the_pictures_name_steps_that_are_there(self) -> None:
         for body in re.split(r'\n  \{ id: "', self.words)[1:]:

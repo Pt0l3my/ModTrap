@@ -213,7 +213,7 @@ const GUIDES = [
     flow: [
       { done: "open", go: "open", name: "Open your modlist", text: "Drag its folder, the one with ModOrganizer.exe in it, from Explorer onto this page. Or paste its path, or look for it with {Browse…}." },
       { done: "scan", go: "scan", name: "Run a Health scan", text: "{Health scan}, at the top, looks for the same mod twice, mods that do nothing where they stand, and files this game does not load. It only reads." },
-      { done: "probe", go: "probe", name: "Run the probe", text: "Before it changes anything, ModTrap proves itself on tiny test plugins of its own, in your MO2 and xEdit. A few minutes, with MO2 closed." },
+      { done: "probe", go: "probe", name: "Run the probe", text: "Nothing in the modlist can be changed before it has passed. ModTrap proves itself on tiny test plugins of its own, in your MO2 and xEdit. A few minutes, with MO2 closed." },
       { done: "asked", go: "updatesScan", name: "Look for updates", text: "{Scan for updates} asks Nexus and GitHub which mods have a newer file. No account is needed, and nothing is changed." },
       { done: "claude", go: "guide:chat", name: "Connect Claude Code", text: "If you like: ask about crashes, mods and ModTrap in plain words. Its guide has every step.", choice: true },
     ],
@@ -382,7 +382,11 @@ const GUIDES = [
         ["Find", "Press / and type. A star and a number, `*138`, goes to that priority: [the search box](modsSearch)."],
         ["Undo", "Ctrl+Z on either list, or [the button](modsUndo) that shows what it takes back."],
         ["Conflicts", "⚡ in the Conflicts column: + wins over other mods, − loses to them. Press it to see whose files. It is no warning: that is how mods work together."],
-        ["Order", "The list can stand in [another order](modsOrder), by dependants or conflicts. Dragging works in MO2's own."]] }] },
+        ["Order", "The list can stand in [another order](modsOrder), by dependants or conflicts. Dragging works in MO2's own."]] },
+      { title: "If something stops", stops: [
+        ["“The probe has not been run on this modlist yet”", "ModTrap changes nothing in a modlist until it has proved itself there, ticks and moves among it. It is needed once: [run the probe](probe)."],
+        ["Ticks and rows are grey", "MO2 is open. Close it first: [show me](mo2)."],
+        ["The list is not as it is in MO2", "MO2 was changed meanwhile: press {Rescan} at the [top](rescan)."]] }] },
 
   { id: "crash", name: "Crashes and health", title: "Crashes and health",
     text: "Health tells what is wrong with the modlist as it stands. Crashes tells what happened in the game: Skyrim writes no crash logs by itself, but a crash logger, an SKSE plugin, does, and ModTrap tells its logs apart.",
@@ -417,7 +421,7 @@ const GUIDES = [
       lines: [[[[210, 86], [265, 86]], "main"], [[[455, 86], [510, 86]], "main"], [[[700, 86], [755, 86]], "main"]],
       legend: [["main", "the way through"]] },
     parts: [{ title: "Step by step", steps: [
-      { done: "probe", go: "probe", name: "Run the probe, once", text: "On [Tools](probe), with MO2 closed: {Run the probe}. ModTrap puts two test mods of its own into MO2, does its whole work on them, and removes them again. No mod of yours is touched. Until it has passed, installing and demastering stay off.",
+      { done: "probe", go: "probe", name: "Run the probe, once", text: "On [Tools](probe), with MO2 closed: {Run the probe}. ModTrap puts two test mods of its own into MO2, does its whole work on them, and removes them again. No mod of yours is touched. Until it has passed, nothing in the modlist can be changed: no tick, no move, no install and no demaster.",
         mini: ["tools", [["card", 54, 44, 228, 76, "Prove ModTrap on this PC", ["A few minutes. xEdit opens and", "closes twice by itself."]], ["btn", 62, 96, "Run the probe", true, true]]] },
       { go: "tools", name: "Start a tool", text: "{Start it through MO2} beside its name in the [list](tools). Work it as you always do, then close it. ModTrap says which of its output files changed.",
         mini: ["tools", [["row", 48, "BodySlide", { to: 166 }], ["btn", 170, 47, "Start it through MO2"], ["row", 67, "Synthesis", { to: 166, sel: true }], ["btn", 170, 66, "Start it through MO2", true], ["row", 86, "Pandora", { to: 166 }], ["btn", 170, 85, "Start it through MO2"]]] },
@@ -438,7 +442,7 @@ const GUIDES = [
     parts: [{ title: "Step by step", steps: [
       { go: "history", name: "Take a change back", text: "On [History](history), newest first: {Revert} beside it. Where MO2 has to be closed for it, ModTrap says so. An uninstalled mod comes back whole, with its place in the list.",
         mini: ["history", [["row", 48, "Installed Example Mod 1.2", { to: 226 }], ["btn", 236, 47, "Revert", true], ["row", 67, "Moved Quiet Roads", { to: 226 }], ["btn", 236, 66, "Revert"], ["row", 86, "Disabled Old Lanterns", { to: 226 }], ["btn", 236, 85, "Revert"]]] },
-      { go: "log", name: "Get help", text: "{Save this session} on the [Log](log) packs the log and the records of the jobs into one file to send. Your folders, your Windows name, addresses and keys are taken out, and nothing of any mod is in it. Or [ask Claude](guide:chat) to look through the log.",
+      { go: "log", name: "Get help", text: "{Save this session} on the [Log](log) packs the log and the records of the jobs into one file to send. Your folders, your Windows name, addresses and keys are taken out, and no mod's files are in it, only the names of mods and plugins. Or [ask Claude](guide:chat) to look through the log.",
         mini: ["log", [["btn", 104, 42, "Save this session", true], ["btn", 208, 42, "Copy the log"], ["say", 56, 74, "10:02 the modlist was read", "gm-mono"], ["say", 56, 86, "10:03 the dry run is done", "gm-mono"], ["say", 56, 98, "10:04 3 plugins written", "gm-mono"]]] },
       { go: "version", name: "Update ModTrap", text: "Press the [version](version) beside ModTrap's name and drop the new release file there. The version in use is kept aside, the new one is tried, and ModTrap starts again. Your sessions and settings stay.",
         mini: ["home", [["card", 54, 42, 228, 104, "Update ModTrap", []], ["drop", 66, 62, 204, 52, "Drop a ModTrap release file here", true], ["btn", 228, 122, "Close"]]] },
