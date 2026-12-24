@@ -154,6 +154,7 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   MT123 (a User guide in pictures and steps, on a page of its own).
   MT124 (what a report on the owner's modlist showed: the check of ModTrap's own mod, files for another version of the game).
   MT125 (files that Claude makes in the Chat: texts, logs, .zip and .7z, for the owner to save).
+  MT126 (a mod updated by hand keeps its source; a file is known by its name and records, never by its size alone).
 - **Open.** MT117 (what of Concord is still to come: the look-ups at Nexus next), MT118 (the owner's own Claude Code window can reach more than the Chat tab). Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
 
@@ -3194,6 +3195,9 @@ replaced the installed one (by the file's number): [the mod's file], version 1.3
   own newer version: what replaced it by the page's word, a file of its group, or a main file or update of a higher
   version. An older main file beside an optional one still speaks for itself, as before.
 
+*2026-12-24:* the cause given here was not the whole of it (MT126): the archive installed was the older file, taken for the newer
+one by its size. The rule above stands.
+
 ## MT111
 
 **A Chat tab: the owner's own Claude Code, with ModTrap's tools** · *2026-12-24 · The owner's message*
@@ -3463,3 +3467,21 @@ compress them and share in chat."
   opened, and no web page: a page opened from the PC may run what stands in it.
 - **No mod's files go in.** Of the modlist, only its three lists (mods, plugins, load order) can be packed.
 - **The owner deletes them, Claude cannot.** They stay with the session, up to 200 files and 512 MB.
+
+## MT126
+
+**A mod updated by hand keeps its source, and a file is never known by its size alone** · *2026-12-24 · From the owner's message*
+
+The owner, with the saved session: "I noticed that when I manually update a mod it will lose it's source link. I updated [a mod]
+from 1.7.0 to 1.8.0, and its source link disappeared."
+
+**Built** (DESIGN§74, WHY§192):
+
+- **The newer version has the source of the older one, whatever told ModTrap of it**: MO2's record, the owner's link, and now
+  also the browser's mark on the archive, the download's record, a meta file given and the Wabbajack file. The page or the
+  repository is handed on, not the release or the file, which are the older version's.
+- **An archive that names another page at Nexus is of that page.** The owner chose it by hand; the older page is not put on it.
+- **A file on the PC is taken for the one wanted only where its name or a record says so too.** Until now the size alone, to the
+  byte, was enough. In the owner's downloads folder an unrelated archive had the same size and was installed as an update.
+- **A mod made from a wrong file is named**, on Home and in the Updates list, with what to do. ModTrap takes nothing out by
+  itself: the uninstall stays the owner's press.

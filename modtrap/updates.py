@@ -312,6 +312,59 @@ def _name_code(archive: str) -> str:
     return hit.group(1) if hit else ""
 
 
+def _plainly(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", ARCHIVE.sub("", name or "").lower())
+
+
+def is_the_file(name: str, meta: dict, dl: dict | None = None) -> bool | None:
+    """Is an archive the file wanted (MT126), by what its name says and by MO2's own record beside it (`dl`)? True: one of
+    them says so. False: one of them says that it is another file. None: they say nothing, and then it is not to be taken
+    for the file on the strength of its size: among thousands of archives another one has the same number of bytes.
+    `meta`: {"mod_id", "file_id", "code", "time", "name", "url", "label"} of the file wanted, as far as they are known."""
+    from . import adding                                    # not at the top: it reads whole modlists
+    dl = dl or {}
+    sure = None
+    if dl.get("mod_id") and meta.get("mod_id"):
+        if dl["mod_id"] != meta["mod_id"]:
+            return False
+        if dl.get("file_id") and meta.get("file_id"):
+            if dl["file_id"] != meta["file_id"]:
+                return False
+            sure = True
+    said = adding.from_archive_name(name)
+    if said["mod_id"] and meta.get("mod_id"):
+        if said["mod_id"] != meta["mod_id"]:
+            return False
+        if said["code"] and meta.get("code"):
+            return said["code"] == meta["code"]
+        when = archive_time(name)
+        if when and meta.get("time"):                       # its older names have the second of the upload, its newer ones the minute
+            return abs(when - meta["time"]) <= (60 if said["code"] else 0)
+        return sure
+    if sure is None and meta.get("mod_id") and meta.get("code") and re.search(r"(?<![0-9A-Za-z])%s(?![0-9A-Za-z])" % re.escape(meta["code"]), name or "") \
+            and re.search(r"(?<!\d)%d(?!\d)" % meta["mod_id"], name or ""):
+        return True
+    for known in (meta.get("name") or "", urllib.parse.unquote((meta.get("url") or "").partition("?")[0].rpartition("/")[2])):
+        if known and ARCHIVE.search(known) and re.sub(r" ?\(\d+\)$", "", ARCHIVE.sub("", name or "")).casefold() == ARCHIVE.sub("", known).casefold():
+            return True
+    return sure
+
+
+def may_be_the_file(name: str, meta: dict, size: int, dl: dict | None = None) -> bool:
+    """Is an archive to be taken for the file wanted? Its size has to be the one the site gives, where that is known; and
+    something else has to say so too: its name or its record, or, for one that says nothing, a name that begins as the
+    file's does on its page."""
+    if meta.get("size") and size != meta["size"]:
+        return False
+    said = is_the_file(name, meta, dl)
+    if said is None and meta.get("size"):
+        from . import adding
+        number = adding.from_archive_name(name)["mod_id"] or (dl or {}).get("mod_id") or 0
+        label = _plainly(meta.get("label") or "")
+        return bool(number and number == meta.get("mod_id")) or len(label) >= 4 and _plainly(name).startswith(label)
+    return said is True
+
+
 def file_by_code(store: dict, game: str, mod_id: int, archive: str) -> dict | None:
     """The file of a mod at Nexus that an archive is, by the code its name ends with, from what is kept:
     {"id", "version", "label"}. None where the name has no such code or nothing kept knows it."""
@@ -433,6 +486,30 @@ def same_line(own: dict | None, cand: dict, game: dict | None = None, own_label:
     return True, ""
 
 
+_TAKE_OUT = "Uninstall it on Installed mods, which brings the older version back, and update again"
+
+
+def _other_file(row: dict, files: dict) -> str:
+    """The code of the file a mod of ModTrap's was made from, by its archive's name, where that is not the file its record
+    names; else "". Until 0.3.113 a file on the PC could be taken for another one by its size."""
+    ids = row.get("files") or []
+    named = files.get(ids[0]) if ids and row.get("origin") == "modtrap" else None
+    code = _name_code(row.get("archive") or "")
+    return code if code and named is not None and named["code"] and named["code"] != code else ""
+
+
+def wrong_archive(row: dict) -> dict | None:
+    """The verdict on a mod of ModTrap's whose archive is, by its own name, a file of another mod (MT126); else None. A link the owner gave is their word on it."""
+    if row.get("origin") != "modtrap" or row.get("host") != "nexus" or not row.get("mod_id") or not row.get("archive") or row.get("given"):
+        return None
+    from . import adding
+    said = adding.from_archive_name(row["archive"])["mod_id"]
+    if not said or said == row["mod_id"]:
+        return None
+    return {"state": "maybe", "text": "it was made from the wrong archive: “%s” is a file of another mod (number %d at Nexus, not %d). %s" % (row["archive"], said, row["mod_id"], _TAKE_OUT),
+            "newest": "", "file": "", "when": "", "asked": "", "wrong": True}
+
+
 def nexus_verdict(row: dict, kept: dict | None, game: dict | None = None) -> dict:
     """What Nexus's files for the mod say of the files installed (MO01§13). {"state": "update", "current", "maybe",
     "gone" or "not asked", "text", "newest", "file", "when", "asked"}. `game` is the modlist's game (`game_of`): a
@@ -469,6 +546,15 @@ def nexus_verdict(row: dict, kept: dict | None, game: dict | None = None) -> dic
         installed = [f["id"] for f in files.values() if f["name"].lower() == low] or \
                     [c[0] for c in chain.values() if c[2].lower() == low] or [c[1] for c in chain.values() if c[3].lower() == low]
         how = "by the archive's name"
+    # A mod ModTrap made of another file than its record names (MT126): the archive is what is in the mod.
+    other = _other_file(row, files)
+    if other:
+        real = next((f for f in files.values() if f["code"] == other), None)
+        if real is None:
+            named = files[row["files"][0]]
+            return {"state": "maybe", "text": "it was made from another file than its record names: the archive “%s” is not “%s”, version %s. %s" % (
+                row["archive"], named["label"], named["version"] or "(none given)", _TAKE_OUT), "newest": named["version"], "file": named["label"], "when": _day(named["time"]), "asked": asked, "wrong": True}
+        installed, how = [real["id"]], "by the file's own code in the archive's name; the mod's record names another file, which it was not made from"
     # A file for another edition of the game than the modlist's is none of its files to compare with (MT109).
     def fits(f: dict) -> bool:
         return same_line(None, f, game, own_label=row.get("archive") or row.get("mod") or "")[0] is not False
@@ -677,6 +763,9 @@ def game_of(inst) -> dict | None:
 
 def verdict(row: dict, store: dict, game: dict | None = None) -> dict:
     """The last known state of one mod (`sources.gather`'s row), from what is kept. `game` is `game_of(...)`."""
+    wrong = wrong_archive(row)
+    if wrong is not None:
+        return wrong
     if row["host"] == "nexus":
         v = nexus_verdict(row, store["nexus"].get("%s/%d" % (row["game"], row["mod_id"])), game)
     elif row["host"] == "github" and row.get("repo"):

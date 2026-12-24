@@ -1997,7 +1997,8 @@ class Api:
         last = u.store.get("last") or {}
         have = self._home_newer
         if not going and (have is None or have[0] is not m or have[1] != (last, added)):
-            have = self._home_newer = (m, (last, added), u.account(m, key, added)["counts"]["update"])
+            acc = u.account(m, key, added)
+            have = self._home_newer = (m, (last, added), acc["counts"]["update"], acc["wrong"])
         event = None
         if self.session is not None:
             try:
@@ -2014,7 +2015,7 @@ class Api:
             except OSError:
                 pass
         return {"read": self._read_at, "crashes": crashes, "last": event,
-                "updates": {"newer": have[2] if have is not None and have[0] is m else 0, "asked": last.get("when") or 0, "going": going}}
+                "updates": {"newer": have[2] if have is not None and have[0] is m else 0, "wrong": have[3] if have is not None and have[0] is m else [], "asked": last.get("when") or 0, "going": going}}
 
     def tool_stop(self) -> dict:
         if self.tooljob is None:
@@ -2229,9 +2230,14 @@ class Api:
             self._staged[d.name] = rec
         self._prune_staged()
 
-    def _source_for(self, old: str, new: str) -> dict:
+    def _source_for(self, old: str, new: str, said: dict | None = None) -> dict:
         """What a newer version inherits of the older mod's source (WHY§109): MO2's name of the game and the mod's
-        number at Nexus, or its web address; and the owner's own source link, which is kept for the new mod too."""
+        number at Nexus, or its web address; and the owner's own source link, which is kept for the new mod too. Where
+        the older mod's own record names none, what ModTrap knows of it from elsewhere is handed on (MT126): the mark a
+        browser left on its archive, the download's record, a meta file given, the Wabbajack file. That goes by the older
+        mod or its archive, and would be lost with them. A release or a file that an address names is the older
+        version's, and is left out: the newer one would be taken for it. An archive that says itself that it is of
+        another page at Nexus (`said`, what its name tells) is of that page: the owner chose it by hand."""
         m = self.model
         mod = m.instance.mod(old) if m is not None else None
         if mod is None or mod.folder is None:
@@ -2239,15 +2245,42 @@ class Api:
         from . import sources
         g = sources._ini(mod.folder / "meta.ini").get("general", {})
         got = sources.mod_meta_of({"general": g})
-        out = {"game": g.get("gamename", ""), "mod_id": got["mod_id"], "url": got["url"]}
+        def whole(url: str) -> str:
+            hit = sources.github_repo(url) if url else None
+            if hit:
+                return "https://github.com/" + hit[0]
+            page = sources.NEXUS_PAGE.match(url or "")
+            return "https://www.nexusmods.com/%s/mods/%s" % (page.group(1).lower(), page.group(2)) if page else url
+        out = {"game": g.get("gamename", ""), "mod_id": got["mod_id"], "url": whole(got["url"])}
+        if not out["mod_id"] and not out["url"]:
+            try:
+                row = next((r for r in self.updating.rows(m, *self._updates_for())[0] if r["mod"] == mod.name), None)
+                if row is not None and row["host"] == "nexus" and row["mod_id"]:
+                    said = self._source_said({"mod_id": row["mod_id"]})
+                    if said and sources.nexus_game(said["game"]) == row["game"]:
+                        out.update(game=said["game"], mod_id=row["mod_id"])
+                    else:
+                        out["url"] = "https://www.nexusmods.com/%s/mods/%d" % (row["game"], row["mod_id"])
+                elif row is not None:
+                    out["url"] = "https://github.com/" + row["repo"] if row["repo"] else whole(row["url"])
+            except Exception as e:                          # the update goes on without it: a source can be given by hand
+                log.warn("where “%s” came from could not be handed on: %s", old, logbook.why(e))
+        page = sources.NEXUS_PAGE.match(out["url"])
+        known = out["mod_id"] or (int(page.group(2)) if page else 0)
+        moved = self._source_said(said) if said and said.get("mod_id") and said["mod_id"] != known else {}
+        if moved:
+            out = {"game": moved["game"], "mod_id": moved["mod_id"], "url": ""}
         try:
             key, _added = self._updates_for()
             given = sources.given_load()
             link = given["links"].get(key, {}).get(instance.fold(old))
+            page = sources.NEXUS_PAGE.match(link or "")
+            if link and said and said.get("mod_id") and (page is None or int(page.group(2)) != said["mod_id"]):
+                link = None                                 # the archive names a page of its own
             favs = given["favourites"].get(key, [])
             fav = instance.fold(old) in favs and instance.fold(new) not in favs
             if link:
-                given["links"].setdefault(key, {})[instance.fold(new)] = link
+                given["links"].setdefault(key, {})[instance.fold(new)] = whole(link)
             if fav:
                 given["favourites"][key] = sorted(set(favs) | {instance.fold(new)})     # a favourite's newer version is one too (MT49)
             if link or fav:
@@ -2339,7 +2372,7 @@ class Api:
         name = self._free_name(wanted or name, taken)
         rec = {"id": sid, "archive": archive, "name": name, "state": "copying", "note": "", "root": "", "files": 0,
                "kind": "", "source": source, "dir": str(d), "installer": "", "options": [], "raw": "", "picks": {},
-               "updates": updates, "meta": self._source_for(updates, name) if updates else self._source_said(said),
+               "updates": updates, "meta": self._source_for(updates, name, said) if updates else self._source_said(said),
                "version": version, "title": title, "named": bool(wanted), "already": []}
         if m is not None and not updates:                 # is this mod in the modlist already? (MT65)
             try:

@@ -720,6 +720,47 @@ class FetchingANewerFile(unittest.TestCase):
         self.assertIsNone(updates.github_asset(row, {"assets": [["notes.txt", "u3", 1]]}))
 
 
+class WhichFileItIs(unittest.TestCase):
+    """MT126: a file is known by its name and its records; its size alone never says that it is the file wanted."""
+    WANT = {"mod_id": 4321, "file_id": 113, "code": "Zx9InventedQ", "time": 1795219200, "name": "", "url": "", "label": "Quill", "size": 700}
+
+    def test_what_a_name_and_a_record_say(self):
+        for name, dl, want in (
+                ("Quill 4321 1.4 2026-11-21T00-00Z Zx9InventedQ.zip", None, True),
+                ("Quill 4321 1.3 2026-11-20T00-00Z Aa1OlderCode.zip", None, False),            # the same mod's older file
+                ("Reed - Quill Patch-9876-1-0-1700000000.7z", None, False),                      # another mod's
+                ("Quill-4321-1-4-1795219200.7z", None, True),                                    # the older form: the second of the upload
+                ("Quill-4321-1-3-1700000000.7z", None, False),
+                ("something.zip", None, None),
+                ("something.zip", {"mod_id": 4321, "file_id": 113}, True),
+                ("something.zip", {"mod_id": 4321, "file_id": 111}, False),
+                ("something.zip", {"mod_id": 9876, "file_id": 113}, False)):
+            self.assertIs(updates.is_the_file(name, self.WANT, dl), want, (name, dl))
+        asset = {"url": "https://github.com/invented-owner/reed/releases/download/v3/Reed%20Pack.zip"}
+        self.assertEqual([updates.is_the_file(n, asset) for n in ("Reed Pack.zip", "Reed Pack (1).zip", "Reeds.zip")], [True, True, None])
+
+    def test_the_size_is_needed_and_is_not_enough(self):
+        for name, size, want in (("Quill 4321 1.4 2026-11-21T00-00Z Zx9InventedQ.zip", 700, True), ("Quill 4321 1.4 2026-11-21T00-00Z Zx9InventedQ.zip", 701, False),
+                                 ("Reed - Quill Patch-9876-1-0-1700000000.7z", 700, False), ("something.zip", 700, False), ("Quill final.zip", 700, True), ("Quill final.zip", 9, False)):
+            self.assertIs(updates.may_be_the_file(name, self.WANT, size), want, (name, size))
+
+    def test_a_mod_made_from_a_wrong_file_is_said_to_be(self):
+        row = Verdicts.row(self, origin="modtrap", files=[113], version="1.4", archive="Reed - Quill Patch-9876-1-0-1700000000.7z")
+        files = [(111, "ab/older", "1.2", 4, 1700000000, 42, "Quill", 1000, "Aa1OlderCode"), (113, "ab/newer", "1.4", 1, 1795219200, 42, "Quill", 700, "Zx9InventedQ")]
+        kept = {"nexus": {"skyrimspecialedition/4321": {"asked": 1_700_000_000, "files": [list(f) for f in files], "chain": []}}, "github": {}}
+        v = updates.verdict(row, kept)
+        self.assertEqual((v["state"], v["wrong"]), ("maybe", True))
+        self.assertIn("a file of another mod (number 9876 at Nexus, not 4321)", v["text"])
+        self.assertIn("Uninstall it on Installed mods", v["text"])
+        for other in (dict(row, origin=""), dict(row, given="https://www.nexusmods.com/skyrimspecialedition/mods/4321"), dict(row, archive="Quill 4321 1.4 2026-11-21T00-00Z Zx9InventedQ.zip")):
+            self.assertFalse(updates.verdict(other, kept).get("wrong"), other)
+        # The right mod's older file under the newer one's number: the archive is what is installed, so there is an update.
+        old = updates.verdict(dict(row, archive="Quill 4321 1.2 2023-11-14T22-13Z Aa1OlderCode.zip"), kept)
+        self.assertEqual((old["state"], old["newest"]), ("update", "1.4"))
+        gone = updates.verdict(dict(row, archive="Quill 4321 1.1 2023-10-14T22-13Z Bb2NotListed.zip"), kept)
+        self.assertEqual((gone["state"], gone["wrong"]), ("maybe", True))
+
+
 class Verdicts(unittest.TestCase):
     def row(self, **over):
         r = {"mod": "Quill", "enabled": True, "host": "nexus", "game": "skyrimspecialedition", "mod_id": 4321, "files": [111],

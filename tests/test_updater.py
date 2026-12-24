@@ -6,7 +6,7 @@ import time
 import unittest
 from pathlib import Path
 
-from modtrap import api, changes, downloads, history, instance, listjob, logbook, model, updating
+from modtrap import api, changes, downloads, history, instance, listjob, logbook, model, sources, updating
 from tests import _fixtures as fx
 from tests.test_updates import FakeNet, a_zip, files_answer, meta, public_service
 
@@ -420,7 +420,9 @@ class TheUpdater(unittest.TestCase):
             addjob.AddJob.summary = whole
 
     def test_a_file_downloaded_before_is_used_and_no_page_is_opened(self):
-        # In the browser's folder from an earlier day, under whatever name: known by its size, to the byte.
+        # In the browser's folder from an earlier day, under whatever name: of the file's size to the byte, and saved
+        # from the mod's page, as the browser's own mark on it says.
+        self.api.updating.mark_reader = lambda p: "[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl=https://www.nexusmods.com/skyrimspecialedition/mods/4321\r\n" if "last week" in Path(p).name else ""
         fx.write(self.browser / "something saved last week", self.data)
         fx.write(self.browser / "not it.zip", a_zip({"readme.txt": b"another file"}))
         got = self.api.post("/api/updater/start", {"mod": "Quill"})[1]
@@ -431,6 +433,63 @@ class TheUpdater(unittest.TestCase):
         r = self.api.get("/api/downloads", {})[1]["rows"][0]
         self.assertEqual((r["file"], r["where"]), ("something saved last week.zip", "ModTrap's downloads folder"))
         self.assertTrue((self.browser / "not it.zip").is_file())
+
+    def test_another_file_of_the_same_size_is_never_taken(self):
+        """MT126: in a folder of thousands of archives, another mod's has the same number of bytes."""
+        dl = self.root / "downloads"
+        other = b"PK" + b"z" * (len(self.data) - 2)
+        fx.write(dl / "Reed - Quill Patch-9876-1-0-1700000000.zip", other)
+        fx.write(dl / "Reed - Quill Patch-9876-1-0-1700000000.zip.meta", meta(gameName="SkyrimSE", modID=9876, fileID=5, version="1.0"))
+        fx.write(dl / "nameless.zip", other)
+        fx.write(self.browser / "Quill 4321 1.3 2026-11-20T00-00Z Aa1OlderCode.zip", other)
+        fx.write(self.browser / "nameless too.zip", other)
+        when = updating._when                                                                       # they lie there since last week
+        old = {(self.browser / "nameless too.zip").stat().st_ino, (dl / "nameless.zip").stat().st_ino}
+        updating._when = lambda st: 0 if st.st_ino in old else when(st)
+        self.addCleanup(setattr, updating, "_when", when)
+        # A record left by an earlier ModTrap, which had taken such a file for this one.
+        downloads.refer(dl / "Reed - Quill Patch-9876-1-0-1700000000.zip", {"host": "nexus", "game": "skyrimspecialedition", "mod_id": 4321, "file_id": 113, "version": "1.4"}, "found")
+        got = self.api.post("/api/updater/start", {"mod": "Quill"})[1]
+        self.assertIn("file_id=113", got["open"])                                                   # the page is opened: nothing here is the file
+        fx.write(self.browser / "Quill 4321 1.4 2026-11-21T00-00Z Zx9InventedQ.zip", self.data)
+        run = self.ended(got["run"])
+        self.assertEqual(run["state"], "done", run["summary"])
+        self.assertEqual((self.root / "mods" / "Quill 1.4" / "textures" / "quill" / "new.dds").read_bytes(), b"newer")
+
+    def test_a_mod_made_from_a_wrong_file_is_named_on_home(self):
+        fx.write(self.root / "mods" / "Quill" / "meta.ini", meta(gameName="SkyrimSE", modid=4321, version="1.4", installationFile="Reed - Quill Patch-9876-1-0-1700000000.7z", files=[(4321, 113)]))
+        key = self.api._updates_for()[0]
+        self.api._updates_for = lambda: (key, {"Quill"})
+        self.api.open(str(self.root), wait=True)
+        self.assertEqual({r["mod"]: r["state"] for r in self.api.get("/api/updates", {})[1]["rows"]}["Quill"], "maybe")
+        self.api._home_newer = None
+        for _ in range(200):
+            got = self.api.get("/api/home", {})[1]["updates"]
+            if got["wrong"]:
+                break
+            time.sleep(0.02)
+        self.assertEqual(got["wrong"], ["Quill"])
+
+    def test_a_newer_version_put_in_by_hand_keeps_where_the_mod_came_from(self):
+        """MT126: whatever told ModTrap the older version's source, the newer one has it in a record of its own."""
+        mods, key = self.root / "mods", self.api._updates_for()[0]
+        fx.write(mods / "Bramble" / "meta.ini", meta(installationFile="Bramble-v1.7.0.zip"))
+        fx.write(self.root / "downloads" / "Bramble-v1.7.0.zip", b"an archive")
+        self.api.updating.mark_reader = lambda p: "[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl=https://github.com/invented-owner/bramble/releases/tag/v1.7.0\r\n" if Path(p).name == "Bramble-v1.7.0.zip" else ""
+        self.api.open(str(self.root), wait=True)
+        self.assertEqual(self.api._source_for("Bramble", "Bramble 1.8.0", {"mod_id": 0}), {"url": "https://github.com/invented-owner/bramble"})
+        # Its own record, with the older release in the address: the repository is handed on, not the release.
+        fx.write(mods / "Bramble" / "meta.ini", meta(url="https://github.com/invented-owner/bramble/releases/download/v1.7.0/Bramble.zip"))
+        self.assertEqual(self.api._source_for("Bramble", "Bramble 1.8.0"), {"url": "https://github.com/invented-owner/bramble"})
+        # Nexus: the mod's number, by MO2's own name of the game; an archive that says it is of another page is of that one.
+        self.assertEqual(self.api._source_for("Quill", "Quill 1.4", {"mod_id": 4321}), {"game": "SkyrimSE", "mod_id": 4321})
+        self.assertEqual(self.api._source_for("Quill", "Quill 2", {"mod_id": 5555}), {"game": "SkyrimSE", "mod_id": 5555})
+        # The owner's own link goes with the mod too, without the older release.
+        given = sources.given_load()
+        given["links"][key] = {"bramble": "https://github.com/invented-owner/bramble/releases/tag/v1.7.0"}
+        sources.given_save(given)
+        self.api._source_for("Bramble", "Bramble 1.8.0")
+        self.assertEqual(sources.given_load()["links"][key]["bramble 1.8.0"], "https://github.com/invented-owner/bramble")
 
     def test_a_file_in_mo2s_downloads_folder_is_used_from_there_and_stays(self):
         dl = self.root / "downloads"

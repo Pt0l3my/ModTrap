@@ -214,6 +214,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 189 | 2026-12-24 | The User guide: words held to the page by tests, no web address in the page, and a sign-in asked of Claude Code | FACT | #page #tools |
 | 190 | 2026-12-24 | A report on the real modlist, claim by claim: what was ModTrap's fault, and what the report could not know | FACT | #demaster #updates #tools #game |
 | 191 | 2026-12-24 | Files Claude makes: a name it must not put back, no web page among them, and archives that can be read before they are sent | FACT | #tools #safety #page |
+| 192 | 2026-12-24 | The same number of bytes is no proof: a wrong archive installed as an update, and a source lost at an update by hand | FACT | #updates #updater #downloads |
 
 ## Entries
 
@@ -4990,6 +4991,8 @@ them; the addresses were read by a session that can), and the time the second pa
 - Both reproduced with invented files: the code at 0.3.96 says "update", the fix says "current"; a truly newer file
   stays an update.
 - DECIDED (MT110).
+- Later (2026-12-24, MT126, WHY§192): this was not the whole of it. The archive installed as the newer version really was the
+  older file, taken for the newer one by its size.
 
 ### 178. Concord looked at: what ModTrap takes up from it, and what not
 `2026-12-24` · LIKELY · `#tools #process` · refs: MT111, MT113, MT117, DESIGN§63, DESIGN§64
@@ -5212,3 +5215,29 @@ them; the addresses were read by a session that can), and the time the second pa
   they were put right. A file that is in use when it is deleted or replaced, as Windows has it while the browser saves it or a
   scanner looks at it, was told as a bare "PermissionError". And a copied log went over a file of the same name without a
   word: over a report of Claude's own, or over a log of that name from another folder. Not tried on Windows still.
+
+### 192. The same number of bytes is no proof: a wrong archive installed as an update, and a source lost at an update by hand
+`2026-12-24` · FACT · `#updates #updater #downloads` · refs: MT126, MT110, MT50, DESIGN§74, WHY§109, WHY§110, WHY§112, WHY§177
+
+- FACT: at an update by hand the new mod's record was made from two places only, the older mod's `meta.ini` and the owner's link.
+  A source ModTrap had worked out from anything else goes by the older mod's archive, and was gone with it. LIKELY: in the
+  owner's case it was the browser's mark on the archive; the session file does not say.
+- FACT, found while reading the session: the Updater looked for the wanted file on the PC and took one of exactly its size,
+  in MO2's folder or the browser's. Among some thousands of archives another mod's had that size, and two script files were
+  installed as the update of a texture mod, which was disabled for it. In a second case the same mod's older archive was
+  taken for its newer one.
+- That second case is the owner's report of 2026-12-20. WHY§177 called it a fault of the comparison. The comparison was at fault
+  too, but the archive really was the older one, and MT110 only hid it.
+- Of the 78 mods in that history that ModTrap added from an archive, two have an archive whose name contradicts the record. A third is
+  a second copy of a page's main file, from before MT109 told the kinds of file apart.
+- WHAT SAYS SO now: MO2's record beside the archive; in the name the mod's number with the file's code or the second of the
+  upload; the file's own name at its source; the browser's mark of the mod's page. Any contradiction rules the file out, whatever
+  its size. A name that says nothing needs the size and a name that begins as the file's does on its page.
+- The records ModTrap keeps of its downloads can be of such a file, so they are held to the same rule when read.
+- KEPT: in the watch for a download the size may still decide, but only for a file that came after the press and that nothing contradicts.
+- REJECTED: working out a source lost before 0.3.113 from the history. Of the 25 updates in this one a single mod had lost it, and
+  its older version was uninstalled right after the update, by the owner's setting: the link is given once by hand.
+- REJECTED: opening the archive and comparing its files with the older version's. A newer version may share none of them.
+- Not proven: on the owner's PC. Not known still: why `plugins.txt` and `loadorder.txt` differed for a time; in this session file
+  their order is the same.
+- LIKELY, not taken up here: the session's log has the page standing still for 1.4 to 1.7 s on the Updates pages in Firefox.

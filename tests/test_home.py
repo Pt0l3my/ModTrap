@@ -26,7 +26,7 @@ class TheHomePage(Base):
         got = self.home()
         self.assertEqual(got["crashes"], {"logs": 0, "when": 0.0, "at": ""})
         self.assertIsNone(got["last"])
-        self.assertEqual(got["updates"], {"newer": 0, "asked": 0, "going": False})
+        self.assertEqual(got["updates"], {"newer": 0, "wrong": [], "asked": 0, "going": False})
         self.assertLess(abs(time.time() - got["read"]), 60)
 
     def test_the_newest_crash_is_told_and_only_it_is_read(self) -> None:

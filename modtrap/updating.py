@@ -293,7 +293,7 @@ class Updating:
             hit = self._rows
             if hit is not None and hit[0] is model and hit[1] is wj and hit[3] == added:
                 return hit[2], wj
-        rows = sources.gather(model.instance, wj, added, self._given(modlist_key))
+        rows = sources.gather(model.instance, wj, added, self._given(modlist_key), self.mark_reader)
         with self._lock:
             self._rows = (model, wj, rows, set(added))
         return rows, wj
@@ -310,6 +310,7 @@ class Updating:
             except Exception as e:
                 log.warn("looking for a download failed: %s", logbook.why(e))
         out_rows = []
+        wrong: list[str] = []                               # made from another file than their record says (MT126)
         counts = {"update": 0, "maybe": 0, "current": 0, "not asked": 0, "none": 0, "gone": 0, "replaced": 0, "disabled": 0}
         origins = {"list": 0, "added": 0, "modtrap": 0, "": 0}
         hosts: dict[str, int] = {}
@@ -340,6 +341,8 @@ class Updating:
                     " (%s)" % v["newest"] if v.get("newest") else "", newer[0],
                     " This older one is enabled too: disable it in MO2" if r["enabled"] else " This older version is disabled and kept"))
             counts[v["state"]] = counts.get(v["state"], 0) + 1
+            if v.get("wrong"):
+                wrong.append(r["mod"])
             origins[r["origin"]] = origins.get(r["origin"], 0) + 1
             hosts[r["host"] or "not known"] = hosts.get(r["host"] or "not known", 0) + 1
             out_rows.append({"mod": r["mod"], "enabled": r["enabled"], "host": r["host"], "id": r["mod_id"] or r["repo"], "version": v.get("installed_version") or r["version"],
@@ -356,7 +359,7 @@ class Updating:
             # the newer version. Taken out again, the older one shows its mark as before.
             r["fav"] = sources.fold(r["mod"]) in favs and not (r["newer_mod"] and sources.fold(r["newer_mod"]) in favs)
         counts["fav"] = sum(1 for r in out_rows if r["fav"])
-        return {"rows": out_rows, "counts": counts, "origins": origins, "hosts": hosts, "key": secret.kept(KEY),
+        return {"rows": out_rows, "counts": counts, "wrong": wrong, "origins": origins, "hosts": hosts, "key": secret.kept(KEY),
                 "given": {"links": len(given["links"].get(modlist_key, {})), "archives": len(given["archives"]), "mods": len(given["mods"].get(modlist_key, {}))},
                 "list": {"named": bool(place), "file": Path(place["path"]).name if place.get("path") else place.get("file", ""), "name": wj["name"] if wj else "",
                          "version": wj["version"] if wj else "", "counts": wj["counts"] if wj else None,
@@ -584,7 +587,7 @@ class Updating:
                             and re.search(r"(?<!\d)%d(?!\d)" % w["mod_id"], e.name):
                         mine, how = mod, "the mod's number and the file's own code in its name"
                         break
-                    if w["size"] and st.st_size == w["size"]:
+                    if w["size"] and st.st_size == w["size"] and updates.is_the_file(e.name, w, meta) is not False:
                         mine, how = mod, "its size, to the byte"         # the size the site gives for the file (WHY§112)
                         break
                 if mine is None and named is None and marked is None and not (coded is not None and all(w.get("code") for w in self.waiting.values())):

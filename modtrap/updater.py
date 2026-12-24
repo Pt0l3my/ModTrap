@@ -240,7 +240,7 @@ class Updater:
                 raise Bad("no newer file is known for this mod, and no page of it: add a source link first")
             run["version"] = v.get("newest") or ""
             meta = {"host": row["host"], "game": row.get("game") or "", "mod_id": row.get("mod_id") or 0, "file_id": v.get("file_id") or 0,
-                    "version": v.get("newest") or "", "label": v.get("file") or "", "size": v.get("size") or 0, "code": v.get("code") or "",
+                    "version": v.get("newest") or "", "label": v.get("file") or "", "size": v.get("size") or 0, "code": v.get("code") or "", "time": v.get("time") or 0, "name": v.get("file_name") or "",
                     "url": how.get("url") or row.get("url") or "", "page": page, "for_mod": mod, "modlist": key}
             plan.update(how=how, v=v, meta=meta)
             if v["state"] == "update":
@@ -334,8 +334,6 @@ class Updater:
         if not (meta.get("size") or (meta.get("mod_id") and meta.get("file_id"))):
             return None
         mo2 = m.instance.downloads_dir
-        code = re.compile(r"(?<![0-9A-Za-z])%s(?![0-9A-Za-z])" % re.escape(meta["code"])) if meta.get("code") else None
-        number = re.compile(r"(?<!\d)%d(?!\d)" % meta["mod_id"]) if meta.get("mod_id") else None
         for where, folder in (("MO2's downloads folder", mo2), ("your browser's Downloads folder", self.api.updating.downloads_folder())):
             if folder is None:
                 continue
@@ -354,14 +352,19 @@ class Updater:
                     if not downloads.ARCHIVE.search(e.name):
                         continue
                     if meta.get("size"):
-                        mine = size == meta["size"]         # the size the site gives, to the byte: no file is opened for it
+                        # The size the site gives, to the byte: only then is anything opened for it. It is not enough by itself (MT126).
+                        mine = size == meta["size"] and updates.may_be_the_file(e.name, meta, size, sources.download_meta(Path(folder), e.name))
                     elif meta.get("mod_id") and meta.get("file_id"):
                         # No size is known: the record MO2 keeps beside each archive is read (slow in a large folder).
                         dl = sources.download_meta(Path(folder), e.name)
                         mine = dl.get("mod_id") == meta["mod_id"] and dl.get("file_id") == meta["file_id"]
                 else:
-                    mine = bool(meta.get("size")) and size == meta["size"] or \
-                        bool(code and number and not meta.get("size") and code.search(e.name) and number.search(e.name))
+                    mine = updates.may_be_the_file(e.name, meta, size)
+                    if not mine and meta.get("size") and size == meta["size"] and updates.is_the_file(e.name, meta) is None:
+                        # Its name says nothing: the mark the browser left on it may name the mod's page (WHY§110).
+                        mark = sources.web_mark(Path(e.path), self.api.updating.mark_reader)
+                        page = next((p for p in (sources.NEXUS_PAGE.match(u) for u in (mark.get("page", ""), mark.get("url", "")) if u) if p), None)
+                        mine = page is not None and int(page.group(2)) == meta.get("mod_id")
                 if not mine or size <= 0 or not (downloads.kind(Path(e.path)) or downloads.ARCHIVE.search(e.name)):
                     continue
                 path = Path(e.path)

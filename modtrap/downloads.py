@@ -19,7 +19,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import logbook, paths
+from . import logbook, paths, updates
 
 log = logbook.get("downloads")
 
@@ -105,17 +105,23 @@ def _same_source(rec: dict, meta: dict) -> bool:
 
 def find(meta: dict) -> dict | None:
     """A file already here for this source: the same mod's same file at Nexus, or the same address and version; else
-    one of exactly the size the site gives for the file. Only a record whose file is still there counts."""
+    one of exactly the size the site gives for the file, where its name or its record says too that it is the file. Only a
+    record whose file is still there counts, and none whose file's own name says that it is another file: records made
+    before 0.3.113 can be of a file taken by its size alone (MT126)."""
     with _lock:
         records = load()
     for rec in records:
-        if _same_source(rec, meta) and there(rec):
+        if _same_source(rec, meta) and there(rec) and updates.is_the_file(_named(rec), meta) is not False:
             return rec
     if meta.get("size"):
         for rec in records:
-            if rec.get("size") == meta["size"] and there(rec) and (not meta.get("mod_id") or not rec.get("mod_id") or rec.get("mod_id") == meta["mod_id"]):
+            if rec.get("size") == meta["size"] and there(rec) and updates.may_be_the_file(_named(rec), meta, rec["size"], rec if rec.get("file_id") else None):
                 return rec
     return None
+
+
+def _named(rec: dict) -> str:
+    return rec.get("file") or Path(rec.get("path") or "").name
 
 
 def _free_name(name: str) -> str:

@@ -147,6 +147,8 @@ function homeCards() {
     { label: "Ask why it crashed", run: () => chatAsk("Why did my game crash the last time?") });
   else if (c) card("info", "No crash log is there", "Either the game has not crashed, or no crash logger is installed: without one, a crash leaves no trace.");
   const u = d.updates;
+  if (u && (u.wrong || []).length) card("bad", plural(u.wrong.length, "mod") + (u.wrong.length === 1 ? " was" : " were") + " made from the wrong file", [u.wrong.slice(0, 3).join(", ") + (u.wrong.length > 3 ? " and " + (u.wrong.length - 3) + " more" : "") + ".",
+    "An earlier ModTrap took another file of the same size for the update. Uninstall it on Installed mods, which brings the older version back, and update again."], go("installed", "Open Installed mods"), go("updates", "See why"));
   if (u) {
     // Counted by the Updater list itself once it has been read: what was pressed there since is in it.
     const newer = state.updates && state.updatesFor === state.loaded ? state.updates.counts.update || 0 : u.newer, asked = u.asked ? "Last asked " + dayAndTime(u.asked) + "." : "";

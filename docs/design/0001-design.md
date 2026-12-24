@@ -2150,3 +2150,17 @@ them; `guide.css` the looks. No guide is a page of its own to the rest of ModTra
 - Page: `GET /api/chat/file?name=` (this page's token; always `attachment`, never a type a browser opens; the file stays),
   `POST /api/chat/files/look` (`name`, and `inside` for one file of an archive), `POST /api/chat/files/delete` (`name` or `all`).
 - `modalBox` takes `inner`: what stands in the box to be opened or pressed is then reached by the keyboard too.
+
+## 74. Which file it is, and where a newer version came from (MT126, WHY§192)
+
+- `updates.is_the_file(name, meta, dl)`: True, False or None (nothing said), by MO2's record `dl`, the mod's number, the file's
+  code, the time of the upload in the name, and the name at its source. `may_be_the_file` adds the size, and for None a
+  name that begins with the page's label (four letters or more).
+- Used by `Updater._on_this_pc` (MO2's folder and the browser's; there the browser's mark can vouch too), `downloads.find` and the
+  watch in `Updating.look`, where only False counts.
+- `updates.wrong_archive(row)` and `_other_file(row, files)`: only for mods ModTrap added. The archive's name against the record's
+  mod number and file code. Where the archive is another file listed on the page, the mod is judged as that file; else the
+  verdict is "maybe" with `wrong`. A link the owner gave is not held against its archive.
+- `Updating.account` gives `wrong`, the names; `/api/home` passes them on under `updates`; `home.js` has a card for them.
+- `Api._source_for(old, new, said)`: `meta.ini`, else the row `sources.gather` made for the older mod. A GitHub address is cut to the
+  repository, a Nexus one to the mod's page. `said` is what the new archive's name tells: another mod number there wins.
