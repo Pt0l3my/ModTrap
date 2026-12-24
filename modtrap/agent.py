@@ -4,6 +4,7 @@ the owner's Allow for whatever acts, and everything that leaves cleaned first.
 - Off until the owner switches it on (`agent_on`): until then every call is refused.
 - What a tool answers leaves this PC for Anthropic, through the owner's own Claude account. So every answer has the
   folders, the account's name, this PC's name, addresses, keys and passwords taken out (`Clean`), and is cut to a size.
+  What the owner writes in the Chat tab is cleaned the same way (chat.py).
 - What changes the modlist, starts a program or asks a site is shown on the page in ModTrap's own words, made from
   ModTrap's own plan, and waits there for Allow or Refuse. The words that Claude gives for it are shown as Claude's.
 """
@@ -11,13 +12,16 @@ the owner's Allow for whatever acts, and everything that leaves cleaned first.
 from __future__ import annotations
 
 import getpass
+import ipaddress
 import json
+import os
 import platform
 import re
 import secrets
 import tempfile
 import threading
 import time
+import unicodedata
 from typing import Callable
 
 from . import agentdefs, logbook, paths, savelog, workshop
@@ -49,27 +53,83 @@ _WEB_LOGIN = re.compile(r"(?i)\b([a-z][a-z0-9+.\-]*://)[^\s/@:]+:[^\s/@]+@")
 _WEB_NUMBER = re.compile(r"(?i)\b([a-z][a-z0-9+.\-]*://)(?!127\.0\.0\.1\b)(\d{1,3}(?:\.\d{1,3}){3})(?=[:/\s\"']|$)")
 _NEAR = re.compile(r"(?<![\d.])(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])|169\.254)\.\d{1,3}\.\d{1,3}(?![\d.])")
 _STEAM = re.compile(r"\b7656119\d{10}\b")
-# Account names that are everyday words: taken out of paths only.
-_ANYONE = {"user", "users", "admin", "administrator", "owner", "player", "guest", "default", "public", "home", "root", "windows", "skyrim", "steam", "game", "games", "gamer", "gaming", "test"}
+# Addresses on the internet. Four numbers alone are as likely a version, so there a word before them or a port after them
+# has to say so; and an IPv6 address is only looked for in the ranges in use (2..., 3..., fc00 to feff).
+_PART = r"(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)"
+_FOUR = r"(?!127\.|0\.0\.0\.0|255\.255\.255\.255)" + _PART + r"(?:\." + _PART + r"){3}(?![\w.]*\w)"
+_TOLD = re.compile(r"((?:(?i:host(?:name)?|server|address|addr|endpoint|connect(?:ed|ing|ion)?|peer|client|gateway|dns|proxy|remote|listen(?:ing)?|bind|ping)|(?<![A-Za-z])[iI][pP]|(?<=[a-z])IP)"
+                   r"(?:v4)?(?![a-z])[\"']?[ \t]*(?:(?:to|on|at|is|from|with|address|ip|IP)[ \t]+){0,2}[=:(\[\"' \t]{0,4})" + _FOUR)
+_PORT = re.compile(r"(?<![\w.])" + _FOUR + r"(?=:\d{2,5}\b)")
+_SIX = re.compile(r"(?<![\w:.])(?:::ffff:[\d.]{7,15}|(?:[23][0-9a-f]{3}|f[c-f][0-9a-f]{2}):[0-9a-f:]{2,34}(?:\d{1,3}(?:\.\d{1,3}){3})?)(?:%\w{1,15})?(?!:?\w)", re.IGNORECASE)
+_CARD = re.compile(r"(?<![\w:-])(?=[\d:-]{0,16}[a-f])[0-9a-f]{2}([:-])(?:[0-9a-f]{2}\1){4}[0-9a-f]{2}(?![\w:-])", re.IGNORECASE)      # a network card's own number
+# Account names that are everyday words, or everyone's in Skyrim: taken out of paths only.
+_ANYONE = {"user", "users", "admin", "administrator", "owner", "player", "guest", "default", "public", "home", "root", "windows", "skyrim", "steam", "game", "games", "gamer", "gaming", "test",
+           "microsoft", "desktop", "laptop", "computer", "modding", "modder", "mods", "dragon", "dragonborn", "dovahkiin", "nord", "serana", "lydia", "inigo"}
+# First names that are parts of ordinary words and of names in code (fMaxCount, normal, province): taken out where they
+# stand apart, never from within a word. "<user>ince" in place of "province" would tell the name, not hide it.
+_IN_WORDS = set("""ada adele alan albert alden alice allan allen amber andre andrew angel ann anna anton art arturo autumn barton bart basil bella ben bert bette bill blake blanche bob boris brain brandi brook
+    carol carrie cat chance chase chris christ christi clare clark clay cliff cole colin collin crystal cyril dale dan darin darwin david dawn dean dell derek dick dolly dominic don drew dylan earl ed elise ella ellis
+    ember emery emory eric erica erick ester eva eve faith felix fidel flora forest francis frank fred gene george georgia german glen grace grant guy hank harry heath helen henri holly homer hope hunter ian iris isabel
+    ivy jack jacob jade jan jasper jean jen jess jewel jim joe john josh joy jules julia julian june ken kevin kim king kit lamar lance lane lara lauren lee leigh leon leona les lily linda lisa logan loren louis luke
+    major mandy marc marcel maria marin marina mark marsh marsha marshall martin marty mary mason mat matt max may melody mercy merle mia mike miles misty mitch monte nat nathan nick nolan nor nora norma numbers olive
+    olivia oscar pam paris pat pearl peg penny pete peter philip pierce ralph randal randi randy ray raven red reed rex ricardo rich rick ricky rita rob robert robin rocco rock rocky rod roman ron rose ross row roy royal
+    ruby russel rusty ruth ryan sal sally sam sandy shari shelly sky smith sol sonny sophia stan star stella stephen sterling steve sue ted teri terri terry theo tim tina titan tom toni tonia tony tracy traci tyler
+    val vance victor vince viola violet wade wanda ward warren wayne wes will young""".split())
+
+
+def _forms(user: str, home: str) -> list[str]:
+    """What the account is known by: its name, the name of its folder (the two can differ), the name without its accents
+    or without the number at its end, and the parts of a name of several words."""
+    out: list[str] = []
+    for name in (user, re.split(r"[\\/]+", home.rstrip("\\/"))[-1]):
+        name = name.strip()
+        parts = [p for p in re.split(r"[\s._\-]+", name) if p]
+        stem = re.sub(r"\d+$", "", name)
+        few = [p for p in parts if p.lower() not in _IN_WORDS] if len(parts) > 1 else []
+        for f in (name, *few, stem if len(stem) >= 4 and stem.lower() not in _IN_WORDS else ""):
+            for g in (f, unicodedata.normalize("NFKD", f).encode("ascii", "ignore").decode()):
+                if len(g) >= 3 and g.lower() not in _ANYONE and not g.isdigit() and g.lower() not in [x.lower() for x in out]:
+                    out.append(g)
+    return sorted(out, key=len, reverse=True)
 
 
 class Clean:
-    """Takes secrets, addresses, the account's name and the owner's folders (savelog.Cleaner) out of what leaves.
+    """Takes secrets, addresses, the account's name, the PC's name and the owner's folders (savelog.Cleaner) out of what
+    leaves.
 
-    The name goes wherever it stands as a word of its own, not in paths only; but not where it is an everyday word,
-    or a word in `names`, the modlist's own mods and plugins: a mod could then no longer be named."""
+    The account's name goes wherever it can be told to be one: apart from other letters (NAME_backup.esp, NAME2), at the
+    hump of a joined word (NAMEPatch), and, from five letters on, at either end of a longer word (namepatch). That holds in
+    the names of mods and plugins too: `back` finds the real one again when Claude gives it back."""
 
-    def __init__(self, folders: dict[str, str | None], computer: str | None = None, home: str | None = None, user: str | None = None, names: str = "") -> None:
+    def __init__(self, folders: dict[str, str | None], computer: str | None = None, home: str | None = None, user: str | None = None) -> None:
         self.folders = savelog.Cleaner(folders, home=home, user=user)
         if user is None:
             try:
                 user = getpass.getuser()
             except Exception:
                 user = ""
-        whole = re.compile(r"(?<!\w)" + re.escape(user) + r"(?!\w)", re.IGNORECASE)
-        self._user = whole if len(user) >= 3 and user.lower() not in _ANYONE and not whole.search(names) else None
-        computer = platform.node() if computer is None else computer
-        self._computer = re.compile(r"(?<![\w-])" + re.escape(computer) + r"(?![\w-])", re.IGNORECASE) if len(computer) >= 5 else None
+        forms = _forms(user, os.path.expanduser("~") if home is None else home)
+        self.user = forms[0] if user not in forms and forms else user
+        spaced = [r"[\s._\-]*".join(re.escape(p) for p in re.split(r"[\s._\-]+", f) if p) for f in forms]
+        self._user = re.compile("|".join(spaced), re.IGNORECASE) if spaced else None
+        self.computer = platform.node() if computer is None else computer
+        self._computer = re.compile(r"(?<![^\W_])" + re.escape(self.computer) + r"(?![^\W_])", re.IGNORECASE) if len(self.computer) >= 5 else None
+
+    @staticmethod
+    def _name(m: re.Match) -> str:
+        s, i, j, name = m.string, m.start(), m.end(), m.group(0)
+        before, after = s[i - 1:i], s[j:j + 1]
+        # In a FormID or an address a name of a to f only (Ada, Abe) is a number.
+        number = re.fullmatch(r"[a-fA-F]+", name) is not None
+        left, right = (not (x.isalpha() or number and x.isdigit()) for x in (before, after))
+        if name.lower() in _IN_WORDS or number:         # max_count is no name; Max_patch and "Max" are
+            joined = any(x == "_" or x.isdigit() for x in (before, after))
+            return "<user>" if left and right and (name[0].isupper() or not joined) else name
+        if left and right:
+            return "<user>"
+        hump = left or (before.islower() and name[0].isupper())
+        ends = right or (after.isupper() and (name[-1].islower() or s[j + 1:j + 2].islower()))
+        return "<user>" if hump and ends or len(name) >= 5 and (left or right) else name
 
     def text(self, s: str) -> str:
         s = _WEB_LOGIN.sub(r"\1", s)
@@ -79,11 +139,39 @@ class Clean:
         s = _MAIL.sub("<address>", s)
         s = _WEB_NUMBER.sub(r"\1<address>", s)
         s = _NEAR.sub("<address>", s)
+        s = _TOLD.sub(r"\1<address>", s)
+        s = _PORT.sub("<address>", s)
+        s = _SIX.sub(self._six, s)
+        s = _CARD.sub("<address>", s)
         s = _STEAM.sub("<account>", s)
         if self._computer is not None:
             s = self._computer.sub("<computer>", s)
         s = self.folders.text(s)
-        return self._user.sub("<user>", s) if self._user is not None else s
+        return self._user.sub(self._name, s) if self._user is not None else s
+
+    @staticmethod
+    def _six(m: re.Match) -> str:
+        said = m.group(0)
+        end = ":" if said.endswith(":") and not said.endswith("::") else ""        # "from ADDRESS: timed out"
+        try:
+            ipaddress.IPv6Address(said[:len(said) - len(end)].partition("%")[0])
+        except ValueError:
+            return said
+        return "<address>" + end
+
+    def back(self, v: object, known: Callable[[], list[str]] = list) -> object:
+        """What Claude gives, with the real name in place of <user> and <computer>. One of `known` that Claude read under
+        that very name is meant; else the account's name is put in as it is."""
+        if isinstance(v, list):
+            return [self.back(x, known) for x in v]
+        if isinstance(v, dict):
+            return {k: self.back(x, known) for k, x in v.items()}
+        if not isinstance(v, str) or not ("<user>" in v or "<computer>" in v):
+            return v
+        meant = {k.casefold(): k for k in known() if self.text(k).casefold() == v.strip().casefold()}
+        if len(meant) > 1:
+            raise ToolError("%d things here read “%s” once the owner's name is taken out of theirs. Ask the owner which is meant, or name it by something else." % (len(meant), v))
+        return next(iter(meant.values())) if meant else v.replace("<user>", self.user).replace("<computer>", self.computer)
 
     def value(self, v: object, depth: int = 0) -> object:
         if isinstance(v, str):
@@ -214,9 +302,11 @@ class Agent:
         return bool(self.api.settings().get("agent_on"))
 
     def clean(self) -> Clean:
+        return Clean(folders_of(self.api))
+
+    def _named(self) -> list[str]:
         m = self.api.model
-        names = "" if m is None else "\n".join([x.name for x in m.instance.mods] + [r.name for r in m.plugins.values()])
-        return Clean(folders_of(self.api), names=names)
+        return [] if m is None else [x.name for x in m.instance.mods] + [r.name for r in m.plugins.values()]
 
     def call(self, body: dict, gone: Callable[[], bool] | None = None) -> dict:
         """One tool, as the bridge asks for it: {"tool", "args"} -> {"text", "error"}. `gone` says whether the bridge has
@@ -232,6 +322,8 @@ class Agent:
         self.last = time.time()
         try:
             args = _checked(tool, args)
+            if name != "modtrap_code":                  # there <user> is a word of the code, and the owner's name has no place
+                args = self.clean().back(args, self._named)
             got, error = agenttools.HANDLERS[name](self, args), False
         except (ToolError, Bad, workshop.Refused) as e:
             got, error = str(e), True

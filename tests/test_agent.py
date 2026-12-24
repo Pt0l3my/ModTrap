@@ -46,16 +46,55 @@ class WhatLeaves(unittest.TestCase):
             self.assertNotIn(private, got)
         self.assertIn("Bramble", got)
 
-    def test_the_account_s_name_goes_but_not_a_mod_s(self) -> None:
+    def named(self, user: str, home: str = "") -> agent.Clean:
+        return agent.Clean({}, "EXAMPLE-DESK", home="C:\\Users\\" + (home or user), user=user)
+
+    def test_the_account_s_name_goes_from_inside_longer_words_too(self) -> None:
         said = "Someone installed Lantern for Someone's list"
         self.assertEqual(self.clean.text(said), "<user> installed Lantern for <user>'s list")
-        for user, names in (("Someone", "Someone Like You\nQuill"), ("Admin", "")):
-            got = agent.Clean({}, "", home="C:\\Users\\" + user, user=user, names=names).text(user + " Like You, in C:\\Users\\" + user + "\\x.txt")
-            self.assertEqual(got, user + " Like You, in <home>\\x.txt")
+        for line, left in (("Someone_backup.esp", "<user>_backup.esp"), ("Someone2.ini", "<user>2.ini"), ("SKSE/Plugins/quill_SOMEONE.ini", "SKSE/Plugins/quill_<user>.ini"),
+                           ("SomeonePatch.esp", "<user>Patch.esp"), ("MySomeone.esp", "My<user>.esp"), ("someonepatch.esp", "<user>patch.esp"), ("SOMEONEPatch", "<user>Patch"),
+                           ("[Someone] Lantern", "[<user>] Lantern"), ("Someone Like You.esp", "<user> Like You.esp")):
+            self.assertEqual(self.clean.text(line), left)
+        self.assertEqual(self.clean.value({"Someone_a.esp": ["by Someone1"]}), {"<user>_a.esp": ["by <user>1"]})
+
+    def test_every_form_of_the_account_s_name(self) -> None:
+        for user, home, line, left in (
+                ("Zoltan Quillby", "", "ZoltanQuillby.esp, Zoltan_Quillby, zoltan.quillby, Zoltan_x.esp, by Quillby", "<user>.esp, <user>, <user>, <user>_x.esp, by <user>"),
+                ("Quillby", "Zolta", "Zolta_x.esp by Quillby", "<user>_x.esp by <user>"),
+                ("Quillby77", "", "Quillby_x.esp by quillby77", "<user>_x.esp by <user>"),
+                ("Zolt\u00e1n", "", "Zoltan_x.esp by zolt\u00e1n", "<user>_x.esp by <user>"),
+                ("Zol", "", "ZolPatch.esp, Zol_x, zolder, benzol", "<user>Patch.esp, <user>_x, zolder, benzol")):
+            self.assertEqual(self.named(user, home).text(line), left)
+
+    def test_a_name_that_is_part_of_ordinary_words_does_not_spoil_them(self) -> None:
+        # "f<user>Distance" would tell the name, not hide it.
+        self.assertEqual(self.named("Max").text("fMaxDistance=5 max_count maximum, by Max, Max_patch.esp"), "fMaxDistance=5 max_count maximum, by <user>, <user>_patch.esp")
+        self.assertEqual(self.named("Vince").text("the province, convinced; Vince2.esp"), "the province, convinced; <user>2.esp")
+        self.assertEqual(self.named("Ada").text("FormID 0x06ADA801, Ada_x.esp"), "FormID 0x06ADA801, <user>_x.esp")
+        for user in ("Admin", "Dragonborn", "Jo"):
+            self.assertEqual(self.named(user).text(user + "_x.esp, in C:\\Users\\" + user + "\\x.txt"), user + "_x.esp, in <home>\\x.txt")
+
+    def test_the_pc_s_name_goes_from_file_names(self) -> None:
+        self.assertEqual(self.clean.text("EXAMPLE-DESK_log.txt, example-desk-old, on EXAMPLE-DESK"), "<computer>_log.txt, <computer>-old, on <computer>")
+
+    def test_addresses_on_the_internet_are_taken_out(self) -> None:
+        six = ":".join(("2001", "db8", "", "8a2e", "370", "7334"))
+        full = ":".join(("2001", "db8", "0", "0", "0", "8a2e", "370", "7334"))
+        card = ":".join(("0a", "1b", "2c", "3d", "4e", "5f"))
+        for line in ("connected to %s", "server = %s", "sServerIP=%s", "from %s:27015", "IP: %s.", "host '%s'", "DNS %s", "connecting to host at %s now"):
+            self.assertNotIn(FAR, self.clean.text(line % FAR), line)
+        for six_ in (six, full, "fe80" + "::1%eth0", "::ffff:" + FAR):
+            for line in ("at %s", "[%s]:443", "from %s: timed out", "address=%s"):
+                self.assertNotIn(six_, self.clean.text(line % six_), line)
+        for one in (card, card.replace(":", "-").upper()):
+            self.assertEqual(self.clean.text("card %s, up" % one), "card <address>, up")
 
     def test_what_a_modlist_is_made_of_stays(self) -> None:
         for line in ("Lantern.esp needs Bramble.esp", "SkyrimSE.exe+0123ABC -> 12345+0x1A", "game version 1.6.1170.0", "FormID: 0x06000801", "version 2.3.4.5 of the mod",
-                     "tokens: 12", "bUseSecretDoors=1", "http://127.0.0.1:8123/", "mod 'Keys of the Lantern' enabled", "SKSE/Plugins/Quill.ini"):
+                     "tokens: 12", "bUseSecretDoors=1", "http://127.0.0.1:8123/", "mod 'Keys of the Lantern' enabled", "SKSE/Plugins/Quill.ini",
+                     "server version 2.3.4.5", "script 1.2.3.4 loaded", "skipped 1.2.3.4", "host 127.0.0.1:80", "SKSE 2.2.6.0", "crash-2026-12-20-10-00-00.log", "26-12-20-10-00-00", "10:00:01",
+                     "[12/20/2026 - 10:00:01AM]", "std::dead RE::Actor::Add Face::dead", "x[1::2] a::before", "https://www.nexusmods.com/skyrimspecialedition/mods/204041", "0x7FF6A1B2C3D4"):
             self.assertEqual(self.clean.text(line), line)
 
     def test_a_long_answer_is_cut_and_says_so(self) -> None:
@@ -129,6 +168,51 @@ class Base(unittest.TestCase):
         got = self.tool("ask_to_do", why="a reason", **args)
         t.join()
         return got, shown[0]
+
+
+class TheOwnersNameInTheModlist(Base):
+    """Mods and plugins with the account's name in theirs: Claude reads <user>, and ModTrap finds them again."""
+
+    def setUp(self) -> None:
+        for what in ("USER", "LOGNAME"):
+            patched = mock.patch.dict(os.environ, {what: "Someone"})
+            patched.start()
+            self.addCleanup(patched.stop)
+        super().setUp()
+        (self.root / "mods" / "Bramble").rename(self.root / "mods" / "Someone's Bramble")
+        for p in (self.root / "profiles").rglob("modlist.txt"):
+            p.write_bytes(p.read_bytes().replace(b"Bramble", b"Someone's Bramble"))
+        fx.write(self.root / "mods" / "Someone's Bramble" / "SKSE" / "Plugins" / "Someone_keys.ini", "[Main]\nsBy=Someone\n")
+        self.api.open(str(self.root), wait=True)
+
+    def test_the_name_never_leaves_and_the_mod_is_found_by_what_claude_read(self) -> None:
+        for args in (dict(tool="modlist", show="mods"), dict(tool="files", do="find", pattern="SKSE/Plugins/*"), dict(tool="modlist", show="mod", name="<user>'s Bramble"),
+                     dict(tool="files", do="read", mod="<user>'s bramble", file="SKSE/Plugins/<user>_keys.ini"), dict(tool="modlist", show="mod", name="<user>'s Brambel")):
+            got = self.tool(args.pop("tool"), **args)
+            self.assertNotIn("omeone", got["text"])
+            self.assertIn("<user>", got["text"])
+        self.assertIn("sBy=<user>", self.tool("files", do="read", mod="<user>'s Bramble", file="SKSE/Plugins/<user>_keys.ini")["text"])
+
+    def test_the_owner_is_shown_the_real_name_and_that_mod_is_changed(self) -> None:
+        got, shown = self.acting(True, do="disable_mods", mods=["<user>'s Bramble"])
+        self.assertFalse(got["error"], got)
+        self.assertIn("Someone's Bramble", json.dumps(shown))
+        self.assertNotIn("omeone", got["text"])
+        self.assertTrue([1 for x in self.lists().values() if b"-Someone's Bramble" in x])
+
+    def test_two_that_read_the_same_are_not_guessed_between(self) -> None:
+        user = "Zoltan Quillby"
+        clean = agent.Clean({}, "", home="C:\\Users\\" + user, user=user)
+        known = lambda: ["ZoltanQuillby_x.esp", "Quillby_x.esp", "Quillby_y.esp"]
+        self.assertEqual(clean.back(["<user>_y.esp", "<USER>", "no"], known), ["Quillby_y.esp", "<USER>", "no"])
+        self.assertEqual(clean.back("by <user>", known), "by Zoltan Quillby")
+        with self.assertRaises(agent.ToolError):
+            clean.back("<user>_x.esp", known)
+
+    def test_in_modtrap_s_code_the_word_stays_a_word(self) -> None:
+        got = self.tool("modtrap_code", do="find", text='"<user>"')
+        self.assertIn("agent.py", got["text"])
+        self.assertNotIn("omeone", got["text"])
 
 
 class TheTools(Base):
@@ -660,6 +744,13 @@ class TheChat(Base):
         self.assertEqual(two["args"][two["args"].index("--resume") + 1], "11111111-2222-4333-8444-555555555555")
         self.assertNotIn("hello", " ".join(one["args"]))                               # the message goes on the standard input
         self.assertEqual(list(Path(one["cwd"]).iterdir()), [])                         # it runs where nothing is
+
+    def test_what_the_owner_writes_is_cleaned_before_it_goes(self) -> None:
+        with mock.patch.dict(os.environ, {"USER": "Someone", "LOGNAME": "Someone"}):
+            rows = self.send("what is in Someone_backup.esp? Mail " + MAIL)
+        self.assertEqual(rows[-1]["text"], "You said: what is in <user>_backup.esp? Mail <address>")
+        self.assertEqual((rows[0]["text"], rows[0]["sent"]), ("what is in Someone_backup.esp? Mail " + MAIL, "what is in <user>_backup.esp? Mail <address>"))
+        self.assertNotIn("sent", self.send("hello")[-4])
 
     def test_a_step_is_called_what_it_did(self) -> None:
         crash = agentdefs.BY_NAME["crashes"]

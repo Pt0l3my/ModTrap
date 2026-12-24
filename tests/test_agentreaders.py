@@ -203,7 +203,7 @@ class KnownCrashes(Readers):
         moved = [("SkyrimSE.exe+0123F00", "12345+0x2B"), ("SkyrimSE.exe+0200F00", "20000+0x10"), ("SkyrimSE.exe+0300F00", "30000+0x20"), ("LanternGlow.dll+00AA", ""), ("SkyrimSE.exe+0400F00", "40000+0x5")]
         p = self.read("SkyrimSE.exe+0123F00", moved, game="1.6.640")
         self.assertEqual(self.how(p), [("The lantern's glow", knowncrashes.ALIKE)])
-        self.assertIn("5 of the 5 steps", knowncrashes.matches(p, knowncrashes.entries())[0][1]["words"])
+        self.assertIn("4 of the 4 steps", knowncrashes.matches(p, knowncrashes.entries())[0][1]["words"])
         self.assertEqual(self.how(self.read("SkyrimSE.exe+0123F00", moved, game="1.5.97")), [])      # its numbers mean other functions
 
     def test_a_place_in_the_game_reached_another_way_is_only_perhaps_the_same(self) -> None:
@@ -212,8 +212,58 @@ class KnownCrashes(Readers):
         other = [self.WAY[0], *(("SkyrimSE.exe+0%d00000" % i, "%d0000+0x1" % i) for i in range(5, 9))]
         got = knowncrashes.matches(self.read("SkyrimSE.exe+0123ABC", other), knowncrashes.entries())
         self.assertEqual(got[0][1]["level"], knowncrashes.MAYBE)
-        self.assertIn("1 of the 5 steps", got[0][1]["words"])
+        self.assertIn("0 of the 4 steps", got[0][1]["words"])
         self.assertIn("another cause", got[0][1]["words"])
+
+    def test_a_log_that_names_no_place_is_like_nothing(self) -> None:
+        nowhere = self.read("SkyrimSE.exe+0123ABC", self.WAY)
+        nowhere.update(at="", function="", calls=[], functions=[])
+        with self.assertRaisesRegex(knowncrashes.Refused, "names no place"):
+            self.learn(nowhere)
+        self.assertIsNone(knowncrashes.like(knowncrashes.sign_of(nowhere), nowhere))
+
+    def test_a_crash_with_nothing_but_windows_in_it_is_at_most_perhaps(self) -> None:
+        only = [("KERNELBASE.dll+0042", ""), ("ntdll.dll+0011", ""), ("KERNEL32.DLL+0022", "")]
+        self.learn(self.read("KERNELBASE.dll+0042", only))
+        self.assertEqual(self.how(self.read("KERNELBASE.dll+0042", only)), [("The lantern's glow", knowncrashes.MAYBE)])
+
+    LOOP = [("SkyrimSE.exe+0A00000", "90000+0x1"), ("SkyrimSE.exe+0B00000", "91000+0x1"), ("SkyrimSE.exe+0C00000", "92000+0x1"), ("KERNEL32.DLL+0022", ""), ("ntdll.dll+0011", "")]
+
+    def test_the_game_s_main_loop_is_no_likeness(self) -> None:
+        """What every crash has at the end of its call stack, and Windows' own steps, are not weighed."""
+        for near in (1, 2, 3):
+            for game, at in (("1.6.1170", self.WAY[0]), ("1.6.640", ("SkyrimSE.exe+0123F00", "12345+0x2B"))):
+                one = [self.WAY[0], *(("SkyrimSE.exe+0%d11111" % i, "%d1000+0x1" % i) for i in range(2, 2 + near)), *self.LOOP]
+                two = [at, *(("SkyrimSE.exe+0%d22222" % i, "%d2000+0x1" % i) for i in range(2, 2 + near)), *self.LOOP]
+                sign = knowncrashes.sign_of(self.read(self.WAY[0][0], one))
+                how = knowncrashes.like(sign, self.read(at[0], two, game=game))
+                self.assertEqual(how["level"], knowncrashes.MAYBE, (near, game, how))
+
+    def test_a_short_call_stack_is_weighed_too(self) -> None:
+        self.learn(self.read("SkyrimSE.exe+0123ABC", self.WAY[:2]))
+        self.assertEqual(self.how(self.read("SkyrimSE.exe+0123ABC", self.WAY[:2])), [("The lantern's glow", knowncrashes.SAME)])
+        for calls in (self.WAY[:1], [self.WAY[0], self.WAY[2]], self.WAY[:1] + self.LOOP):          # nothing to weigh, another step, the loop alone
+            self.assertEqual(self.how(self.read("SkyrimSE.exe+0123ABC", calls)), [("The lantern's glow", knowncrashes.MAYBE)])
+
+    def test_a_mod_s_own_file_that_others_call_into_is_perhaps_where_the_way_differs(self) -> None:
+        at = ("LanternShared.dll+00AA", "")
+        self.learn(self.read(at[0], [at, *self.WAY[:4]]))
+        self.assertEqual(self.how(self.read(at[0], [at, *self.WAY[:4]])), [("The lantern's glow", knowncrashes.SAME)])
+        self.assertEqual(self.how(self.read(at[0], [at, *self.LOOP])), [("The lantern's glow", knowncrashes.MAYBE)])
+
+    def test_one_crash_from_two_loggers_is_the_same(self) -> None:
+        """One writes the functions' numbers, the other does not."""
+        bare = [(place, "") for place, _ in self.WAY]
+        for kept, new in ((self.WAY, bare), (bare, self.WAY)):
+            how = knowncrashes.like(knowncrashes.sign_of(self.read("SkyrimSE.exe+0123ABC", kept)), self.read("SkyrimSE.exe+0123ABC", new))
+            self.assertEqual((how["level"], how["alike"], how["of"]), (knowncrashes.SAME, 4, 4))
+
+    def test_another_way_to_the_same_place_can_be_added_to_an_entry(self) -> None:
+        other = self.read("SkyrimSE.exe+0123ABC", [self.WAY[0], *self.LOOP])
+        e = self.learn(self.read("SkyrimSE.exe+0123ABC", self.WAY))
+        for _ in range(2):
+            self.assertEqual(len(knowncrashes.learn(other, ident=e["id"])[0]["signs"]), 2)
+        self.assertEqual(self.how(other), [("The lantern's glow", knowncrashes.SAME)])
 
     def test_a_mod_s_own_file_is_known_and_another_place_in_it_is_perhaps(self) -> None:
         self.learn(self.read("LanternGlow.dll+00AA", [("LanternGlow.dll+00AA", ""), *self.WAY[:3]]))
@@ -289,6 +339,19 @@ class KnownCrashes(Readers):
         got = knowncrashes.seen(knowncrashes.entries(), groups)
         self.assertEqual((got[e["id"]]["times"], got[e["id"]]["since"], round(got[e["id"]]["last"] - now)), (2, 1, 500))
         self.assertNotIn(maybe["id"], got)                                                    # perhaps the same: not counted
+
+    def test_every_log_is_judged_by_itself_whichever_came_last(self) -> None:
+        now = time.time()
+        other = [self.WAY[0], *self.LOOP]
+        moved = [("SkyrimSE.exe+0123F00", "12345+0x2B"), *self.WAY[1:]]
+        for last in (self.WAY, other):
+            for i, (calls, game) in enumerate(((self.WAY, "1.6.1170"), (other, "1.6.1170"), (self.WAY, "1.6.1170"), (moved, "1.6.640"), (last, "1.6.1170"))):
+                self.crash("crash-%d.log" % i, "", now + 100 * i, crash_text(calls[0][0], calls, game=game))
+            groups = crashlogs.groups(self.inst(), self.keep, self.docs)["crashes"]
+            self.assertEqual(len(groups), 2)
+            e = {"id": "x", "signs": [knowncrashes.sign_of(self.read("SkyrimSE.exe+0123ABC", self.WAY))], "when": now + 50, "confirmed": 0.0}
+            got = knowncrashes.seen([e], groups)["x"]
+            self.assertEqual((got["times"], got["since"], got["alike"]), (3, 2, 1) if last is self.WAY else (2, 1, 1))
 
 
 class GameLogs(Readers):

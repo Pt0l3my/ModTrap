@@ -242,7 +242,7 @@ class Chat:
             m = self.api._need()
             s = self.api.session
             got = crashlogs.groups(m.instance, self.api.store.dir(s.id) if s is not None else None, memo=self.agent.memo)
-            return {"seen": {k: dict(v, last=time.strftime("%Y-%m-%d %H:%M", time.localtime(v["last"]))) for k, v in knowncrashes.seen(rows, got["crashes"]).items()}, "logs": got["logs"]}
+            return {"seen": {k: dict(v, last=time.strftime("%Y-%m-%d %H:%M", time.localtime(v["last"])) if v["times"] else "") for k, v in knowncrashes.seen(rows, got["crashes"]).items()}, "logs": got["logs"]}
         return {"known": [{**{k: e[k] for k in ("id", "title", "cause", "fix")}, "mods": [x["name"] + (" " + x["version"] if x["version"] else "") for x in e["mods"]],
                            "places": [s["at"] for s in e["signs"]], "when": day(e["when"]), "confirmed": day(e["confirmed"])} for e in rows]}
 
@@ -316,9 +316,11 @@ class Chat:
             except OSError as e:
                 raise Bad("Claude Code could not be started: %s" % logbook.why(e)) from None
             self.proc, self.going, self._stopped = proc, True, False
-            self._add("you", text.strip())
+            text = text.strip()
+            sent = self.agent.clean().text(text)
+            self._add("you", text, **({"sent": sent} if sent != text else {}))
         log.info("a message was handed to Claude Code (%d characters)", len(text))
-        threading.Thread(target=self._run, args=(proc, text.strip()), name="chat", daemon=True).start()
+        threading.Thread(target=self._run, args=(proc, sent), name="chat", daemon=True).start()
 
     def _run(self, proc: subprocess.Popen, text: str) -> None:
         errors: list[str] = []

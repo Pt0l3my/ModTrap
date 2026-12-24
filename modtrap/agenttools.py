@@ -366,9 +366,10 @@ def _known_mods(a, m, mods: list[dict]) -> list[dict]:
 def _known(a, m, e: dict, seen: dict | None, how: dict | None = None) -> dict:
     """An entry of the known crashes, whole."""
     after = "since the owner confirmed it" if e["confirmed"] else "since it was written"
+    more = "; %d more only alike" % seen["alike"] if seen and seen["alike"] else ""
     return {"known": e["id"], "title": e["title"], **({"likeness": how["words"]} if how else {}), "cause": e["cause"], "fix": e["fix"] or "none known yet", "mods": _known_mods(a, m, e["mods"]),
             "standing": "the owner confirmed on %s that this was the fix" % _when(e["confirmed"]) if e["confirmed"] else "Claude's finding of %s; the owner has not confirmed it" % _when(e["when"]),
-            "in_this_modlist": "%d time(s), the last on %s; %d %s" % (seen["times"], _when(seen["last"]), seen["since"], after) if seen else "not in its crash logs"}
+            "in_this_modlist": "%d time(s), the last on %s; %d %s" % (seen["times"], _when(seen["last"]), seen["since"], after) + more if seen and seen["times"] else "not in its crash logs" + more}
 
 
 def _learn(a, m, args: dict, g: dict | None) -> str:

@@ -16,13 +16,13 @@ import re
 import secrets
 import threading
 import time
-from collections import Counter
 
 from . import crashlogs, paths
 
 FILE = "known-crashes.json"
 FORMAT = "modtrap-known-crashes/1"
 MOST, SIGNS, STEPS = 300, 12, 12
+NEAR = 4                                                # steps before the fault that are weighed
 LONG = {"title": 160, "cause": 2000, "fix": 2000}
 SAME, ALIKE, MAYBE = "the same crash", "alike", "perhaps"
 _lock = threading.RLock()
@@ -124,30 +124,62 @@ def _line(game: str) -> str:
     return ".".join(game.split(".")[:2]) if game else ""
 
 
-def like(sign: dict, p: dict) -> dict | None:
+def _way(calls: list, at: str) -> list:
+    """How the fault was reached: the steps nearest to it, without the fault itself, which is alike by its place already,
+    and without Windows' own. Further out stands the game's main loop, the same in crashes that have nothing in common."""
+    steps = [x for x in calls if x[0] and not crashlogs.SYSTEM.match(x[0].partition("+")[0])]
+    while steps and steps[0][0].lower() == at.lower():
+        steps.pop(0)
+    return steps[:NEAR]
+
+
+def _alike(kept: list, here: list, numbers: bool) -> tuple[int, bool]:
+    """How many steps are alike, in their order, and whether the one directly before the fault is. By the function's number
+    where both have one (a logger may write none), else by the place."""
+    def one(a, b) -> bool:
+        return a[1].partition("+")[0] == b[1].partition("+")[0] if numbers and a[1] and b[1] else a[0].lower() == b[0].lower()
+    row = [0] * (len(here) + 1)
+    for a in kept:
+        last = row[:]
+        for j, b in enumerate(here):
+            row[j + 1] = last[j] + 1 if one(a, b) else max(last[j + 1], row[j])
+    return row[-1], bool(kept and here) and one(kept[0], here[0])
+
+
+def like(sign: dict, p: dict, place: tuple[str, str] | None = None) -> dict | None:
     """How a crash that was read is like an entry's sign: {"level", "alike", "of", "words"}, or None when it is not."""
     if sign["exception"] != p["code"]:
         return None
-    at, function = crashlogs.anchor(p)
+    at, function = place or crashlogs.anchor(p)
+    if not at or not sign["at"]:                       # a log that names no place tells nothing to know it by
+        return None
     numbers = bool(_line(sign["game"])) and _line(sign["game"]) == _line(p["game"])     # else a number says nothing
-
-    def step(place: str, number: str) -> str:
-        return number.partition("+")[0] if numbers and number else place.lower()
-    here = Counter(step(*x) for x in zip(p["calls"], p["functions"]))
-    kept = Counter(step(*x) for x in sign["calls"])
-    alike, of = sum((kept & here).values()), sum(kept.values())
-    steps = " (%d of the %d steps of the call stack kept with it are alike)" % (alike, of) if of else ""
     file, was = at.partition("+")[0], sign["at"].partition("+")[0]
-    a_mods = bool(file) and not crashlogs.GAME.match(file) and not crashlogs.SYSTEM.match(file)       # a fault inside a mod's own DLL
-    other_way = not a_mods and of >= 4 and alike * 2 < of
-    if crashlogs.mark(p) == sign["crash"]:
-        level, words = (MAYBE, "the same place, but reached another way%s: perhaps another cause" % steps) if other_way else (SAME, "the same crash: the same place%s" % steps)
-    elif numbers and function and function.partition("+")[0] == sign["function"].partition("+")[0] and crashlogs.GAME.match(file) and crashlogs.GAME.match(was):
-        level, words = MAYBE if other_way else ALIKE, "the same function of the game, in another build or at another place in it%s%s" % (steps, ": perhaps another cause" if other_way else "")
-    elif a_mods and file.lower() == was.lower():
-        level, words = MAYBE, "the same file, %s, at another place in it%s: perhaps the same in another version of it" % (file, steps)
+    windows, game = crashlogs.SYSTEM.match(file), crashlogs.GAME.match(file)
+    if at.lower() == sign["at"].lower():
+        what = "place"
+    elif numbers and function and function.partition("+")[0] == sign["function"].partition("+")[0] and game and crashlogs.GAME.match(was):
+        what = "function"
+    elif not windows and not game and file.lower() == was.lower():
+        what = "file"
     else:
         return None
+    kept, here = _way(sign["calls"], sign["at"]), _way(list(zip(p["calls"], p["functions"])), at)
+    (alike, direct), of = _alike(kept, here, numbers), max(len(kept), len(here))
+    weighed = bool(kept and here)
+    steps = " (%d of the %d steps before it are alike)" % (alike, of) if weighed else " (no steps before it to compare)"
+    if what == "file":
+        level, words = MAYBE, "the same file, %s, at another place in it%s: perhaps the same in another version of it" % (file, steps)
+    elif windows:
+        level, words = MAYBE, "the same place in Windows itself, with nothing of the game or of a mod before it: perhaps another cause"
+    elif not game:                                     # inside a mod's own file, which others may call into
+        level = SAME if not weighed or direct or alike * 2 >= of else MAYBE
+        words = ("the same crash: the same place%s" if level == SAME else "the same place, but reached another way%s: perhaps another cause") % steps
+    else:                                              # inside the game, where many different faults end
+        sure = weighed and direct and alike * 4 >= of * 3
+        level = (SAME if what == "place" else ALIKE) if sure else MAYBE
+        words = ("the same crash: the same place" if level == SAME else "the same place" if what == "place" else "the same function of the game, in another build or at another place in it") + (
+            steps if sure or not weighed else ", but reached another way%s" % steps) + ("" if sure else ": perhaps another cause")
     return {"level": level, "alike": alike, "of": of, "words": words}
 
 
@@ -158,8 +190,8 @@ def _rank(x: dict) -> tuple:
     return _ORDER[x["level"]], -x["alike"]
 
 
-def _best(e: dict, p: dict) -> dict | None:
-    return min((x for x in (like(s, p) for s in e["signs"]) if x is not None), key=_rank, default=None)
+def _best(e: dict, p: dict, place: tuple[str, str] | None = None) -> dict | None:
+    return min((x for x in (like(s, p, place) for s in e["signs"]) if x is not None), key=_rank, default=None)
 
 
 def matches(p: dict, rows: list[dict]) -> list[tuple[dict, dict]]:
@@ -169,13 +201,20 @@ def matches(p: dict, rows: list[dict]) -> list[tuple[dict, dict]]:
 
 
 def seen(rows: list[dict], groups: list[dict]) -> dict[str, dict]:
-    """Which entries this modlist's crash logs show: {id: {"times", "last", "since"}}; `since` is how often since the
-    entry was confirmed, or else written. What is only "perhaps" the same is not counted."""
+    """Which entries this modlist's crash logs show: {id: {"times", "last", "since", "alike"}}; `since` is how often since
+    the entry was confirmed, or else written. Every log is judged by itself, not by the newest of its mark. Only the same
+    crash counts, for the count is read as "the fix did not hold"; `alike` is how many more are alike."""
     out: dict[str, dict] = {}
+    logs = [(when, p, crashlogs.anchor(p)) for g in groups for when, p in g["each"]]
     for e in rows:
-        whens = [w for g in groups if (how := _best(e, g["parsed"])) is not None and how["level"] != MAYBE for w in g["whens"]]
-        if whens:
-            out[e["id"]] = {"times": len(whens), "last": max(whens), "since": sum(w > (e["confirmed"] or e["when"]) for w in whens)}
+        same, alike = [], 0
+        for when, p, place in logs:
+            how = _best(e, p, place)
+            if how is not None and how["level"] == SAME:
+                same.append(when)
+            alike += how is not None and how["level"] == ALIKE
+        if same or alike:
+            out[e["id"]] = {"times": len(same), "last": max(same, default=0.0), "since": sum(w > (e["confirmed"] or e["when"]) for w in same), "alike": alike}
     return out
 
 
@@ -198,6 +237,8 @@ def learn(p: dict | None, title: str = "", cause: str = "", fix: str = "", mods:
         else:
             if sign is None:
                 raise Refused("which crash it is about is needed: its mark, from the list")
+            if not sign["at"]:
+                raise Refused("the log of this crash names no place where it happened, so it could not be known again: keep it in the notes instead")
             if "title" not in words or "cause" not in words:
                 raise Refused("a new entry needs a title and the cause")
             there = [x for x, how in matches(p, rows) if how["level"] == SAME]
@@ -210,9 +251,10 @@ def learn(p: dict | None, title: str = "", cause: str = "", fix: str = "", mods:
         e.update(words)
         if mods is not None:
             e["mods"] = mods
-        if sign is not None and all(s["crash"] != sign["crash"] for s in e["signs"]):
+        how = _best(e, p) if p is not None else None
+        if sign is not None and sign["at"] and (how is None or how["level"] != SAME):
             if len(e["signs"]) >= SIGNS:
-                raise Refused("“%s” has %d places already, which is its most" % (e["title"], SIGNS))
+                raise Refused("“%s” has %d signs already, which is its most" % (e["title"], SIGNS))
             e["signs"].append(sign)
         _write(rows)
         return e, fresh

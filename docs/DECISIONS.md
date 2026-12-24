@@ -3245,6 +3245,18 @@ also to improve/fix modtrap if needed."
   addresses, private addresses, Steam ids, keys and passwords. By rules, so not every form there could be: the tab
   says so. The names of mods and plugins stay, or the tools would be of no use.
 
+**Note of 2026-12-24: the account's name goes from there too** (WHY§183). The owner: "Close the privacy gap", to this
+proposal: a plugin whose name holds the Windows name reads `<user>_backup.esp`, and ModTrap puts the real one in when
+Claude gives it back.
+
+- The account's name goes from inside longer words, and from the names of files, mods and plugins. So do the PC's name
+  within a file's name, addresses on the internet (IPv4 where a word or a port tells it from a version, IPv6) and network
+  cards' numbers.
+- What the owner writes in the Chat tab is cleaned the same way. The page shows what was sent, where that differs.
+- An Allow shows the owner the real names.
+- What stays: a name of one or two letters; a name that is an everyday word; and a name that is part of ordinary words
+  (Max, Mark, Vince), where it stands unbroken within a longer word.
+
 ## MT115
 
 **The workshop: Claude Code may write a change to ModTrap, the owner puts it in** · *2026-12-24 · From MT111*

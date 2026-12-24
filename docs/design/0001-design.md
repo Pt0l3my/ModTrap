@@ -1994,9 +1994,17 @@ Three ways in, one place that answers: `agent.Agent.call({"tool", "args"})` → 
 - An ask goes to the page whole, what is bad first; the page folds what is long behind a line that says how much it is.
 - An ask is taken back (`left`) when the one who asked is gone: the bridge's connection closed (`Handler._hung_up`), or
   Claude Code gave the call up (`notifications/cancelled`, on which the bridge hangs up).
-- `agent.Clean`: secrets by their name or their shape, mail and private addresses, Steam ids, the PC's name, then
-  `savelog.Cleaner` for folders, then the account's name as a word of its own, but where it is an everyday word or stands
-  in a mod's or plugin's name. A version of four numbers that begins with 10 is taken for an address.
+- `agent.Clean`: secrets by their name or their shape, mail and addresses, Steam ids, the PC's name, then
+  `savelog.Cleaner` for folders, then the account's name. A version of four numbers that begins with 10 is taken for an
+  address; any other four numbers only after a word such as "server" or before a port.
+- The account's name (`_forms`: the account, its folder, both without accents or the number at the end, the parts of a
+  name of several words) goes where it stands apart from other letters, at the hump of a joined word, and from five
+  letters on at either end of a longer word. A name in `_IN_WORDS` goes only where it stands apart; an everyday word
+  (`_ANYONE`) from paths only.
+- `Clean.back` puts the real name in a tool's arguments for `<user>` and `<computer>`: the mod or plugin that reads so,
+  else the account's name; where two read the same it asks for the owner's word. Not for ModTrap's own code, where
+  `<user>` is a word of the code.
+- `Chat.send` cleans what the owner writes; the row keeps `sent` where that differs.
 
 ## 66. The workshop (MT115)
 
@@ -2011,9 +2019,16 @@ use; `pack` makes a release file of the package in use with the copy's program i
   later format, it is never written over; what in it is no entry is passed over and kept.
 - A sign is made by `sign_of`: the crash's mark, the exception, the place, the first 12 steps of the call stack, and the
   game's function numbers (`crashlogs._function`), which some loggers write after a place as `-> 12345+0x1A` (WHY§182).
-- `like` grades a crash against a sign. "The same crash": the same mark. "Alike": the same function number in the game's
-  program, in one line of builds (1.5, 1.6 and VR number them apart). "Perhaps": another place in the same mod's DLL; or
-  a place in the game reached another way, fewer than half of the kept steps being alike.
+- `like` grades a crash against a sign by the place and by the way there: the four steps before the fault, in their order,
+  without the fault itself and without Windows' own (`_way`; WHY§184). Two steps are alike by the function's number where
+  both have one, else by the place.
+  - "The same crash": the same place in the game, the step directly before it alike and three in four of all; or the same
+    place in a mod's own DLL, unless the way speaks against it.
+  - "Alike": the same function number in the game's program, in one line of builds (1.5, 1.6 and VR number them apart),
+    and the same way there.
+  - "Perhaps": the same place with another way there or none to compare; another place in the same mod's DLL; a place in
+    Windows with nothing else before it. A log that names no place is like nothing.
+- `seen` judges each log by itself and counts "the same crash" only; what is alike is told beside the count.
 - The tool `crashes` tells the likest entry in `list` and up to three in `show`, each mod of an entry found in this
   modlist by name, else by its number at Nexus. `known` reads the list, `learn` writes on it.
 - The page's presses are `/api/chat/known`, `/seen`, `/confirm` and `/forget`; the bridge's key reaches none of them. They

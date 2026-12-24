@@ -205,6 +205,8 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 180 | 2026-12-24 | The account's name left ModTrap where it stood outside a path | FACT | #safety |
 | 181 | 2026-12-24 | The Allow read by a second pair of eyes: five gaps, one shape for all four changes | FACT | #safety #page |
 | 182 | 2026-12-24 | Knowing a crash again: what holds across builds, and why a place in the game proves little | LIKELY | #tools |
+| 183 | 2026-12-24 | The account's name within longer words: where taking it out hides it, and where it tells it | FACT | #safety |
+| 184 | 2026-12-24 | "The same crash" was given too easily: the main loop, Windows and the fault itself are no likeness | FACT | #tools |
 
 ## Entries
 
@@ -5051,3 +5053,33 @@ them; the addresses were read by a session that can), and the time the second pa
   here has checked, told to the owner as knowledge.
 - Found beside it: an answer in the Chat was called done a moment before it was kept. A test failed one time in several
   by it; ModTrap closed in that moment would have lost the answer. It is kept first now.
+
+### 183. The account's name within longer words: where taking it out hides it, and where it tells it
+`2026-12-24` · FACT · `#safety` · refs: MT114, DESIGN§65, WHY§180
+
+- Another session tried `agent.Clean` on invented samples. `NAME_backup.esp`, `NAME2`, a public IPv4 outside a link and
+  IPv6 got through. Looking further found three more: a mod with the name as a word in its title switched the removal off
+  everywhere but in paths; what the owner wrote in the Chat went as it was, though the tab said the name is taken out;
+  and the PC's name stayed in a file's name.
+- The names of mods had been spared so that the tools could be used. That is not needed: Claude gives a name back as it
+  read it, and ModTrap finds the one meant. The owner's Allow shows the real one.
+- Taking a name out of ordinary words would tell it: `f<user>Distance` and `the pro<user>` leave one name to think of. Tried
+  with 1729 common first names on the words of ModTrap's and Python's own code and texts: 56 are humps in names of
+  code (Max, Mark, Grant) and 142 begin or end a longer word (Norma, Vince, Chris). Those are in `_IN_WORDS`, with
+  short ones added by hand, and go only where they stand apart.
+- Checked on the raw requests of a real Claude Code against a stand-in: an invented account, PC, addresses and mail, put
+  in a mod's title, a file's name, settings, logs, notes and the owner's message, were in none of them.
+- Known and left: "Save this session" (`savelog.Cleaner`) takes the account's name out of paths only. Claude reads some 20
+  lines of ModTrap's own code with a part taken for a path or a key.
+
+### 184. "The same crash" was given too easily: the main loop, Windows and the fault itself are no likeness
+`2026-12-24` · FACT · `#tools` · refs: MT119, DESIGN§67, WHY§182
+
+- Another session read `knowncrashes.like` at 0.3.101 and ran seven cases on invented crashes; each held. Two crashes with
+  other callers and other mods were "the same" by the end of their call stacks, where every crash has the game's main
+  loop; two logs without any place had the same mark; a stack of one or two steps was not weighed at all; and the newest
+  log of a mark spoke for all of them.
+- It matters because the count is read as "the fix did not hold", and because a crash "on the list already" is refused.
+- So only the four steps nearest the fault are weighed, and the one directly before it must be alike. A false "perhaps"
+  costs a look; a false "the same" sends the owner after a fix that held. The bounds stay first settings, for want of
+  real logs of solved crashes (WHY§182).

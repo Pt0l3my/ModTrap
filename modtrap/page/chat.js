@@ -95,7 +95,8 @@ function chatRow(r) {
   if (r.who === "note") return el("div", { class: "chat-note" + (r.bad ? " bad" : ""), text: r.text });
   const mine = r.who === "you";
   return el("div", { class: "chat-said " + (mine ? "you" : "claude") }, el("div", { class: "chat-who", text: (mine ? "You" : "Claude") + (r.t ? " · " + r.t : "") }),
-    el("div", { class: "chat-text" }, ...(mine ? [el("p", { class: "chat-plain", text: r.text })] : chatMarkdown(r.text))));
+    el("div", { class: "chat-text" }, ...(mine ? [el("p", { class: "chat-plain", text: r.text })] : chatMarkdown(r.text))),
+    mine && r.sent ? el("details", { class: "chat-sent" }, el("summary", { text: "Private parts were taken out before it was sent" }), el("p", { class: "chat-plain", text: r.sent })) : null);
 }
 async function chatPoll() {
   if (chat.busy || state.quit) return;
@@ -215,7 +216,7 @@ function chatSide(d) {
   }
   parts.push(el("details", { class: "chat-more" }, el("summary", { text: "What Claude can see and do here" }),
     el("ul", {}, el("li", { text: "It reads, through ModTrap: the modlist, its plugins and records, settings files of mods, ModTrap's log and history, Skyrim's crash, SKSE and Papyrus logs, MO2's logs, and which plugins your saves need." }),
-      el("li", { text: "Your folders' paths, your Windows name, this PC's name, e-mail addresses, keys and passwords are taken out before anything is given to it. Names of mods and plugins stay." }),
+      el("li", { text: "Your folders' paths, your Windows name, this PC's name, e-mail and internet addresses, keys and passwords are taken out before anything is given to it, and out of what you write. Names of mods and plugins stay, but for your own name in them. Rules do this: they catch the usual forms, not every one there could be." }),
       el("li", { text: "It changes nothing by itself. Enabling, moving, undoing, a dry run or an update check are shown here first and wait for your Allow." }),
       el("li", { text: "It writes two things of ModTrap's own, both shown below: what it keeps in mind about this modlist, and the known crashes." }),
       el("li", { text: "It has no other tools: it cannot open files, run commands or go on the web (but for a web search, if you tick it above)." }))));
@@ -286,8 +287,9 @@ function chatKnownOne(e) {
   drop.addEventListener("click", async (ev) => {
     if (await confirmBox("Forget the known crash “" + e.title + "”? It goes from the list of every modlist on this PC. Nothing in a modlist changes.", "Forget it", "Keep it")) await press("forget", {})(ev);
   });
-  const here = !chat.seen ? "Looking through this modlist's crash logs…" : chat.seen.logs < 0 ? "" : !s ? "Not in this modlist's crash logs."
-    : "In this modlist " + plural(s.times, "time") + ", the last on " + s.last + ". " + (s.since ? plural(s.since, "time") : "Not once") + " since " + (e.confirmed ? "you confirmed it." : "it was written down.");
+  const alike = s && s.alike ? " " + plural(s.alike, "crash", "crashes") + (s.alike === 1 ? " is" : " are") + " only alike, and not counted." : "";
+  const here = !chat.seen ? "Looking through this modlist's crash logs…" : chat.seen.logs < 0 ? "" : !s || !s.times ? "Not in this modlist's crash logs." + alike
+    : "In this modlist " + plural(s.times, "time") + ", the last on " + s.last + ". " + (s.since ? plural(s.since, "time") : "Not once") + " since " + (e.confirmed ? "you confirmed it." : "it was written down.") + alike;
   const box = el("details", { class: "chat-rest" }, el("summary", { text: e.title }),
     el("p", { class: e.confirmed ? "good" : "dim", text: e.confirmed ? "You confirmed on " + e.confirmed + " that this was the fix." : "Claude's finding of " + e.when + ", not confirmed yet." }),
     here ? el("p", { class: back ? "would-needs" : "dim", text: here + (back ? " So this was not all of it." : "") }) : null,

@@ -196,10 +196,10 @@ def groups(inst: Instance, keep: Path | None = None, docs: Path | None = None, m
         key = mark(p)
         g = out.get(key)
         if g is None:
-            g = out[key] = {"crash": key, "parsed": p, "whens": [], "exception": p["code"], "at": p["at"], "times": 0, "last": row["when"], "first": row["when"], "logs": [],
+            g = out[key] = {"crash": key, "parsed": p, "each": [], "exception": p["code"], "at": p["at"], "times": 0, "last": row["when"], "first": row["when"], "logs": [],
                             "extender_plugins": suspects(p), "plugins_named": p["plugins"], "game": p["game"], "logger": p["logger"], "calls": p["calls"][:12], "forms": p["forms"]}
         g["times"] += 1
-        g["whens"].append(row["when"])
+        g["each"].append((row["when"], p))
         g["first"] = min(g["first"], row["when"])
         g["logs"].append(row["id"])
     for key, g in out.items():
