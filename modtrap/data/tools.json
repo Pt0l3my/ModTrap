@@ -85,6 +85,11 @@
       "says": "{n} time(s) Windows refused to let Synthesis start a program it builds with (“Access is denied”)."
      },
      {
+      "find": "Load order had mods that were missing",
+      "level": "error",
+      "says": "{n} time(s) it refused to run because the plugin list it read (MO2's plugins.txt) names plugins whose files are not there: “Load order had mods that were missing”. That is the list of a modlist in which a mod was disabled and MO2 has not written its list since. ModTrap takes such lines off the list before it starts a tool (Settings), with MO2 closed; start Synthesis from ModTrap again."
+     },
+     {
       "find": "Encountered blocking overall error",
       "level": "note",
       "says": "{n} time(s) it reported a “Blocking Error” (some pass by themselves while it gets ready; the last lines of its log say how it stood)."

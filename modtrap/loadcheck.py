@@ -203,10 +203,11 @@ def plan_set(m: model.Model, names: list[str], on: bool, read=plugin.read) -> di
     light = sum(1 for r in m.plugins.values() if r.active and r.source is not None and r.position is not None and adding.is_light(r.kind))
     add_full = sum(1 for x in out["plugins"] if not adding.is_light(x["kind"]))
     add_light = len(out["plugins"]) - add_full
+    # A warning, not a stop and not a question (MT102): the limit is met when the game is started.
     if add_full and full + add_full > FULL_SLOTS:
-        bad("%d full plugins would be active: the game loads %d at most." % (full + add_full, FULL_SLOTS))
+        warn("%d full plugins would be active: the game loads %d at most. Make room before the game is started." % (full + add_full, FULL_SLOTS))
     if add_light and light + add_light > LIGHT_SLOTS:
-        bad("%d light plugins would be active: the game loads %d at most." % (light + add_light, LIGHT_SLOTS))
+        warn("%d light plugins would be active: the game loads %d at most. Make room before the game is started." % (light + add_light, LIGHT_SLOTS))
     out["ask"] = any(w["level"] == "bad" for w in out["warnings"])
     return out
 

@@ -224,6 +224,11 @@ def press_module_selection_ok(image: str, win: Windows | None = None, settle: fl
     return False
 
 
+# Told when a message was closed (MT92): each is called with the program's file name. What a message says cannot be
+# read from outside the program; whoever knows where the program keeps its own log can look there.
+on_message_closed: list = []
+
+
 def close_message(image: str, title: str = MO2_MESSAGE_TITLE, win: Windows | None = None) -> bool:
     """Closes a message a program is showing: every visible top window of the program whose file is `image` and
     whose caption is exactly `title` is asked to close, as a click on its X does. For the MO2 that ModTrap's own
@@ -242,6 +247,12 @@ def close_message(image: str, title: str = MO2_MESSAGE_TITLE, win: Windows | Non
             asked = win.close(hwnd) or asked
     except Exception:
         return asked
+    if asked:
+        for told in list(on_message_closed):
+            try:
+                told(image)
+            except Exception:
+                pass
     return asked
 
 

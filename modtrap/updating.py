@@ -61,6 +61,7 @@ class Updating:
         self._stop = threading.Event()
         self.store = updates.load()
         self.launched = False
+        self._after: set[str] = set()                     # mods to ask about when the scan that is going has finished (WHY§147)
         self.waiting: dict[str, dict] = {}         # a mod's name -> the download ModTrap waits for (MT42)
         self._sizes: dict[str, int] = {}           # a candidate file -> its size at the last look: taken once it stands
         self._looked = 0.0
@@ -211,20 +212,27 @@ class Updating:
         given = sources.given_load()
         mine = given["links"].setdefault(modlist_key, {})
         url = (url or "").strip()
+        what = ""
         if not url:
             mine.pop(sources.fold(mod), None)
             kind = ""
         else:
             try:
-                kind = sources.parse_link(url)["host"]
+                got = sources.parse_link(url)
             except ValueError as e:
                 raise Bad(str(e)) from None
+            kind, url = got["host"], got["url"]
+            # What ModTrap made of the address, in words, for the owner to see that it was understood.
+            what = ("the mod with number %d at Nexus (%s)%s" % (got["mod_id"], got["game"], ", file %d" % got["file_id"] if got["file_id"] else "") if kind == "nexus"
+                    else "the GitHub repository %s%s" % (got["repo"], ", release %s" % got["tag"] if got["tag"] else "") if kind == "github"
+                    else "a page ModTrap cannot ask about updates: it is kept for you to open")
             mine[sources.fold(mod)] = url
         sources.given_save(given)
         with self._lock:
             self._rows = None
-        log.info("a source link for “%s” is %s", mod, "kept (%s)" % {"nexus": "a mod's page at Nexus", "github": "a GitHub repository", "url": "a web address"}[kind] if url else "forgotten")
-        return {"kept": bool(url), "kind": kind}
+        log.info("a source link for “%s” is %s", mod, "kept (%s)" % {"nexus": "a mod's page at Nexus", "github": "a GitHub repository", "url": "a web address"}.get(kind, "a web address")
+                 if url else "forgotten")
+        return {"kept": bool(url), "kind": kind, "what": what}
 
     def set_favourite(self, modlist_key: str, mod: str, on: bool) -> dict:
         """The owner's own mark on a mod (MT46): a favourite, to find it again by a filter. Kept in ModTrap's folder
@@ -302,7 +310,7 @@ class Updating:
             except Exception as e:
                 log.warn("looking for a download failed: %s", logbook.why(e))
         out_rows = []
-        counts = {"update": 0, "maybe": 0, "current": 0, "not asked": 0, "none": 0, "gone": 0, "replaced": 0}
+        counts = {"update": 0, "maybe": 0, "current": 0, "not asked": 0, "none": 0, "gone": 0, "replaced": 0, "disabled": 0}
         origins = {"list": 0, "added": 0, "modtrap": 0, "": 0}
         hosts: dict[str, int] = {}
         key_kept = secret.kept(KEY)
@@ -313,8 +321,18 @@ class Updating:
             if r["host"] == "nexus" and r["enabled"]:
                 for f in r.get("files") or []:
                     holds.setdefault((r.get("game"), r["mod_id"], f), []).append(r["mod"])
+        game = updates.game_of(model.instance)
         for r in rows[:ROWS_MAX]:
-            v = updates.verdict(r, self.store)
+            # A disabled mod has no update state (MT105): it is not looked at for updates, and not counted.
+            v = updates.verdict(r, self.store, game) if r["enabled"] else {
+                "state": "disabled", "text": "Disabled: not looked at for updates. Enabled again, it is looked at as any other mod.",
+                "newest": "", "file": "", "when": "", "asked": ""}
+            if not r["enabled"] and r["host"] == "nexus":
+                # An enabled mod of the same page is, as a rule, its newer version (MT49): said, and a favourite's
+                # mark is shown on that one (MT53).
+                same = next((n for (g, i, _f), ns in holds.items() if g == r.get("game") and i == r["mod_id"] for n in ns if n != r["mod"]), "")
+                if same:
+                    v = dict(v, newer_mod=same, text="Disabled: not looked at for updates. “%s”, enabled, is of the same page at Nexus." % same)
             newer = [n for n in holds.get((r.get("game"), r["mod_id"], v.get("file_id")), []) if n != r["mod"]] \
                 if v["state"] == "update" and r["host"] == "nexus" and v.get("file_id") else []
             if newer:
@@ -324,7 +342,8 @@ class Updating:
             counts[v["state"]] = counts.get(v["state"], 0) + 1
             origins[r["origin"]] = origins.get(r["origin"], 0) + 1
             hosts[r["host"] or "not known"] = hosts.get(r["host"] or "not known", 0) + 1
-            out_rows.append({"mod": r["mod"], "enabled": r["enabled"], "host": r["host"], "id": r["mod_id"] or r["repo"], "version": r["version"],
+            out_rows.append({"mod": r["mod"], "enabled": r["enabled"], "host": r["host"], "id": r["mod_id"] or r["repo"], "version": v.get("installed_version") or r["version"],
+                             "version_by": "page" if v.get("installed_version") and v["installed_version"] != r["version"] else r.get("version_by", ""),
                              "archive": r["archive"], "origin": r["origin"], "by": r["by"], "given": r.get("given", ""), "state": v["state"], "text": v["text"],
                              "newest": v["newest"], "file": v["file"], "when": v["when"], "asked": v["asked"], "page": updates.page_of(r),
                              "get": updates.get_of(r, v) or (updates.page_of(r) if r["host"] in ("loverslab", "url") else ""), "fetches": "fetch" in updates.how_to_get(r, v, self.store, key_kept, self.premium)
@@ -344,6 +363,24 @@ class Updating:
                          "reading": self.reading["state"] == "going", "text": self.reading["text"], "error": self.reading["error"]},
                 "scan": dict(self.work), "last": self.store.get("last") or None,
                 "premium": self.premium, "fetching": {k: dict(v) for k, v in self.fetching.items()}, "key_page": updates.KEY_PAGE,
+                "watch": {"folder": str(self.downloads_folder()), "there": self.downloads_folder().is_dir(),
+                          "waiting": {m: {"minutes": max(0, int((WAIT_SECONDS - (time.time() - w["since"])) // 60)), "name": w["name"], "saw": w.get("saw") or ""}
+                                      for m, w in self.waiting.items()}}}
+
+    def live(self, model, stage=None) -> dict:
+        """What changes from one moment to the next on the Updates tab, without its rows (WHY§155): how the scan
+        stands, what is being fetched, what is waited for. The page asks for this every two seconds while one of
+        them is going, and for the rows only when one has ended."""
+        if stage is not None:
+            self._ctx = (model, stage)
+        if stage is not None and self.waiting:
+            self._watch()
+            try:
+                self.look(model, stage)
+            except Exception as e:
+                log.warn("looking for a download failed: %s", logbook.why(e))
+        return {"scan": dict(self.work), "last": self.store.get("last") or None, "reading": self.reading["state"] == "going",
+                "fetching": {k: dict(v) for k, v in self.fetching.items()},
                 "watch": {"folder": str(self.downloads_folder()), "there": self.downloads_folder().is_dir(),
                           "waiting": {m: {"minutes": max(0, int((WAIT_SECONDS - (time.time() - w["since"])) // 60)), "name": w["name"], "saw": w.get("saw") or ""}
                                       for m, w in self.waiting.items()}}}
@@ -636,7 +673,7 @@ class Updating:
             why = updates.ask_files(row, self.net, self.store)
             if why:
                 log.info("the files of “%s” could not be asked afresh at the press (%s); what the last scan kept is used", mod, why)
-        v = updates.verdict(row, self.store)
+        v = updates.verdict(row, self.store, updates.game_of(model.instance))
         how = updates.how_to_get(row, v, self.store, bool(key), self.premium)
         if "open" in how or only_open:
             page = how.get("open") or how.get("page") or ""
@@ -722,17 +759,47 @@ class Updating:
             try:
                 if key and not only:
                     self._account()
+                # A scan the owner pressed for asks GitHub afresh (MT85): what was asked at the last start, hours
+                # ago, is not what "scan now" means. An answer that has not changed costs none of GitHub's allowance.
                 updates.scan(rows, key, self.net, self.store, progress=lambda t: self.work.update(text=t), stopped=self._stop.is_set,
-                             force=bool(only))
+                             force=bool(only), github_again=updates.GITHUB_PRESSED if why == "asked for" else None)
                 with self._lock:
                     self.work = {"state": "idle", "text": "", "started": 0.0, "error": ""}
             except Exception as e:
                 log.error("the scan for updates failed: %s", logbook.why(e))
                 with self._lock:
                     self.work = {"state": "idle", "text": "", "started": 0.0, "error": "The scan failed (%s). The log says more." % logbook.why(e)}
+            with self._lock:
+                waiting, self._after = self._after, set()
+            if waiting and not self._stop.is_set():       # the mods whose links were given while this scan was going
+                try:
+                    self.start(*self._after_for, only=waiting)
+                except Exception as e:
+                    log.warn("the mods named during the scan could not be asked about: %s", logbook.why(e))
 
         threading.Thread(target=run, name="updates", daemon=True).start()
         return dict(self.work)
+
+    def ask_soon(self, model, modlist_key: str, added: set[str], mod: str) -> str:
+        """One mod asked about without the owner asking (WHY§147): its source was just named, and "not asked yet"
+        beside a link just given reads as a link that was not understood. "now" when the question is begun, "after"
+        when it follows the scan that is going; "" for a disabled mod, which is not looked at for updates (MT105)."""
+        x = model.instance.mod(mod) if model is not None else None
+        if x is not None and not x.enabled:
+            return ""
+        with self._lock:
+            if self.work["state"] == "going":
+                self._after.add(mod)
+                self._after_for = (model, modlist_key, added)
+                return "after"
+        try:
+            self.start(model, modlist_key, added, only={mod})
+            return "now"
+        except Bad:                                        # a scan began in between
+            with self._lock:
+                self._after.add(mod)
+                self._after_for = (model, modlist_key, added)
+            return "after"
 
     def stop(self) -> dict:
         self._stop.set()

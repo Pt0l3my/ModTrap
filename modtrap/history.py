@@ -17,19 +17,37 @@ import time
 from pathlib import Path
 
 
+_COUNTS: dict[str, tuple[int, int]] = {}      # a history file's path -> (its size, the events in it) as this ModTrap left it
+
+
 class History:
     def __init__(self, session_dir: Path):
         self.path = session_dir / "history.jsonl"
 
     def add(self, kind: str, **data: object) -> dict:
         """Appends one event and flushes it to disk before returning."""
-        event = {"n": len(self.all()) + 1, "when": time.strftime("%Y-%m-%dT%H:%M:%S"), "kind": kind, **data}
+        event = {"n": self._count() + 1, "when": time.strftime("%Y-%m-%dT%H:%M:%S"), "kind": kind, **data}
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with open(self.path, "ab") as f:
             f.write((json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8"))
             f.flush()
             os.fsync(f.fileno())
+            size = f.tell()
+        _COUNTS[str(self.path)] = (size, event["n"])
         return event
+
+    def _count(self) -> int:
+        """How many events the file holds. Kept from one event to the next for as long as the file is the size it
+        was left at (WHY§155): reading every event back to number the next one made each change slower than the
+        last, in a session that had made many."""
+        try:
+            size = self.path.stat().st_size
+        except OSError:
+            return 0
+        kept = _COUNTS.get(str(self.path))
+        if kept is not None and kept[0] == size:
+            return kept[1]
+        return len(self.all())
 
     def all(self) -> list[dict]:
         try:

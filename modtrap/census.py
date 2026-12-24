@@ -62,10 +62,16 @@ def data() -> dict:
                      "places": [str(x["folder"]) for x in got.get("places", []) if isinstance(x, dict) and x.get("folder")],
                      "trees": [{"under": str(x["under"]), "folders": [str(n).lower() for n in x["folders"]], "shown": [str(n) for n in x["folders"]],
                                 "plugin_folders": [str(n).lower() for n in x.get("plugin_folders", [])]}
-                               for x in got.get("trees", []) if isinstance(x, dict) and x.get("under") and x.get("folders")]}
+                               for x in got.get("trees", []) if isinstance(x, dict) and x.get("under") and x.get("folders")],
+                     "passed": [x for x in got.get("passed", []) if isinstance(x, dict) and x.get("pattern")]}
         except (OSError, ValueError, KeyError, TypeError):
-            _data = {"kinds": [], "places": ["SKSE/Plugins"], "trees": []}
+            _data = {"kinds": [], "places": ["SKSE/Plugins"], "trees": [], "passed": []}
     return _data
+
+
+def passed_kinds() -> list[dict]:
+    """The files that name a plugin and are not left to the owner, each with why and on what that rests (MT100)."""
+    return data().get("passed", [])
 
 
 def kind_of(rel: str, installed: set[str] | None = None) -> dict | None:
@@ -444,6 +450,21 @@ def public(c: dict) -> dict:
             "naming": len(c["entries"]), "whole": whole(c), "failed": c.get("failed", "")}
 
 
+def winning(inst: Instance, rel: str) -> Path | None:
+    """The copy of a file the game sees, by its path inside a mod: Overwrite's, else the enabled mod's of the highest
+    priority that has it, else the game's own. None where nothing in force has it."""
+    for m in reversed(inst.mods):
+        if m.folder is None or not ((m.kind == "mod" and m.enabled) or m.kind in ("game", "overwrite")):
+            continue
+        try:
+            p = m.folder / rel
+            if p.is_file():
+                return p
+        except OSError:
+            continue
+    return None
+
+
 def known_plugins(inst: Instance) -> set[str]:
     """Every plugin file name of the modlist, as written: those in the load order and those of every mod, enabled
     or not (a mod taken out is disabled, and its plugin is the one looked for)."""
@@ -453,4 +474,4 @@ def known_plugins(inst: Instance) -> set[str]:
     return out
 
 
-__all__ = ["Names", "data", "failed", "kind_of", "known_plugins", "names_in", "names_in_file", "public", "report", "scan", "whole"]
+__all__ = ["Names", "data", "failed", "kind_of", "known_plugins", "names_in", "names_in_file", "public", "report", "scan", "whole", "winning"]

@@ -164,6 +164,77 @@ class TheScan(unittest.TestCase):
         st = next(s for s in got["steps"] if s["key"] == "mentions")
         self.assertEqual((st["who"], st["state"]), ("ModTrap", "done"))
 
+    def test_tailors_saved_outfits_are_read_piece_by_piece_with_who_is_given_each(self):
+        """MT103, TL01§27, the owner: "can you confirm that those are not an issue and that such logic can be added to
+        modtrap to know it can be ignored or removed". Tailor passes over a piece whose plugin is not loaded; an
+        outfit made only of such pieces dresses an NPC who is given it in nothing."""
+        from tests.test_settingsfix import outfits
+        folder = self.mods / "Quill" / "SKSE" / "Plugins" / "Tailor"
+        text = outfits((1, "Bramble day", [(2049, "Gown", "Bramble.esp"), (2050, "Shoes", "Bramble.esp")]),
+                       (2, "Mixed", [(77, "Hat", "Other.esp"), (2051, "Cloak", "Bramble.esp")]),
+                       (3, "Bramble night", [(2053, "Robe", "Bramble.esp")]))
+        f = fx.write(folder / "outfits.json", text)
+        rel = "SKSE/Plugins/Tailor/outfits.json"
+
+        def read(**k):
+            got = steps.read_mention(f, "Quill", rel, ["Bramble.esp"], **k)
+            return [(ln["n"], ln["where"]) for ln in got["lines"]], got
+        # No file of assignments: nobody is given an outfit. Lines 10 and 15 are the first outfit's two pieces.
+        lines, got = read()
+        self.assertEqual(lines, [(10, "all pieces"), (15, "all pieces"), (32, "piece"), (44, "all pieces")])
+        self.assertEqual((got["kind"], got["count"], got["unread"], got["leaves_out"]), ("Tailor", 4, 0, 0))
+        self.assertEqual(got["word"], "1 outfit(s) lose a piece and keep the rest; 2 outfit(s) are left with no piece")
+        self.assertEqual([e["outfit"] for e in got["fixes"]], [2])
+        self.assertEqual(got["lines"][2]["about"], "the saved outfit “Mixed”, which keeps 1 other piece(s)")
+        # An NPC of another plugin is given the first outfit for the town: that one is the owner's to see to. A row for
+        # an NPC of the mod's own plugin sleeps with the plugin and does not count.
+        rows = [{"actorFormId": "0x1A6A4", "actorPlugin": "Skyrim.esm", "outfitId": 0, "townId": 1},
+                {"actorFormId": "0x801", "actorPlugin": "bramble.esp", "outfitId": 3}]
+        fx.write(folder / "assignments.json", json.dumps({"version": 3, "assignments": rows}))
+        lines, got = read()
+        self.assertEqual(lines, [(10, "worn"), (15, "worn"), (32, "piece"), (44, "all pieces")])
+        self.assertEqual((got["unread"], got["lines"][0]["about"]), (2, "the saved outfit “Bramble day”, given to 0x1A6A4 of Skyrim.esm"))
+        # An NPC who draws at random can draw any outfit of a list in Tailor's library.
+        rows.append({"actorFormId": "0x13BA1", "actorPlugin": "Skyrim.esm", "outfitId": 0, "homeRandom": True})
+        fx.write(folder / "assignments.json", json.dumps({"version": 3, "assignments": rows}))
+        fx.write(folder / "library.json", json.dumps({"version": 2, "categories": [{"id": 1, "name": "Home", "outfitIds": [3, 9]}]}))
+        lines, got = read()
+        self.assertEqual((lines[3], got["lines"][3]["about"]), ((44, "worn"), "the saved outfit “Bramble night”, given to NPCs who draw their outfit at random"))
+        # Assignments that cannot be read: whether someone is given it is not known, and that is said.
+        fx.write(folder / "assignments.json", "{not json")
+        self.assertEqual(read()[0], [(10, "worn?"), (15, "worn?"), (32, "piece"), (44, "worn?")])
+        # The copy in force is the one asked for: Overwrite's, where the game wrote one there.
+        fx.write(self.root / "overwrite" / "SKSE" / "Plugins" / "Tailor" / "assignments.json", json.dumps({"version": 3, "assignments": []}))
+        inst = instance.load(self.root)
+        self.assertEqual(census.winning(inst, "SKSE/Plugins/Tailor/assignments.json"), self.root / "overwrite" / "SKSE" / "Plugins" / "Tailor" / "assignments.json")
+        self.assertEqual(census.winning(inst, "SKSE/Plugins/Tailor/outfits.json"), f)
+        self.assertIsNone(census.winning(inst, "SKSE/Plugins/Tailor/none.json"))
+        self.assertEqual(read(beside=lambda name: census.winning(inst, "SKSE/Plugins/Tailor/" + name))[0][0], (10, "all pieces"))
+        # A file of that name that is not laid out as Tailor's: a kind ModTrap does not read, as before.
+        fx.write(folder / "outfits.json", '{"wardrobe": ["Bramble.esp"]}')
+        lines, got = read()
+        self.assertEqual((lines, got["unread"], got["fixes"]), ([(1, "")], 1, []))
+        # The steps: with every line a piece Tailor passes over, nothing is left to the owner.
+        fx.write(folder / "outfits.json", text)
+        (folder / "assignments.json").unlink()
+        (self.root / "overwrite" / "SKSE" / "Plugins" / "Tailor" / "assignments.json").unlink()
+        census._memo.clear()
+        m = model.build(instance.load(self.root))
+        deep = steps.look_deeper(m, ["Bramble"], {})
+        st = next(s for s in steps.compile_steps(m, ["Bramble"], dry_done("Bramble"), deep, False, False)["steps"] if s["key"] == "mentions")
+        it = next(i for i in st["items"] if i["file"].endswith("outfits.json"))
+        self.assertEqual((st["who"], st["state"], it["open"], it["look"], it["can_judge"]), ("ModTrap", "done", 0, [], False))
+        self.assertEqual(it["verdict"], "nothing to do (1 outfit(s) lose a piece and keep the rest; 2 outfit(s) are left with no piece; Tailor passes such a piece over)")
+        self.assertIn("line 10 · every piece of this outfit saved in Tailor comes from the mod", it["evidence"]["lines"][0])
+        # Given to an NPC: the two lines are the owner's, said with the outfit and the NPC, and what to do in the game.
+        fx.write(folder / "assignments.json", json.dumps({"version": 3, "assignments": rows[:1]}))
+        deep = steps.look_deeper(m, ["Bramble"], {})
+        st = next(s for s in steps.compile_steps(m, ["Bramble"], dry_done("Bramble"), deep, False, False)["steps"] if s["key"] == "mentions")
+        it = next(i for i in st["items"] if i["file"].endswith("outfits.json"))
+        self.assertEqual((st["who"], st["state"], it["open"], it["can_judge"], [x["n"] for x in it["look"]]), ("you", "to do", 2, False, [10, 15]))
+        self.assertTrue(it["look"][0]["means"].startswith("the saved outfit “Bramble day”, given to 0x1A6A4 of Skyrim.esm: every piece of this outfit"))
+        self.assertIn("open Tailor on that NPC and give them another outfit, or press Reset", it["look"][0]["todo"])
+
     def conditions(self, name, text, plugins=("Bramble.esp",)):
         f = fx.write(self.mods / "Quill" / self.ANIM / "OpenAnimationReplacer/Pack/Sub" / name, text)
         got = steps.read_mention(f, "Quill", self.ANIM + "/OpenAnimationReplacer/Pack/Sub/" + name, list(plugins), {"openanimationreplacer.dll"})

@@ -211,7 +211,19 @@ def main(argv):
         out.append("E\t%s\t00012345\tFLST \\ FormIDs \\ LNAM - FormID\t%s\t05000801\t%s" % (d, trap[0], chain(
             ("LNAM - FormID", "etSubRecord", "dtFormID", 0, 2), ("FormIDs", "etSubRecordArray", "dtSubRecordArray", 4, 1))))
         n = 2
-        if "Lantern" in d and mode != "clean":
+        if "Lantern" in d and mode == "condition":
+            # A line of dialogue to which the dependant itself added a condition that tests a thing of the trapped
+            # plugin (the script's E, C, G and K lines): in the mod's faction, which cannot hold without the mod.
+            out.append("R\t%s\tINFO\t00054321\tSkyrim.esm\t0\tInventedLine" % d)
+            out.append("E\t%s\t00054321\tINFO \\ Conditions \\ Condition \\ CTDA - CTDA \\ Parameter #1\t%s\t05000802\t%s" % (d, trap[0], chain(
+                ("Parameter #1", "etValue", "dtUnion", 0, 5), ("CTDA - CTDA", "etSubRecord", "dtStruct", 10, 0),
+                ("Condition", "etSubRecordStruct", "", 1, 1), ("Conditions", "etSubRecordArray", "", 2, 6))))
+            out.append("C\t%s\t00054321\tConditions\tetSubRecordArray\t\tSkyrim.esm\tpresent\t1\t0" % d)
+            out.append("G\t%s\t00054321\tConditions\t1\t\t0" % d)
+            out.append("K\t%s\t00054321\tConditions\t1\t0\t(CTDA - CTDA=(Type=Equal to;Comparison Value=1.000000;Function=GetInFaction;"
+                       "Parameter #1=InventedFaction [FACT:05000802];Parameter #2=00 00 00 00;Run On=Subject;Reference=NULL;Parameter #3=-1;);)" % d)
+            n = 3
+        elif "Lantern" in d and mode != "clean":
             out.append("R\t%s\tNPC_\t00054321\tSkyrim.esm\t0\tInventedPerson" % d)
             out.append("E\t%s\t00054321\tNPC_ \\ RNAM - Race\t%s\t05000802\t%s" % (d, trap[0], chain(
                 ("RNAM - Race", "etSubRecord", "dtFormID", 0, 9))))

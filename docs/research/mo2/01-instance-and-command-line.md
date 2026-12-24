@@ -214,3 +214,84 @@ Read at `4ba22f0`; facts only, nothing copied.
   `nexusmods.com`); GitHub hands a release's file on to a host ending in `githubusercontent.com`. ModTrap fetches a
   file only from such hosts (WHY§105); if Nexus or GitHub names another, the fetch is refused in words and the
   file's page is still there to open.
+
+## 16. When a `run` writes MO2's plugin lists, and why it sometimes does not (2026-12-07)
+
+- **FACT (`src/organizercore.cpp:2044-2063` at commit `4ba22f0`).** After the program has ended, `afterRun` starts
+  a new reading of the virtual folders (`refreshDirectoryStructure`), then asks for the plugin list to be read
+  again and saved (`refreshESPList(true)`, `savePluginList()`), and last calls what MO2's plugins registered for
+  "a run has finished".
+- **FACT (`:1590-1609`, `:1267-1276`, `:1974-1982`, `:1295-1312`).** The reading of the folders runs in a thread;
+  while it runs, the reading and the saving of the plugin list are not done but kept for when it has finished
+  (`onNextRefresh`). So the lists are written only once the folders have been read again, some time after the
+  program ended; on a large modlist that is many seconds.
+- **FACT (`src/commandline.cpp:790-805`).** An error raised by a plugin's "a run has finished" leaves `afterRun`
+  at once; the `run` command shows it ("Failed to run …") and then ends MO2 with exit code 1 (§9).
+- **LIKELY, from the three together.** While that message stands, MO2's own loop runs, the folders' reading
+  finishes and the lists are written: what §10 saw. Where the message is closed before the reading has
+  finished (by the owner, or by ModTrap, which closes it as it shows, WHY§84), MO2 ends first and the lists
+  are never written. Seen on the owner's PC (a session file of ModTrap 0.3.81, a modlist of 3,580 mods and some
+  590,000 files): after two tools had been run by `run` following a demaster, both lists still named every
+  plugin of the mods the demaster had disabled, one of them with its star.
+- **FACT (a tool's own log, the same session).** The patcher framework reads `Plugins.txt` in the game's own
+  settings folder, which MO2's virtual file system gives it from the profile, and refuses to run where the list
+  names a plugin that is not in the Data folder, starred or not: "Load order had mods that were missing".
+
+## 17. A MO2 plugin that is disabled is not told that a run has finished (2026-12-07)
+
+- **FACT (`src/organizerproxy.cpp:431-435` and `:51-53` at commit `4ba22f0`).** What a plugin registers for "a
+  run has finished" is called only while the plugin is active (`callIfPluginActive`).
+- **FACT (`src/organizerproxy.cpp:437-442`).** What a plugin registers for "the user interface is ready" is
+  called whether it is active or not, "to allow plugin to initialize themselves". A `run` without a window
+  never gets there (§9): a plugin that sets itself up in that call and uses what it set up after a run fails
+  after every run started by command. That is §9's LIKELY, now read.
+- **FACT (`src/plugincontainer.cpp:638-660`, `src/settings.cpp:1533-1556`).** A plugin is active when its
+  "enabled" value says so: kept in MO2's settings file in the section `PluginPersistance`, under the plugin's own
+  name (the one its code gives, not its file's) and `enabled`. It is what the tick in MO2's Settings, Plugins,
+  sets.
+- **FACT (`src/plugincontainer.cpp:1138-1157`).** MO2's list of plugins it does not load at all
+  (`pluginBlacklist`) is asked only for the files and folders at the top of its plugins folder that it loads
+  as libraries. A plugin written in Python is loaded through another plugin and is not asked for there.
+- So: with that plugin unticked in MO2's Settings, MO2 raises no "Failed to run" after a run by command. The
+  plugin then does nothing in the owner's own use of MO2 either, until it is ticked again.
+
+## 18. MO2's own log, and what the message after a run says (2026-12-11)
+
+- **FACT (`src/commandline.cpp:789-806` at commit `4ba22f0`).** The message a `run` ends with reads "Failed to run
+  '…'. The logs might have more information." and, where an error was raised, the error's own words after it.
+  It names the program that was run, not the plugin of MO2's that raised the error.
+- **FACT (`src/shared/appconfig.inc:10` and `:14`; `src/loglist.cpp:394-397`; `src/instancemanager.cpp:453`).**
+  MO2 writes its log to `mo_interface.log` in the folder `logs` of the instance's own folder, the one that
+  holds its settings file.
+- **FACT (the owner's PC, earlier sessions).** The message is a window of MO2's own drawing: its words cannot be
+  read from another program, only its caption (§9, WHY§54).
+- NOT READ: how a plugin's error is written to that log, and whether the plugin is named in it. METHOD: ModTrap
+  keeps the last part of that log with the session whenever it has closed such a message (MT92); the next
+  session's file shows it.
+- **Later, 2026-12-11. FACT (the owner's PC; MO2 2.5.2, five messages in one session).** The log holds, at the
+  moment of the message, lines marked `E`: the message's own sentence with the error's words after it, then
+  `At:`, then the path of a Python file under the instance's `plugins` folder, with a line number in brackets
+  and the name of the function that failed, the one the plugin registered for "a run has finished" (§17). So the
+  failing plugin's file is named; its own name, the one MO2's settings know it by, is not in the log.
+
+## 19. A plugin's switch in MO2's settings file, as it is written (2026-12-20)
+
+- **FACT (`src/plugincontainer.cpp:638-660` at commit `4ba22f0`).** A plugin that has a master is on or off as its
+  master is; only then is its own switch, `persistent(name, "enabled", enabledByDefault)`, looked at.
+- **FACT (Qt, `src/corelib/io/qsettings.cpp:509-533` at tag `v6.7.2` of `github.com/qt/qtbase`, LGPL-3.0; read
+  only).** A key is written to an INI file with "/" as "\\", ASCII letters, digits, "_", "-" and "." as they are,
+  any other character up to 255 as "%" and two capital hex digits, and beyond that as "%U" and four. So the
+  switch of a plugin named "Crash Log Labeler" is the line `Crash%20Log%20Labeler\enabled=…` in the section
+  `[PluginPersistance]`.
+- **FACT (§18, the owner's PC).** The failing plugin's file and line are in MO2's log after its message. A Python
+  plugin's name, as MO2 knows it, is what its class's `name` method returns (MO2's plugin interface).
+
+## 20. Which file numbers a mod's records keep (2026-12-20)
+
+Read at `4ba22f0`; facts only, nothing copied.
+
+- **FACT (`src/installationmanager.cpp:557-562`).** Installing into a mod folder clears its list `installedFiles`
+  unless the install is a merge into the existing mod.
+- **FACT (`src/modinforegular.cpp:943-953`, `src/organizercore.cpp:909`, `:943`).** After an install from a download,
+  the download's mod and file numbers are added to that list, at its end, once. So a mod merged from two downloads
+  names both files; a mod replaced by an install names only the newer one.

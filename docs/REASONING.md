@@ -168,6 +168,38 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 143 | 2026-11-24 | A greyed control must say why where it is pressed; a group is made of picked plugins, and a drop on its line is the one way to join at its edge | METHOD | #page #model |
 | 144 | 2026-11-24 | A bulk list is a queue and a run of small jobs, not one big analysis; a drag's aim must follow the list as well as the pointer | METHOD | #page #model #safety |
 | 145 | 2026-11-24 | A record of something done is not a claim on its name; where "refresh" ends and a change begins | FACT | #model #page |
+| 146 | 2026-11-27 | A plugin the game does not load is a fault as far as something calls it; the scripts say | METHOD | #model #safety |
+| 147 | 2026-11-27 | "Not asked yet" beside a link just given reads as a link not understood; a name's version; pre-releases | FACT | #updates #page |
+| 148 | 2026-11-27 | Versions are put in order only where both are understood; a page with one file says more than was taken from it | METHOD | #updates |
+| 149 | 2026-11-27 | Two installers were one installer with two front ends; what "stops" were; a list that only grew | FACT | #page #add #safety |
+| 150 | 2026-11-28 | "Remove" after an update is the uninstall that exists, run on the modlist as the update left it | METHOD | #add #updates #safety |
+| 151 | 2026-11-28 | The version in a download's name is not always the file's; the code at its end is the file | FACT | #updates #add |
+| 152 | 2026-11-28 | A run that hands its work over must look again; better that it does not hand it over | FACT | #updates #add #page |
+| 153 | 2026-11-28 | What an older version was installed with: a note where there is one, the files where there is none | METHOD | #add #updates #page |
+| 154 | 2026-11-29 | A list that opens at its bottom hides what stands at its top | FACT | #page #updates |
+| 155 | 2026-12-02 | The page stuttered every few seconds, and ModTrap grew slower with each install: what was found | FACT | #page #speed #updates #history #add |
+| 156 | 2026-12-02 | An update that failed on an installer's answers failed again; what a one-choice group had; a check that read the first build | FACT | #add #updates #fomod #page |
+| 157 | 2026-12-02 | The demaster library: read from the demasters in place, not kept as a list of its own | METHOD | #demaster #steps #page #tools |
+| 158 | 2026-12-06 | A transfer between modlists is an install whose archive is a folder of another modlist | METHOD | #transfer #add #page #safety |
+| 159 | 2026-12-06 | The stutter that stayed: the last dry run's whole result came with every round, and was drawn whole | FACT | #page #speed #dryrun |
+| 160 | 2026-12-07 | The framework's "mods that were missing": MO2 had not got to take the disabled mods' plugins off its lists | FACT | #tools #mo2 #demaster #probe |
+| 161 | 2026-12-07 | Taking "the line" out of a settings file would have left its section's lines under the wrong heading | METHOD | #steps #scanner #tools #safety |
+| 162 | 2026-12-07 | A run begun while the last run's MO2 still stood at its message was handed to that MO2, and given up on before xEdit showed | FACT | #mo2 #demaster #dryrun #process |
+| 163 | 2026-12-07 | "Already there" was what the page had fetched once; a transfer stopped at a refusal that only asked it to wait; the compiler step waited for a failed run | FACT | #transfer #page #tools #mo2 #modlist |
+| 164 | 2026-12-11 | The page rewrote its header every round with the text it already had; the stall watcher was silent in a browser without long-frame counts; a blocked demaster still ran the tools | FACT | #page #stutter #tools #demaster #updater |
+| 165 | 2026-12-11 | The 162 records were one condition, added by the merged patch itself; after a blocked install the page ran a tool from steps worked out before it, and opened MO2 | FACT | #dryrun #demaster #conditions #page #tools #mo2 #stutter |
+| 166 | 2026-12-11 | The probe was stopped by the game's plugin limit, which the probe never meets | FACT | #probe #demaster #loadorder |
+| 167 | 2026-12-11 | The mod's own patch was not loaded, so the merged patch seemed to have written its lines itself | FACT | #dryrun #demaster #conditions #loadorder |
+| 168 | 2026-12-11 | The mod's patch was a dependant no rule called a patch; and going on from a demaster that stopped short kept what it had made | FACT | #dryrun #demaster #conditions #page |
+| 169 | 2026-12-11 | Three settings files were left to the owner at the end of a demaster that went through | FACT | #steps #scanner #settings #tools |
+| 170 | 2026-12-11 | "Micro stutters every 4-5 sec": what the page did by the clock, and what could not be measured | FACT | #page #stutter #server #round |
+| 171 | 2026-12-11 | "yes to both": two open questions answered in one line, one of them read | DECIDED | #decisions #mo2 #install #limits |
+| 172 | 2026-12-11 | Eight lines of an outfit framework's file were left to the owner; the stutter after 0.3.92; the queued items built | FACT | #steps #scanner #settings #page #stutter #mo2 #install |
+| 173 | 2026-12-11 | "Plugin files just showed into the bottom": who moved them, and what a place is | FACT | #demaster #loadorder #install #transfer #mo2 #page |
+| 174 | 2026-12-12 | Three requests for the Updater, queued: what each is read as, and what is not known | DECIDED | #updates #updater #installer #loadorder #decisions |
+| 175 | 2026-12-18 | "Purge" and "remove the pack": what each was read as, by the owner's own answer | DECIDED | #page #demaster #probe #updates #search |
+| 176 | 2026-12-20 | The queued items built; a VR file taken for the main file's newer version | FACT | #updates #updater #installer #loadorder #mo2 #game |
+| 177 | 2026-12-20 | "Still needs an update after an update": the installed version taken for a newer one | LIKELY | #updates #updater #mo2 |
 
 ## Entries
 
@@ -3986,3 +4018,961 @@ them; the addresses were read by a session that can), and the time the second pa
   paid when the list is first shown (its tab opened, the Updater list drawn).
 - Checked in a browser on an invented list of seventy mods: the three lists at their bottom at the start, the
   arrows, the place kept after a tick at the top, the bottom after Rescan, and two wrong numbers taken off.
+
+### 146. A plugin the game does not load is a fault as far as something calls it; the scripts say
+
+`2026-11-27` · METHOD · `#model #safety` · refs: MT80, MT76, MT65, DESIGN§38, DESIGN§25, DESIGN§33, WHY§141
+
+- FACT (the owner's session): the Health tab named a script extender plugin built for game version 1.5 in a mod,
+  in a game of 1.6. A mod directly above it, called a fix for it, replaces six of its files. The scan judges only
+  the copy of a plugin that the game loads, and still named this one: so the plugin is not among the six. The
+  finding was right as far as it went, and said nothing of what the fix does.
+- What a fix for such a plugin can be, told by files alone: (1) the plugin in the right version, at the same
+  path: seen already. (2) Scripts that no longer call the plugin. (3) The script that declared the plugin's
+  functions, replaced by one that does their work in Papyrus. (2) and (3) are in the scripts.
+- FACT (the format, from its public description): a compiled script holds its names in a table, and for each
+  function a mark for "native" (declared here, done elsewhere) and its instructions; a call by a script's name
+  carries that script's name and the function's. ModTrap's reader (`pex.py`) is its own code and follows a file
+  to its last byte or answers nothing. Checked against eleven compiled scripts of two open-source mods, read
+  outside the repository and not kept: all eleven read to the end, with the native functions of the ones that
+  have them (379 in one) and the calls by name of the others.
+- METHOD: a script is the plugin's face where it declares native functions and the plugin's bytes hold the
+  script's name and the name of one of those functions (a plugin registers each function under both). A script
+  calls the plugin where it calls such a function by that script's name. Asked twice: of the mod's own copies,
+  and of the copies the game loads. A copy that cannot be read counts as calling still.
+- The plugin is "no longer called" only where the mod's own scripts did call it and the loaded ones do not, or
+  the face itself is replaced by a script that declares none of the functions. Where the scripts say nothing of
+  the plugin (no face: it works without Papyrus, or its scripts are packed in an archive), the finding stays
+  as it was: nothing is called fixed on a guess (MT76 asks for warnings of real problems, not for silence).
+- Limit, said on the page: the scripts of other mods are not read. A third mod that calls the plugin is not
+  seen. Reading every script of a list of 600,000 files for each such plugin is not worth the wait.
+- Rejected: taking a mod named a fix, or one directly above, as the fix. A name says what its author meant, not
+  what the files do; here the fix replaces other files, and whether the plugin still matters is in the scripts.
+- Also: an archive in the older game's format is judged only where the game loads that copy, as the plugin was;
+  and the scan of every mod no longer stops listing a mod at 60,000 files or four seconds (the owner's scan was
+  "cut short" by one large mod on every run): it lists up to two million, within the scan's own limit of time.
+- Not verified: the owner's two mods themselves. Their files are not in the session, and their page could not
+  be read from here. After a new scan the Health tab says which of the three cases it is.
+
+### 147. "Not asked yet" beside a link just given reads as a link not understood; a name's version; pre-releases
+
+`2026-11-27` · FACT · `#updates #page` · refs: MT80, MT67, MT37, MT44, DESIGN§38, WHY§103, WHY§101, WHY§109
+
+- FACT (the owner's session log): 24 source links were given in a quarter of an hour, 21 of them to GitHub
+  repositories; each was logged as kept, with its kind told rightly. The last scan had run two minutes before
+  the first of them. No scan followed, so all of them read "Not asked yet". The one repository that had an
+  answer had been given a day earlier, with a start of ModTrap in between. Nothing was registered by itself.
+- FACT (the code): the addresses the owner asks about (a tab of a Nexus page, a repository's Releases) were
+  understood before: the reader took the beginning of an address and passed over the rest. Not understood were
+  an address without its beginning, `www.github.com`, GitHub's other hosts, Nexus's newer forms, a tag in the
+  address of a repository's packed code, and GitHub's own pages (taken for repositories of an account "orgs").
+- So the fault was in when ModTrap asks, not in what it reads. A link given by hand is a question put: the mod
+  is asked about then, alone (one question, whatever a scan would hold back), or after the scan that is going.
+- FACT: the staged records of archives taken in by hand hold no version, and the record ModTrap wrote for such
+  a mod stated none; the mod's name ends with it (MT67). The Updater had the version in front of it and said
+  "which release is installed is not recorded".
+- METHOD (a version from a name): the one a name ends with is ModTrap's own way of naming, and is taken as the
+  mod's version where no record states one: it can say "current" and "update". A number elsewhere in a name
+  (a name with dots for spaces, an archive's name) can only confirm: if it is the newest release's, the mod is
+  current; if it is not, nothing follows, since such a number may be the game's version or another mod's.
+- FACT (GitHub's service): "the latest release" answers with the newest full release and with "not found" for
+  a repository that has only pre-releases. The list of releases gives both, newest first, at the same cost of
+  one question. One of the owner's mods carries a pre-release's version in its name.
+- METHOD: what is kept of a repository is marked with its making; an answer kept by an older ModTrap (to the
+  other question) is asked for anew, without the older answer's mark of sameness, which was for another address.
+- Checked in a browser on an invented list with a stand-in for GitHub: three forms of address, the words said
+  back, the question at once, "by its name" in the Installed column, a pre-release named beside a full release.
+
+### 148. Versions are put in order only where both are understood; a page with one file says more than was taken from it
+
+`2026-11-27` · METHOD · `#updates` · refs: MT81, MT80, MT67, DESIGN§39, DESIGN§38, WHY§147, WHY§101
+
+- FACT (the owner's screen, the day after WHY§147): of 23 repositories asked about, most read "Up to date" or
+  "Update out" by the version in the mod's name. Left "Unclear" or without a version: a name with dots for spaces
+  that ends in its version; a name that ends in a pre-release's version, where the repository's newest release is
+  the full release of the same numbers; a newest release whose tag puts words before its numbers; and a mod at
+  Nexus whose page has no main file.
+- METHOD (order): a version is its numbers, then one of three: a pre-release (alpha, beta, pre, rc, each with its
+  count), the release, a release with a letter after it. So 0.7.0-rc1 is older than 0.7.0, and 7.5.2a newer than
+  7.5.2. A tag may carry words before its numbers; one that carries anything else (two versions, a build's mark)
+  is not understood. Two versions are compared only where both are understood and both, or neither, count by
+  years. Anything else stays "unclear": a false "update" on a list of thousands is worse than an honest "unclear".
+- METHOD (a name's end): `adding.version_in` takes a version after a space, a hyphen or an underscore, as ModTrap
+  itself writes one. Read besides, for the Updater only and only where no record states a version: one after a
+  dot, and one with a pre-release's mark, at the very end of the name. ModTrap's naming of mods is not changed.
+- FACT (the code): where the installed file could not be told among a Nexus page's files, the version was
+  compared with main files only, and a page with none was "unclear" whatever its other files said.
+- METHOD (Nexus): a page with no main file is judged by its current files (optional, update, miscellaneous).
+  And where a page has one current file in all, the installed mod is a state of that one file: a lower version
+  is an update, a higher one is said so. With more files than one it may be another of them, and stays unclear
+  unless a version matches. An earlier test said "unclear" for the one-file case; the reason given there (it may
+  be another file) does not hold where there is no other.
+- Not verified on the owner's PC: what the Nexus page of the one mod in question holds.
+
+### 149. Two installers were one installer with two front ends; what "stops" were; a list that only grew
+
+`2026-11-27` · FACT · `#page #add #safety` · refs: MT81, MT55, MT54, MT57, MT78, MT53, DESIGN§39, DESIGN§16, WHY§120, WHY§144
+
+- FACT (the code): the mods' list and the Installer tool installed through the same server calls. The list's
+  drop ran them in one go, in a box with stages. The tool's drop took the archive in and waited for "Install
+  mod" (MT55, the owner's own choice four days earlier); with the owner's setting for placing by hand it then
+  went to the Mods tab for a click, and asked once more before installing. Three presses against none.
+- FACT: the list's run ended, with a pointer to the tool, where the archive had an installer.
+- So the run was made the one installer: it takes a place or none, and where it has none it gets the usual one
+  or asks for one click. The installer's questions are a stage of the run, shown in its box; the card is the one
+  the tool had. The second question after a place chosen by hand is gone for a run: what the mod overwrites
+  there is in the box afterwards, with "Uninstall" beside it, as it always was for the list's drop.
+- FACT (the limit): every mod installed was put on the tool's list of what is in hand, and stayed until
+  cleared. That list is analysed whole at every reading of the modlist (the owner's log: nine mods read again
+  after each change, four to five seconds each time), and twenty was its most. Nothing took a mod off it.
+- So an installed mod leaves that list. What the owner asked to see, the latest installs, is a list of its own,
+  read from the installs' records; a mod's full report is one press away. Kept once: a page that still holds
+  such mods from an older ModTrap takes off the ones an install put there.
+- FACT (disk): each install left ModTrap's unpacked copy of the mod in the session's folder, so that an
+  Uninstall could put the mod back on the list; the owner's session held 87. Fifty are kept, by when they were
+  installed. An Uninstall of an older one takes the mod out as before and does not put it back on the list.
+- METHOD (an installer's options): "is this mod installed" has two answers that files can prove. The installer
+  may ask itself (a condition on a plugin being active). And the option's own plugins name their masters. Both
+  are looked up in the load order. A match of an option's name with a mod's name was not used: names promise
+  nothing. An option that goes with nothing beyond the game and the installer itself gets no mark.
+- METHOD (the page in parts): the steps had one order, the order the analysis makes them in, which is not the
+  order things happen (copying came before "what the mod needs"). Four parts, by what a step is: a condition,
+  the install, a telling, an afterwards. Only the first can hold the install up, and only it is the owner's.
+- Checked in a browser on an invented list: a plain archive from the tool with no press after the name; one
+  with an installer, from the tool and from the list, with the marks; one placed by hand with one click; the
+  tool's parts; each zone's glow. Not checked on the owner's PC, nor with a real installer of many steps.
+
+### 150. "Remove" after an update is the uninstall that exists, run on the modlist as the update left it
+
+`2026-11-28` · METHOD · `#add #updates #safety` · refs: MT82, MT66, MT49, MT14, MT15, DESIGN§40, DESIGN§27, WHY§149
+
+- FACT (the owner's session log of 2026-11-26): an update through the Updater, and nineteen seconds later the
+  older version uninstalled by hand. The setting asked for is that second step, taken by ModTrap.
+- METHOD: ModTrap deletes no mod (its standing rule). The uninstall of MT66 moves a mod's folder aside whole and
+  takes its lines out of the lists, with the lists copied to its safe folder first, the result read back, and an
+  undo. "Remove" is that job, not a new way of taking a mod out.
+- FACT (the code): the uninstall decides which plugins leave the load order by asking which enabled mod still
+  gives each one. Asked of the modlist as it was before the update, the answer is wrong: the newer version is
+  not in it, and the plugins the two versions share would leave the load order with the older one. So the
+  modlist is read anew after the update, and the removal is planned on that reading. The request waits for it.
+- METHOD (the way back): the update's job keeps a note of which uninstall followed it. Taking the update out
+  undoes that uninstall first, reads the modlist again, and then reverts the update; in the other order the
+  update's Revert would enable a mod that is not there.
+- METHOD (other profiles): an uninstall takes a mod's line out of every profile. Another profile that has the
+  older version enabled would lose the mod, and would have the newer one only as MO2 adds an unknown folder:
+  disabled. That is a change to a profile the owner is not looking at, so such an older version is left, and
+  ModTrap says why. A profile that has it disabled loses nothing it uses.
+- A removal that fails (MO2 opened in between, a file in use) leaves the update whole and the older version
+  disabled. Nothing of the update is put back for it: the update was verified before the removal began.
+
+### 151. The version in a download's name is not always the file's; the code at its end is the file
+
+`2026-11-28` · FACT · `#updates #add` · refs: MT67, MT81, DESIGN§41, DESIGN§39, TL01§31, WHY§110, WHY§148
+
+- The owner's report (a real mod's name replaced by words in square brackets): "for [a mod], modtrap sees v1.1
+  and states unclear. The mod itself on nexus has two v1.0 version, one for SE and one for AE. can you check
+  where the logic fails and fix?"
+- FACT (the owner's session log, the page the owner showed): the archive was downloaded in the browser under
+  Nexus's newer kind of name, "[file's name] [mod's number] 1.1 [day and time]Z [code].zip". The page states
+  version 1.0 for that file, and has two main files, both 1.0, uploaded in the same minute. So the version in
+  such a name is not always the version the page states. Why it differs here is not known: nothing ModTrap can
+  read says how the site makes that part of the name.
+- FACT (the code): ModTrap took the name's version as the file's: the mod was named "[file's name] 1.1" (the
+  owner renamed it), and its record stated 1.1. The Updater knew the installed file only by a file's number or
+  by the archive's whole name; a mod installed from a browser's download has neither, so it fell back to
+  comparing versions, 1.1 against 1.0, and said "unclear".
+- FACT: the last part of such a name is the file's own short code, which the public service gives for every
+  file and ModTrap keeps (WHY§110). It was used to know a download that had just arrived, and nowhere else.
+- So: the installed file is known by that code, before anything else that the name says. Known, it is judged as
+  a file known by its number is: by what replaced it, or by the newer files of its own line of versions. The
+  row shows the version the page states for it. Two main files of one version are then no trouble: each is its
+  own line.
+- At install, the same: where the name ends with a code, what is kept of the page says which file it is; where
+  nothing is kept, the page is asked once and waited for six seconds. The file's version from the page names
+  the mod, and the file's number goes into the mod's record, as MO2 writes it for its own downloads. Without an
+  answer the name's version stands, as before.
+- Not changed: a mod already named. The owner's is named rightly by the owner's own hand; its record still
+  states 1.1, which the Updater no longer goes by.
+
+### 152. A run that hands its work over must look again; better that it does not hand it over
+
+`2026-11-28` · FACT · `#updates #add #page` · refs: MT83, MT81, MT49, MT82, DESIGN§42, DESIGN§39, WHY§149
+
+- FACT (the owner's session log): an update fetched from GitHub, unpacked, and at once "waits for the owner: its
+  installer asks which parts to install: answer its questions on Install mods; the update goes on from there".
+  Fifteen minutes later the answers and "Update mod" on Install mods: the add ran, the older version was removed
+  (MT82, working on its first real run), the modlist read back clean. The Updater tool showed "waits for you".
+- FACT (the code): at an installer the run's own thread ended, in the state "waits for you, handed over".
+  Nothing looked at that run again. "The update goes on from there" was true of the update and never of the run.
+- So two things. The run no longer ends at an installer it can read: it waits for the record of the unpacked
+  archive to leave the state "installer", which the answers do, and goes on. The questions are the same card as
+  on Install mods and in the installer's box (MT81), drawn inside the run, so there is one page to be on.
+- And a run that is still handed over (the two cases left: a missing master, an installer ModTrap cannot read)
+  is looked at each time the page asks how the runs stand: where its archive's record reads "installed", the
+  run is closed as done, with the install found among the session's adds, so that its Uninstall works.
+- METHOD (waiting): the run waits in the state "waits for you", not "going on": ModTrap's check for "something
+  else is going" counts only runs that are going, so a question left unanswered for an hour holds nothing up.
+  The wait ends by the answers, by "Stop", by the archive being taken off the list, or after twelve hours.
+- Checked in a browser on an invented list: the questions under the run's stages, an option changed, "Use these
+  answers", and the run through to "done" with the older version disabled. Not checked on the owner's PC.
+
+### 153. What an older version was installed with: a note where there is one, the files where there is none
+
+`2026-11-28` · METHOD · `#add #updates #page` · refs: MT84, MT83, MT81, MT67, DESIGN§43, DESIGN§42, WHY§152
+
+- FACT (the code): the answers given to an installer were kept only with ModTrap's unpacked copy of the archive,
+  as numbers ("group 0 of step 0: option 1"), and that copy is removed after fifty newer installs (MT81).
+  Nothing connected them to the mod, and a newer version's installer never saw them.
+- METHOD (the note): at the install, the answers are written down by name (the step's, the group's, the chosen
+  options') under the mod's name, in the file where ModTrap keeps what it knows of a mod by its name (the
+  owner's source links, the favourites). By name because a newer installer may order or number its options
+  otherwise; under the mod's name because that is what an update names as the version it replaces.
+- METHOD (matching): a group of the new installer has older answers where one older group has its step's name and
+  its own, or, failing that, where exactly one older group has its own name. Options are the same by name. A
+  group without older answers is left to the installer's suggestion; an older option that is gone is passed over.
+- METHOD (to begin with): the older answers are the starting choice, since "the same as before" is what an
+  update mostly wants, and each is one press to change. They are applied where the answers are read, for the
+  view and for the build alike, so that what is shown is what is built.
+- METHOD (the files): where there is no note, an option's own files (those the installer would not put there
+  anyway) are looked for in the older version's folder. All there: the option was, as far as files tell,
+  installed. Options that put different files in the same places cannot both have been: the one whose files
+  are the same, byte for byte, as the older version's is taken. If the newer version changed those files, none
+  is the same, and nothing is said. An option that installs nothing of its own (it only sets a flag) says
+  nothing either way. Such marks are shown and never chosen: a guess, however good, is not the owner's answer.
+- Rejected: writing the answers into the mod's own record in MO2's folder. ModTrap writes that file only for a
+  mod it adds, and MO2 rewrites it; ModTrap's own folder is where its notes on a mod live.
+- Checked in a browser on an invented list: an option marked by the files, highlighted, the installer's own
+  suggestion left chosen. The note's path is covered by tests through two updates and a rename.
+
+### 154. A list that opens at its bottom hides what stands at its top
+
+`2026-11-29` · FACT · `#page #updates` · refs: MT85, MT79, MT37, DESIGN§44, DESIGN§37, WHY§145, WHY§147
+
+- FACT (the code): the Updater list's scan button, its Nexus key and its Wabbajack file stood in cards above the
+  rows, inside the pane that scrolls. MT79 made every list begin at its bottom. On the owner's list that put the
+  button 3,600 rows up, on a page whose header showed only two arrows. The owner took it that there was none.
+- This is the cost of MT79 that was not counted then: whatever a list's top holds besides rows is hidden by it.
+  The Mods and Plugins lists hold nothing there; the Updater list did.
+- So what is pressed often goes in the header, which does not scroll: the scan, its stop, and a line of its
+  state. The cards stay at the list's top, one press on ▲ away, for what is set once (the key, the list's file).
+- FACT (the code): a scan asked GitHub about a repository only if the last asking was over twelve hours ago,
+  pressed or not. Nexus has no such rule: each scan asks when every mod last had a new file. A repository
+  asked again with the mark of the answer ModTrap holds answers "not changed", which costs none of GitHub's
+  hourly allowance, so asking again at a press is cheap. Five minutes keeps a second press from asking twice.
+- The names: "Rescan" and "Scan" in the top bar, and "Scan for updates" out of sight, read as one thing with
+  three names. Each now says what it does where it stands.
+
+### 155. The page stuttered every few seconds, and ModTrap grew slower with each install: what was found
+
+`2026-12-02` · FACT · `#page #speed #updates #history #add` · refs: MT86, MT79, MT82, DESIGN§45, WHY§142, WHY§154
+
+- The owner: "Every few seconds the UI stutters (any page), can you investigate why? is it for refreshing? Need to
+  get rid of stutters." And: "I noticed after updating a dozen mods, that ModTrap gets gradually slower,
+  especially bigger mods with a lot of files and animations are incredibly slow to install/update."
+- METHOD: the page was run over an invented list of the owner's size (3,700 mods) with the browser's own
+  profiler, on every tab, with and without a download waited for.
+- FACT (the stutter, every tick, every tab): the Health tab's check of MO2's numbering (`wrongNumbers`) sorted
+  every mod's name three times at each tick of the page's loop, every 2.5 seconds, before it looked whether
+  anything had changed: 30 to 60 ms each time. It is now worked out once for each reading of the modlist.
+- FACT (the stutter, during an update): while a download was waited for or fetched, the Updater list asked for
+  all its rows every two seconds (1.8 MB) and drew them again (about half a second for 3,700 rows), on whatever
+  tab the owner was. Its signature held the minutes left to wait, so it never matched. Now the page asks a small
+  route for what moves (`/api/updates/live`), asks for the rows only when a scan, a wait or a fetch ends, draws
+  the list only while it is the tab looked at, and changes only the cells of the mods whose state moved. The
+  Updater tool draws its runs only while it is looked at.
+- FACT (slower with each install): (1) each event written to the history read every earlier event back to find
+  its number, and one install writes several; (2) the list of the session's adds read every job's plan file for
+  each of several answers to the page; (3) the Updater tool drew every run of the session at each poll. The
+  count is now kept while the file is the size ModTrap left it; a job's summary is kept while its files are as
+  they were; (3) is as above.
+- After: no function of the page over 3 ms at a tick and no long task on any tab, on the same list.
+- FACT (the owner's log): the installs themselves took what copying takes: a mod of some 3,000 files was copied
+  in about 14 seconds and its whole update took about 20. Nothing was found that makes one copy slower than the
+  one before. So the copying was not changed. What made it feel slow, by the above, was the page between the
+  stages. LIKELY, not shown on the owner's PC: that this is the whole of it. The next session file tells.
+- FACT: the owner's count of mods rose because an older version stays in the list where another profile has it
+  enabled (MT82), not because of a fault.
+- The owner: "Sometimes text ends up outside the step brackets." FACT: a stage's box is a cell of a grid, and a
+  file's name has no place to break; the cell would not shrink below the name. The cells may now shrink, and a
+  long word breaks anywhere.
+
+### 156. An update that failed on an installer's answers failed again; what a one-choice group had; a check that read the first build
+
+`2026-12-02` · FACT · `#add #updates #fomod #page` · refs: MT86, MT84, MT83, MT49, DESIGN§45, DESIGN§43, WHY§153, WHY§152
+
+- FACT (the owner's session file): an update's installer was answered so that the mod was built without a
+  plugin the older version has and another active plugin names as a master. The add was carried out, the
+  modlist read back, a master found missing, and everything put back: right, and late. Pressed again, the run
+  found the mod already built and used it as it lay, so it failed the same way, with no way to the questions.
+- METHOD: what an update would take away is now found from the plan, before the add (`adding.lost_plugins`):
+  the older version's active plugins that the newer one does not bring and that active plugins of other mods
+  need. In the Updater's run an installer is then asked again, with the reason; a record built before (a run
+  stopped, failed or taken out) is set back to its questions when a run begins with it.
+- FACT, found by the test of the above: the analysis of a staged record was kept by the record's id. A record
+  answered again is built in another folder, and the check read what was kept of the first build: the second
+  answers would have been refused for what the first lacked. The key now holds the built folder.
+- FACT (the code): `fomod.in_older` told an option by the places its files fill in the older version. In a
+  group where one is chosen the options mostly fill the same places with different files, so all of them, or
+  none, matched, and none was marked: the owner saw marks in tick groups only. Now rivals for the same places
+  are told apart by what only one of them fills and by files that are the same byte for byte; a group that may
+  be left empty tells "None" where nothing of it is there; in a group where exactly one is chosen, the single
+  option that installs nothing is told where no other fits.
+- Rejected: choosing what the files tell. MT84 keeps that for a note of the answers; files can mislead (a
+  later mod's file at the same place), and a wrong preselection in an update is worse than none.
+- FACT: an installer's `<image path>` was not read at all. It is now read, and the picture given by a route of
+  its own, as data, so that the page's rule of naming no outside address holds (the page sets it on the image
+  by `setAttribute`).
+
+### 157. The demaster library: read from the demasters in place, not kept as a list of its own
+
+`2026-12-02` · METHOD · `#demaster #steps #page #tools` · refs: MT87, MT29, MT20, DESIGN§46, DESIGN§14, WHY§61, WHY§66, WHY§91
+
+- FACT (the code, before): a ticked mod that is disabled was refused by the dry run. After a demaster, to
+  demaster another mod the owner had to untick the first; the steps were then the second mod's alone, and the
+  first one's tools were out of sight. That is the "swapping between demasters" of the owner's question. The
+  demasters themselves always stood together (WHY§61).
+- METHOD: the library is not a new store. What stands is read from the session's demaster folders (in place,
+  not reverted, the mod named among those it disabled); what waits is what is ticked besides. A list kept
+  apart could disagree with the folders after a Revert; this cannot. A demaster cleared from the History's list
+  is still in place, so the library reads the folders, not that list.
+- METHOD: one rule in two places. The dry run is made for the ticked mods without those that stand
+  (`Changes.waiting`); the steps take a dry run as theirs where it read every ticked mod that is still enabled
+  and none besides. With one mod and one demaster both read as before.
+- METHOD: what a mod's records are (WHY§66) is told by the dry run of the go that took it out. For a library
+  of several goes those are gathered, newest first, each adding only what was not told yet.
+- Rejected: one demaster of the whole library at each addition (B of MT87). Each addition would run xEdit over
+  every dependant of every mod again, and one plugin that needs the owner would hold back all of them. Rejected
+  too: one mod of ModTrap's for all goes; a Revert of one go could then not be told from the others' files.
+- FACT: once a tool has run without a mod, nothing in its output names the mod, and the steps rightly say the
+  tool needs no new run. A row driven by the steps would then start nothing. So "Run the tools again" goes by
+  ModTrap's own notes of the tools' runs (MT29), kept with each demaster, in the order of their last runs, and
+  adds what the steps name. A new demaster still asks for every tool afresh, as MT29 has it.
+- Shown in a browser on the invented list: one mod demastered, a second added and demastered on top, both
+  listed, the load order clean, the first one's tick refused, the tools offered and started alone.
+
+### 158. A transfer between modlists is an install whose archive is a folder of another modlist
+
+`2026-12-06` · METHOD · `#transfer #add #page #safety` · refs: MT89, MT88, MT42, MT71, MT78, MT9, DESIGN§47, DESIGN§16, DESIGN§36, WHY§109
+
+- METHOD: nothing new changes a modlist. An enabled mod of the other modlist is taken in where it lies, as a
+  download is (MT42), and goes through the add (DESIGN§16): what it needs, where its plugins go, the copy, the
+  check, the Revert. Lots of eight at one place, a refused lot mod by mod, the refused once more at the end,
+  as the bulk installer does (DESIGN§36). So a transfer can do nothing an install cannot.
+- FACT (the code, read before building): of everything that removes a taken-in mod's files (clearing, the count
+  of kept copies, an installer answered again), each removes only the record's own folder in the session's work
+  folder, by its ten-letter name, never the folder a record was read from. A transfer's record points at a mod
+  folder of another modlist; it is kept in memory only and dropped when the mod is in.
+- METHOD: a disabled mod and a separator do not go through the analysis, which is about enabling: what a
+  disabled mod needs is not asked. They are copied and listed by the same job with a plan of their own
+  (`Changes.transfer_place`), written "-" as MO2 writes them.
+- METHOD: the add wrote its own `meta.ini` and passed the unpacked one over (WHY§109: an archive's own is not
+  MO2's). A mod of another modlist has MO2's own record already; it is copied as it is, with the files' dates.
+- FACT, found in a browser: the page takes a text dropped anywhere as a modlist's folder to open, and shows its
+  file-drop zones for any drag. The first transfer drag carried its words as text: the drop opened "7 mods of
+  another modlist" as a folder and the modlist was gone from the page. The drag now carries a type of its own
+  and no text, and the page's zones stay out of a drag that is the page's own.
+- FACT: the order of a lot holds because each mod is put directly above the same row, one after another; a mod
+  tried again at the end is put above the next picked mod that went in, not at the block's end.
+- Rejected: moving mods (the other modlist would change; MT9's spirit is that nothing is taken away), and
+  transferring a mod over one of the same name (which is the same mod is the owner's judgement, not a name's).
+- Not shown on the owner's PC: all of it. Shown in a browser on two invented lists: a separator with its five
+  mods and one more dragged above a row, in order, one of them disabled; a mod whose master was not there
+  refused with the reason; the other list unchanged to the byte (the tests).
+- MT88: a folder is shown by `os.startfile`, on Windows only, named by the mod: the page never sends a path.
+- Later, 2026-12-06: the run on the page now says each part of a lot as it begins it (`xferLot`, in place of the
+  bulk installer's `bulkLot`, which says nothing between its parts), and keeps one line for each picked mod
+  (`xfer.prog`), drawn in a box of its own. A page may set no style of its own (the page's rule against inline
+  styles), so the bar's width is one of a hundred and one classes.
+
+### 159. The stutter that stayed: the last dry run's whole result came with every round, and was drawn whole
+
+`2026-12-06` · FACT · `#page #speed #dryrun` · refs: WHY§155, MT20, DESIGN§48, DESIGN§15, DESIGN§6.2
+
+- The owner, after 0.3.77: "the modtrap UI is still lagging, every few seconds there is a stutter. […] I right
+  click on a mod row to get right click menu show, then I move the mouse cursor up and down and I can see when
+  each option the cursor hoovers over they get lit with a purple background […], this will get stuck every few
+  secods despite moving the mouse cursor."
+- FACT: WHY§155 measured script time by long tasks only. On a list of the owner's size, measured now by the
+  browser's own counters of script, style and layout time and by its long frames, the page stands still for
+  nothing: about 100 ms of script in ten seconds on any tab. The cause was not in what that list holds.
+- FACT (the owner's session file): the session keeps its last dry run and brings it back at every start
+  (MT20). The owner's is of 22 November, of a mod some 650 plugins depend on; the log's lines of it name
+  several hundred thousand records.
+- FACT (the code): `/api/job`, asked at every round of the page's loop, answered the dry run with its whole
+  result, every record and element of every dependant; and the Dry run tab drew up to 400 records of every
+  dependant at once.
+- FACT (reproduced with an invented dry run of that size, 650 dependants of 500 records): the answer was 96 MB,
+  made anew by ModTrap in 0.4 s and read by the page at every round; the page held 1.7 million elements; the
+  browser counted frames of 300 to 375 ms at every round, here, with nothing else to do. On the owner's PC that
+  is the second or two that a hover stands still. ModTrap making 96 MB every few seconds is also time taken
+  from every other answer, an install's among them.
+- METHOD: `/api/job` answers without the result (9 KB for that dry run). `/api/job/result` gives the dependants
+  with their counts, once for each dry run; `/api/job/file` one dependant's records, when its line is opened.
+  After: no long frame, and the page at its usual size.
+- LIKELY, not shown on the owner's PC: that this is the whole of what was left. The dry run's own folder is
+  not in a session file, so its true size was reckoned from the log.
+- METHOD, so that the next report needs no reckoning: the page watches its own long frames and the answers of
+  more than half a megabyte, and tells ModTrap once a minute what there was, in numbers and ModTrap's own
+  names; ModTrap writes it to the log (`/api/page/slow`). A session file then says what stood still, for how
+  long, in which function, and after which answer.
+
+### 160. The framework's "mods that were missing": MO2 had not got to take the disabled mods' plugins off its lists
+
+`2026-12-07` · FACT · `#tools #mo2 #demaster #probe` · refs: MT90, MT71, MO01§16, MO01§9, MO01§10, MO03§2, DESIGN§49, WHY§83, WHY§84, WHY§93, WHY§94
+
+- The owner, with a session file of 0.3.81 on a newer version of the modlist: the message "Failed to run" to
+  be closed several times, and the patcher framework at "Overall Blocking Error".
+- FACT (the session file). The demaster went through; the behaviour engine ran and wrote; the framework closed
+  after four minutes with nothing written. Its own log: one of its groups "has a blocking error: (Fail, Load
+  order had mods that were missing:" followed by ten plugins: the two of the mods the demaster had taken out,
+  and eight patches of a mod it had disabled whole. The profile's lists in the session file still named all of
+  them, the first two with their star. Patches that were only deactivated, in mods that stayed enabled, were
+  not among the ten: they have their files.
+- FACT (MO01§16). MO2 writes its lists after a run only once it has read the folders again, and a MO2 started
+  by command ends as soon as its message is closed. ModTrap closes that message as it shows. On the owner's
+  first list MO2 had been fast enough, or the message had stood long enough (MO01§10 was seen when the owner
+  still pressed OK by hand); on this one it was not.
+- So ModTrap had been relying, without saying so, on MO2 tidying its lists in the seconds a message stood.
+  WHY§84 made the message go faster and so made that worse.
+- METHOD (MT90). ModTrap takes those lines off itself before it starts a tool: the same lines MO2 would take
+  off, by the same test (no file of that name in any enabled source), with the guards of every list change.
+  The check reads the lists from disk, so that a tidying just made counts before the modlist is read again.
+- Rejected: waiting longer before the message is closed, so that MO2 gets to write. How long MO2 needs is not
+  known from outside, and the owner would wait for it at every run. Rejected: taking the lines off as part of
+  the demaster. A tool is the one that needs them gone; a mod disabled by any other means leaves the same lines.
+- FACT (the log). The probe waited two minutes for MO2 "to be closed": it had never closed the message
+  itself, and said "press OK there". It now asks for it to be closed as every other run does.
+- "Was it incorrect version?" No: last time the framework's library versions did not fit and its compiler
+  crashed inside MO2 (WHY§93, WHY§94); this log shows the versions set and every patcher taken as built.
+- Checked: tests (the two kinds of line taken off and nothing else; not with MO2 open nor against the setting;
+  the undo; a demaster's Revert after it; the probe passing with a MO2 left at its message; the log's line read).
+- Not checked: on the owner's PC, and that the framework then runs: its check may name something else next.
+
+### 161. Taking "the line" out of a settings file would have left its section's lines under the wrong heading
+
+`2026-12-07` · METHOD · `#steps #scanner #tools #safety` · refs: MT91, MT33, MT14, MT15, DESIGN§50, DESIGN§14, TL01§23, WHY§95, WHY§97, WHY§81
+
+- The owner asked for the lines that name a demastered mod to be removed, by a setting and by a button. The
+  file in the owner's picture is laid out in sections, one for each plugin, with lines of numbers under each;
+  the scanner's "line" is the heading. Without the heading, the lines under it would count for the plugin
+  before. So the unit is the section, and for a distributor's line the part that leaves the mod out, which the
+  step's own advice already named (WHY§97).
+- METHOD: the edits are planned from the same reading that finds the mention (`steps.read_mention`,
+  `settingsfix.plan`), so the step and the edit cannot disagree about a line; before writing, the file is read
+  again and planned anew, and the page names only which file, never a line or a text.
+- FACT (the owner's session file): that file lies in the patcher framework's output mod; the framework had not
+  had its run since the demaster (WHY§160). Its patcher writes the file at every run. ModTrap told the owner to
+  look at a file that the next step would have written anew. Such a file now waits for its tool.
+- METHOD: Revert. The copy kept is the file before ModTrap's first edit of it; it goes back only where the
+  file is still what ModTrap wrote (by its checksum), before the tools' kept output is put back (WHY§81), so
+  that a file edited after a tool's run is first as the tool left it.
+- Rejected: writing an edited copy into ModTrap's own mod, as the demastered plugins are. A tool that writes
+  the file anew would write below it and be hidden by it (WHY§56's trouble, for files with no reader that could
+  tell). Rejected: the setting taking out lines of unknown meaning.
+- Checked: tests (the three kinds; bytes kept; refusals; the copy, the History, the Revert with one file
+  changed by hand since); in a browser on the invented list, the button and the setting.
+- Not checked: on the owner's PC.
+
+### 162. A run begun while the last run's MO2 still stood at its message was handed to that MO2, and given up on before xEdit showed
+
+`2026-12-07` · FACT · `#mo2 #demaster #dryrun #process` · refs: MT92, MO01§9, MO01§16, MO01§17, WHY§54, WHY§84, WHY§160, DESIGN§51
+
+- The owner, with a session file of 0.3.83: "now it fails to close xedit and this error becomes persistent, I
+  can't close it and modtrap fails to close it. Can you not just prevent this error?" The picture: the demaster
+  "stopped", xEdit open with ModTrap's changing script run to its end, MO2's "Failed to run" message greyed, and
+  a second small window of MO2's.
+- FACT (the log). The dry run ended at 19:12:35. The demaster's run was started at 19:12:48 and ended nine
+  seconds later with "xEdit closed before the script finished; nothing was installed". Nothing was installed
+  and nothing in the modlist was changed.
+- FACT (the code, with MO01§9). The dry run's MO2 was still at its message. MO2 hands a command to a MO2 that
+  is already open, and the program ModTrap started to give the command ends at once. The demaster's run took
+  "the command's program has ended and no xEdit is running" after eight seconds for "xEdit has closed". xEdit
+  had not started yet. It started after that, under the old MO2, ran the script (which writes only into the
+  job's own folder), and stayed open, since the run that would have closed it was over. MO2 then waited for
+  xEdit with a window of its own, which keeps its message from being pressed: by the owner, or by ModTrap.
+- Why now and not before: nothing waited for that MO2 to go before the next run. The probe and the installs
+  did (`wait_mo2_gone`); the dry run, the demaster's run and a tool's start did not. It had gone in time until
+  it did not.
+- METHOD. Before anything is started through MO2, a MO2 of ModTrap's own last run is seen out: its message
+  closed, asked to close, waited for up to a minute; if it stays, nothing is started and the page says what to
+  close. And the two runs tell "closed" from "never started": xEdit has closed only once it was seen; a command
+  MO2 took with no xEdit showing is given thirty seconds, as the dry run gave it, and then called by its name.
+- "Can you not just prevent this error?" FACT (MO01§17): the message is raised by one of the modlist's own MO2
+  plugins, which sets itself up only when MO2 has a window. MO2 does not call a plugin that is unticked in its
+  Settings, Plugins. That is the owner's choice of what their MO2 runs; asked as MT92.
+- Checked: tests (nothing handed to a MO2 of ModTrap's that stays; the run begins once it has gone; the two
+  endings told apart). Not checked: on the owner's PC.
+
+### 163. "Already there" was what the page had fetched once; a transfer stopped at a refusal that only asked it to wait; the compiler step waited for a failed run
+
+`2026-12-07` · FACT · `#transfer #page #tools #mo2 #modlist` · refs: MT93, MT32, MT92, MT89, MT66, WHY§92, WHY§94, WHY§162, DESIGN§52
+
+- The owner, with a session file of 0.3.84 on a modlist new to the PC: the words of MT93.
+- FACT (the log, the transfer). One separator was placed, seven mods installed, two disabled mods placed. The
+  next install was refused: "ModTrap is still at work (looking into the ticked mods' folders and the tools'
+  plugins, for the steps)". The page took that for the mod's own fault, tried the mod alone, and the placing
+  after it was refused the same way, which stopped the transfer.
+- Why: the page waits until ModTrap has nothing of its own going, then asks for the change. In between, its own
+  round (every 2.5 s) asks for the steps, which begins a look into the ticked mods' folders once the modlist
+  has changed. The refusal (WHY§92) is right; taking it for a failure was not. METHOD: a change refused for
+  that reason is waited out and asked for again, wherever a row of changes is made.
+- FACT (the log and the code, "already there"). The owner uninstalled nine mods through ModTrap and pressed
+  Rescan. The server had read the modlist again each time. The Transfer tab's rows were fetched when the other
+  modlist was chosen and after a transfer, and at no other time: the marks on the page were minutes old. The
+  server's own mark was taken from its reading of the modlist, which is as old as the last change made through
+  ModTrap, and older than a folder deleted in MO2 or in Windows.
+- METHOD. The mark is read where the answer is: the open modlist's mods folder, listed when the rows are asked
+  for (one listing of one folder). The rows are asked for again whenever the open
+  modlist was read again and whenever the tab is shown. Where the folder and ModTrap's reading differ, the page
+  is told, and has the modlist read again, once: an install is planned against that reading.
+- FACT (the log, the tool). First run: 70 s, 14 lines of the C# compiler crashing while a patcher was built,
+  one "Access is denied", no output written. Before the second start ModTrap added the compiler to MO2's list
+  of programs it leaves alone (MT32); the second run took 292 s and wrote its files. The modlist was a new copy:
+  its MO2 settings did not have the entry, and MT32 as first settled acts only once a log shows the crash.
+  METHOD: the entry is added before the first start (MT32's note).
+- FACT (the log and the code, MO2's message). After each tool ModTrap closed MO2's message; it did so only once
+  the tool had been gone for the eight seconds that tell a tool gone for good from one that starts again. The
+  message stood for those seconds. Closing it needs no such wait: only a window of MO2's own with the
+  message's exact caption is asked to close. It is now asked from the first second the tool is gone. The
+  message itself is still raised (MT92).
+- A separator could not be deleted: the uninstall (MT66) took mods only. The same job now takes a separator: it
+  has no plugins and nothing depends on it; what stood under it keeps its lines.
+- Checked: tests (the mark follows the folder; the page is told when the two differ; the compiler is added
+  before a first start, and nothing is said with the setting off; the message is asked to close within the
+  second; a separator goes and comes back in every profile), and in a browser over invented modlists (rows
+  follow an uninstall by themselves; the tab's Rescan; a folder added outside ModTrap; the separator's menu).
+  Not checked: on the owner's PC.
+
+### 164. The page rewrote its header every round with the text it already had; the stall watcher was silent in a browser without long-frame counts; a blocked demaster still ran the tools
+
+`2026-12-11` · FACT · `#page #stutter #tools #demaster #updater` · refs: MT94, MT95, MT4, MT32, WHY§155, WHY§159, WHY§163, DESIGN§53
+
+- The owner: "Also, the stutter every few seconds is still there." Earlier: a right-click menu's highlight
+  stands still for a second or two, every few seconds, while the mouse moves.
+- FACT (the last session file, 0.3.84, 37 minutes). The log holds no line of the page's stall watcher
+  (WHY§159), not even for the first drawing of the lists. FACT (a browser check here): in Chromium that
+  drawing gives such lines every time. So the owner's browser does not tell long frames at all. The watcher
+  asked for them inside a `try`; a browser that does not know the kind does not raise, it ignores the asking.
+  The silence said "cannot tell", and was read as "none".
+- FACT (measured here, Chromium, 3,700 mods, a demaster in place, MO2 open). An idle round costs about 35 ms
+  of script and next to no layout: nothing to see. LIKELY: the stall is in what that browser does with the
+  page's writes, not in the page's script.
+- FACT (measured, by watching the document for changes). Every round (2.5 s) the page set about fifty places
+  again to what they already said: some twenty texts in the header and the tabs, the list of notes under the
+  header, the choice of profiles, the chips. A text set to itself is taken out and put in anew. On a page of
+  150,000 elements a browser may then lay out far more than the line that "changed"; which browser does, and
+  how far, was not measured here (only Chromium is at hand). SPECULATION until the owner's log says so: this
+  is the stall. It fits its rhythm (the round) and its place (any tab with a large table under the header).
+- METHOD. A write that changes nothing is not made: one guard where every text is set (an element holding
+  nothing but that very text is left), and a remembered key for the three places built from lists. Checked on
+  every tab, with and without a demaster in place: an idle round now changes nothing in the document.
+- METHOD (the watcher). Where the browser has no count of long frames, a heartbeat: a timer due every 100 ms
+  that comes 400 ms late says the page's thread stood still that long; the round names what it was at. The
+  log line names the browser by family and main version, and says once that no stall was told, so that
+  silence can be read.
+- FACT (code). The helper that presses a tool's button was started without the flag that keeps a console
+  window from showing. Started every few seconds while a tool gets ready, by a ModTrap whose own console is
+  hidden, each start can flash a window and take the mouse's hover. Only during a tool's start; put right.
+- FACT (the owner's picture of the Steps tab, and the last session's tool log). A demaster left one plugin to
+  the owner, so the mods stayed enabled (MT4). The tools were run all the same. The patcher framework wrote
+  its third plugin anew through MO2 into the mod that held ModTrap's demastered copy of it, with the mods
+  still in the load order: the plugin names the mod as a master again. A tool run before the mod is disabled
+  undoes that part of the demaster. METHOD: MT95.
+- FACT (code). A mod that holds another copy of a ticked mod's plugin was listed in the step "Disable the
+  mods" and not disabled by the demaster: with the ticked mod off, its copy keeps the plugin in the game.
+  The owner cannot tick it (its copy loses). METHOD: MT95.
+- Not known: why 162 records of the late merged patch need the owner with the romance mod ticked, where none
+  did with the dialogue mod. The script already looks for the same part in every plugin loaded before the
+  dependant, master or not (`ReportCarried`), and for each entry's source (`ReportEntry`). What is left is an
+  entry or a value the merged patch holds on its own. The report says which; it was not sent. From this
+  version the log and the Steps tab say it in words.
+- Checked: tests; in a browser, "Update all" from a separator and from picked mods, three updates one after
+  another with a stand-in for the site; the heartbeat in a browser made to lack the other count. Not checked:
+  the stall itself, which only shows on the owner's PC.
+
+### 165. The 162 records were one condition, added by the merged patch itself; after a blocked install the page ran a tool from steps worked out before it, and opened MO2
+
+`2026-12-11` · FACT · `#dryrun #demaster #conditions #page #tools #mo2 #stutter` · refs: MT96, MT95, MT4, XE01§23, WHY§55, WHY§164, DESIGN§54
+
+- The owner, with a session file of 0.3.86: "at this step in log, the demaster process opens MO2 and gets stuck.
+  is there something the user needs to do in MO2? why does modtrap open it at this step?"
+- FACT (the log). 13:46:06 the demaster was in place with one plugin left to the owner. 13:46:07 a tool was
+  started. 13:50:08 ModTrap noted that the tool ran with five of the demaster's mods still enabled, so that the
+  run does not count (MT95, working as written). 13:50:33 "MO2 was started for you".
+- Why the tool ran: the page's row of tools took the tool from the steps it had fetched before the install; in
+  those the demaster was not yet in place, so the tool's step was still "to do". Why MO2 opened: the owner's
+  setting opens MO2 once the row of tools has ended, and it had. Nothing was to be done in MO2; with MO2 open
+  ModTrap changes nothing in its lists (MT71), which reads as "stuck". METHOD: after an install the steps are
+  worked out anew before any tool is taken from them; with a plugin left to the owner the row starts nothing
+  and MO2 is not opened, and the page goes to the Steps tab, where the plugin is named.
+- FACT (the dry run's report, read here). The late merged patch needs the mod in 201 records. 23 are the mod's
+  own; 7 list entries and 9 parts are settled as before. 162 are lines of dialogue (160 of one mod, 2 of
+  another): in each, one entry of `Conditions`, the last, whose first parameter is one and the same form of the
+  romance mod. For every one the script says: no earlier plugin has the same list, none has the same entry, and
+  taking it out would not join the others differently. So the merged patch added it itself. What the condition
+  says (its function, how it compares) the report did not hold, and the plugin is not in a session file.
+- Rejected: taking every such entry out because "the mod is gone". A condition "is in the mod's faction",
+  taken out, makes a line meant for the mod's people said to everyone. The answer turns on what it says.
+- METHOD (MT96). The script tells it (XE01§23). ModTrap works out what the condition comes to where the mod's
+  thing does not exist, for the functions where that is plain, and takes it out only where that changes
+  nothing; the rest is one press of the owner's for each kind.
+- Checked here: the owner's own report, with the lines a new script would add, three ways (a faction not
+  joined; a faction joined; a global): the first reads "can be demastered" by itself, the others after the
+  owner's word, each with 201 actions for the patch. Tests; both flows in a browser with the stand-in xEdit.
+  Not checked: the script's new line in a real xEdit. It is inside a `try`; at worst it is absent, and the
+  plugin stays left to the owner as before.
+- FACT (the log, the stutter). The page is shown in Firefox 162, which has no count of long frames: the
+  heartbeat told. In about three hours of 0.3.86, four stalls, each one of 0.5 to 0.7 s, each in the round
+  right after the modlist was read again ("its round: job"). None between. LIKELY: the stall every few seconds
+  (WHY§164) is gone; the owner did not say. What is left costs half a second once after each reading.
+
+### 166. The probe was stopped by the game's plugin limit, which the probe never meets
+
+`2026-12-11` · FACT · `#probe #demaster #loadorder` · refs: MT97, MT96, WHY§70, XE02§6
+
+- The owner, on 0.3.87, with a picture: the probe "stopped · 0/7" at "ModTrap's two test mods go into MO2", with
+  "The game loads at most 254 full plugins; with these mods the modlist would have 258", and: "this should only
+  be a warning, the demaster process can be still done."
+- FACT (code). The probe puts its test mods in through the same add as a real mod (WHY§70), and that add
+  refuses where the load order would have more full plugins than the game loads. The modlist has 254; the test
+  mods bring four. The probe had to run again because 0.3.87 changed the dry run's script (MT96); it had passed
+  the day before, on the same list as it then was.
+- The limit is a fact about the game. The probe starts xEdit, with a list of its own plugins and their
+  masters, and takes its mods out again; the game is not started in between. The refusal protected nothing.
+- METHOD (MT97). In the probe, a need that is only "no room" is noted and passed. Checked: a test with the
+  limit set below what the list has; the probe passes, says so, and leaves the modlist as it was. Not checked:
+  on the owner's PC, where MO2 is started with more than 254 full plugins ticked for the length of the probe.
+  LIKELY harmless: MO2 warns of such a list and does not change it.
+
+### 167. The mod's own patch was not loaded, so the merged patch seemed to have written its lines itself
+
+`2026-12-11` · FACT · `#dryrun #demaster #conditions #loadorder` · refs: MT98, MT96, WHY§55, WHY§165, XE01§23
+
+- The owner, with a session file of 0.3.88 and the Steps tab showing MT96's two buttons: "what is it that modtrap
+  can't demaster??? … [a dialogue mod] was also part of [the late merged patch] and yet that could be demastered
+  without this warning. What is going on?"
+- FACT (the report; XE01§23's LIKELY is now FACT). The script's new line came through from a real xEdit: the
+  function stands as `Function=…`, the value as `Comparison Value=…`, and the number of "Type" is 0 for "equal".
+  The 162 conditions test one global of the romance mod: 160 lines of a rejection-dialogue mod are said only
+  where it is 1, two lines of another mod only where it is 0.
+- FACT (the log and the profile's lists in the session file). The dry run loaded "4 trapped plugin(s)". The
+  ticked mods give thirteen plugins. The romance mod's patch for that dialogue mod stands in the load order
+  right after the dialogue mod, active, and was not among the plugins xEdit loaded.
+- FACT (code). `dryrun.plan` loaded the dependants and every master under them. A plugin of a ticked mod that no
+  dependant names as a master was in neither set. The dialogue mod's patches (in a patch hub that is not
+  ticked) are dependants, were loaded, and gave the script what it needed to see "carried on": that is why that
+  mod went through. The romance mod's patch hub is ticked.
+- So WHY§165's reading, "the merged patch added it itself", was wrong: the script said "no other plugin has
+  this entry" of the plugins it was given, and the one that has it was not given. MT96's button would have
+  taken the condition out of each line; if the mod's patch replaced one of the dialogue mod's own conditions
+  with the mod's, that leaves the line short of a condition its own mod has. Putting the part back as the
+  dialogue mod has it (WHY§55's "carried on") is the right end, and comes by itself once the patch is loaded.
+- METHOD (MT98). Every plugin of a ticked mod that is in the load order is loaded, with its masters.
+- Checked here: on the owner's report, with the lines rewritten as the script would write them with the patch
+  loaded, two ways (the whole list is the patch's; only the entry is): both read "can be demastered", 201
+  actions, the first with 171 parts put back. A test of the plan. Not checked: the real run; the report of the
+  owner's next dry run shows it.
+- FACT (the log). The probe passed on the real MO2 with the list over the game's limit of plugins for its
+  length (MT97, WHY§166's "not checked").
+
+### 168. The mod's patch was a dependant no rule called a patch; and going on from a demaster that stopped short kept what it had made
+
+`2026-12-11` · FACT · `#dryrun #demaster #conditions #page` · refs: MT99, MT98, MT96, MT6, WHY§52, WHY§55, WHY§167, DESIGN§55
+
+- The owner, with a session file of 0.3.89 and the patch hub now unticked: the words of MT99.
+- FACT (the report). MT98 holds: the dry run loaded eight plugins of the ticked mods, and the late merged patch
+  now reads "can be demastered". Its 160 lines carry the romance mod's patch: for each, the same `Conditions` as
+  that patch has, whole (`same` names it).
+- FACT (the report). That patch: 256 records, 255 of which need the mod: 160 lines of the dialogue mod with the
+  mod's condition added, 94 lines of its own with the same condition, one topic of the mod's. Masters besides
+  the game's and the mod's: one. Its name holds neither the mod's name nor its initials as a word, so WHY§52's
+  rule did not call it a patch; not every record belongs to the mod, so the other rule did not either. It is a
+  patch for the mod by any reading of what it holds.
+- FACT (code, the order of things). The merged patch's lines were settled as "entries taken out", since the
+  patch they come from was itself left to the owner and so not among the plugins that go. Entries taken out
+  leave the rest of the list as the patch has it, which is not as the dialogue mod has it (the report says so
+  of every one). With the patch among those that go, the same lines are "put back as the dialogue mod has
+  them": checked here on the report: 171 parts put back, none left to the owner.
+- So the demaster of 0.3.89 that is in place on the owner's PC holds a merged patch made the lesser way.
+  Going on from it would keep that plugin: only what still names the mod is read again. METHOD: asked once at
+  "Demaster Selected": take the stopped demaster out and do the whole anew.
+- The owner's word on conditions ("remove conditions that need that mods (that's part of demastering right?)")
+  is taken as it stands (MT99): a setting, on. SPECULATION, said to the owner: a line written only for the mod
+  and kept in a plugin that stays is then said without the mod. The two rules above take most such lines off
+  the table before this one is reached.
+- Checked: tests; the owner's report under the new rules (nothing left to the owner, with the setting on and
+  off); in a browser, a demaster that stops short with the setting off, then "Demaster Selected" with it on:
+  asked, taken out, done anew, the mod disabled, one mod of ModTrap's.
+
+### 169. Three settings files were left to the owner at the end of a demaster that went through
+
+`2026-12-11` · FACT · `#steps #scanner #settings #tools` · refs: MT100, MT99, MT91, TL01§23, WHY§95, WHY§168, DESIGN§56
+
+- FACT (the session file, 0.3.90). The demaster went through: the stopped one was taken out and the whole done
+  anew, six mods disabled, fifteen patches deactivated, the mod's patch for the dialogue mod among them
+  ("patch only"), eight plugins demastered, both tools run. Nothing was left to the owner in a plugin. MT98 and
+  MT99 hold on the owner's PC.
+- The owner then asked about the step's three settings files, of kinds ModTrap does not read line by line.
+- A voice blocklist of an AI-dialogue framework, one line, "plugin:" and the dialogue mod's plugin. The owner:
+  "just a simple block for voice sample to be used in case [the mod] is loaded and active". DECIDED by that
+  word: passed, in data.
+- A model tool's file at the top of its output mod: three lines, each the path of a face model under a folder
+  named after one of the mods' plugins, as the key of what was changed in it. LIKELY: the tool's own list of
+  what it changed. The game reads no such file; a model under a plugin's own folder is asked for only by that
+  plugin's records, which are gone. Not read in the tool's source (a search of the web gave nothing on the
+  file): passed in data with that label.
+- An outfit framework's list of outfits, in the modlist's own settings mod: eight lines `"plugin": …` naming
+  one plugin of the mods, five lines apart. LIKELY: eight things of one saved outfit, each named by plugin and
+  number. SPECULATION: such a framework looks each thing up by plugin and number and passes over what it does
+  not find. Not read in its source, and nothing found on it: not passed by ModTrap. It is the owner's to judge,
+  and the owner's judgement is now kept (MT100).
+- METHOD. The owner's judgement of a file is data ModTrap can keep without claiming to know the framework.
+- FACT (the log, the stutter). Firefox 162; since 0.3.86 the page tells a stall only in the round right after
+  the modlist is read again, 0.4 to 0.5 s each ("its round: job"); in the quiet stretches it says "no stall".
+
+### 170. "Micro stutters every 4-5 sec": what the page did by the clock, and what could not be measured
+
+`2026-12-11` · FACT · `#page #stutter #server #round` · refs: MT101, WHY§159, WHY§164, WHY§169, DESIGN§57, MT64
+
+- The owner, on 0.3.91: "still getting micro stutters every 4-5 sec, what does modtrap needs to do every 4-5
+  sec?" No session file came with it. The earlier ones (Firefox 162, WHY§169) hold stalls of 0.4 s and more
+  only in the round after the modlist was read again.
+- FACT (the page's code). By the clock the page did this: its round every 2.5 s (0.8 s while something goes),
+  which asks ModTrap for the state, the job and the log, one after the other, and compares; on the Updater
+  tool's tab a question every 4 s; on the Updates tab one every 2 s while a scan, a fetch or a wait for a
+  download goes; a heartbeat every 100 ms that only reads the time. Nothing else.
+- FACT (Chromium, an invented list of 3,700 mods with a demaster in place). An idle round runs about 1 ms of
+  script in all (a sampling profile over 20 s, by function), makes no element and adds no listener on any of
+  sixteen tabs (counted for 10 s each), and writes nothing to the page (WHY§164). So in that browser the round
+  is not a stutter.
+- FACT (same). Each small answer took 43 to 49 ms on a connection that is kept: an answer's head and its body
+  were two writes, and the second waited for the browser's word on the first. LIKELY the same on Windows, with
+  a longer wait (its usual 200 ms; not measured). With `disable_nagle_algorithm` the same answers take 1 to
+  2 ms. This lengthened every round and every press by that much; it stalls nothing.
+- FACT (same). The page holds 141,335 elements, and 44,539 listeners on 33,339 of them: six on every row of
+  the mods' list, three on every row of the plugins' list, one on every row of the Updates list and of two
+  more columns.
+- NOT MEASURED: Firefox. The owner's browser is Firefox 162; where ModTrap is made there is none, and the
+  hosts a Firefox would be fetched from are not allowed there. What Firefox does with this page while it is
+  idle is therefore not known. SPECULATION, from how browsers of its kind work, no more: its own upkeep of
+  memory, which has to look over what a page holds (elements made by script, listeners), runs by a clock of
+  seconds and takes longer the more the page holds; or a PC short of memory, which makes a browser tidy up
+  every few seconds.
+- FACT. The page's count of stalls could not see the stutter: it counted a stall from 0.4 s, and "micro" is
+  below that. The logs' "no stall" between readings said only "none of 0.4 s".
+- METHOD. Where the cause cannot be measured, two things can still be done: take away everything the page
+  does by the clock, so that whatever of it stutters is gone; and make the page tell what is left, in numbers
+  that name the cause's side (the page's round, the owner's own doing, a scroll, or nothing at all).
+- DECIDED (MT101). The round by the clock is gone while nothing goes: one question waits at ModTrap, which
+  looks every 2 s at what a round would be told (the state without the page's own layout and the time it was
+  last kept, which the page's own keeping changes and which would wake it after every scroll; the job, the
+  newest log line, and the shown tab's regular question) and answers when it differs from the page's mark, or
+  after 25 s. The page's mark of being open (MT64) is kept by that question: 25 s is far inside the four
+  minutes of silence after which a page counts as gone.
+- FACT (the page's code). The page leans on its round in more than what it shows: the demaster's chain (the
+  install after the dry run, the tools in a row, the waits for MO2 or for the modlist), an install or an update
+  that goes by itself, and the tidying of settings files are each moved on one step by each round, some with no
+  word to ModTrap in between. A page that waited there would stand still in the middle of them.
+- DECIDED. Five guards. While any such thing of the page's own is under way, or ModTrap itself is still reading
+  or scanning, the round goes by the clock as before. After anything changed, one more round by the clock before
+  the page waits. A round after something done on the page, since some places of the page set a word
+  for "the next round" and trust it to come. A page's newer waiting question ends its older one, so that a
+  question the page gave up does not go on looking. A question answered at once twice running means something
+  changes with every look: the page then goes by the clock, 2.5 s, no faster than before.
+- FACT (Chromium, after the change). Thirty idle seconds on each of eight tabs: one question, the waiting one,
+  where there were about thirty-six. A new line in ModTrap's log wakes a round, as it should. The flows that
+  lean on the round were run again in the browser (a demaster stopped short and done anew, a queue of three
+  updates, a file judged and taken back, a transfer with its rescan, a separator deleted): each as before.
+- Next, if the log says the short stalls come with nothing done on the page: the page's weight. The listeners
+  can go from 44,539 to a few hundred (one per list, which finds the row pressed), and the lists' rows can be
+  built only where they are in view. Neither is done here: both change how the lists are worked, and it is not
+  yet known that they are the cause.
+
+### 171. "yes to both": two open questions answered in one line, one of them read
+
+`2026-12-11` · DECIDED · `#decisions #mo2 #install #limits` · refs: MT92, MT102, MT97, MT88, MO01§9, MO01§17
+
+- The questions as put to the owner, at the end of the hand-over of 0.3.92: "MT92: should ModTrap turn off the
+  MO2 plugin that raises "Failed to run"? I recommend leaving it as is." and "254-plugin limit: should
+  installing a real mod at the limit also be only a warning, as the probe now is?" The owner quoted both and
+  wrote: "yes to both. just add to next patch items, don't build".
+- The second is plain: yes, a warning (MT102).
+- The first was badly put: a question and, in the same line, a recommendation of the opposite. "Yes" can answer
+  either. READ AS yes to the question, ModTrap turns the plugin off: the owner asked for both to be added to
+  the next patch, and "leave it as is" would be nothing to add; and the owner's first word on it was "Can you
+  not just prevent this error?" The reading is said to the owner with this record, to be put right before
+  anything is built.
+- Of the two ways MT92 names, B is taken (for ModTrap's own runs, and put back after each): it prevents the
+  message where ModTrap causes it and leaves the plugin working in the owner's own use of MO2, which C does
+  not. It writes MO2's settings file, so it goes by the same rules as the other writes there (MT71, MT14, MT15,
+  MT90): only while MO2 is closed, a copy kept first, each write in the History, and a setting of its own.
+- METHOD. A question to the owner carries the recommendation as its own answer ("Recommended: no"), never as a
+  second sentence that turns the question round.
+- Nothing is built: the owner's word was to add both to the next patch.
+
+### 172. Eight lines of an outfit framework's file were left to the owner; the stutter after 0.3.92; the queued items built
+
+`2026-12-11` · FACT · `#steps #scanner #settings #page #stutter #mo2 #install` · refs: MT103, MT102, MT92, MT100, MT91, TL01§27, MO01§18, WHY§170, WHY§171, DESIGN§58
+
+- FACT (the session file, 0.3.92). The demaster of four mods went through again: probe passed over the limit,
+  dry run, install, both tools. Left to the owner: one settings file, `outfits.json` of Tailor in the modlist's
+  own settings mod, eight lines naming [an outfit plugin of one of the mods], "a kind ModTrap does not read
+  line by line". The owner's button of MT100 was there; the owner asked instead whether ModTrap could know.
+- FACT (TL01§27, the framework's source). Each line is a piece of a saved outfit, and Tailor passes over a
+  piece whose plugin is not loaded. By the lines' numbers and the file's layout (five lines to a piece): the
+  first outfit has two pieces, both the mod's; the second begins with six of the mod's. LIKELY made only of
+  them too; what follows line 52 is not in the picture.
+- FACT (same source). An NPC given an outfit none of whose pieces is loaded gets an outfit with nothing in it;
+  the player keeps what they wear. Whether an NPC is given one of these two is in a file ModTrap had not
+  read. So "not an issue" is right for the file and the game's working, and open for one thing only: who wears
+  those outfits. ModTrap now reads that too, and says it or says there is nobody.
+- METHOD. A file of a kind ModTrap does not read stays the owner's until the framework's source is read; then
+  it becomes data and a reader (TL01§23's rule). The owner's word of MT100 would have closed this file for
+  good without anyone knowing about the NPC.
+- DECIDED (MT103). What is taken out: only pieces of an outfit that keeps others, where the result is what
+  Tailor does anyway. Not a whole outfit: its number stays named elsewhere, unread. The edit is made on the
+  file's tree and written back as Tailor writes it, and offered only where the file, read and written back
+  unchanged, gives the same bytes.
+- FACT (the log, the stutter). In about half an hour of 0.3.92, Firefox 162: one line of short stalls, during
+  the demaster ("4 short stall(s) in the last minute, 103 ms each on average, the longest 147 ms, about 4.2 s
+  apart; 3 with nothing done on the page (the browser's own work), 1 in the page's round; the page made 49
+  round(s) in that minute"). No such line in the quiet stretches: fewer than four short stalls in any other
+  minute that was told. The owner did not speak of the stutter this time. LIKELY much less than before; the
+  three stalls with nothing done on the page, 4 s apart, are the browser's own, as WHY§170 guessed, and are
+  left as they are until the owner says they are seen.
+- DECIDED (MT102, built). An install at the game's limit of plugins warns and goes on: the need is a warning in
+  the step, the check before a change warns without asking, and a modlist over the limit says so on the page
+  for as long as it is.
+- DECIDED (MT92, first step only). The switch needs the plugin's own name, and nothing ModTrap can see names
+  it: the message's words cannot be read from outside MO2, and they name the program that was run. MO2's own
+  log may name it (MO01§18, not read how). ModTrap keeps the last part of that log with the session whenever
+  it closes the message; the switch is built once a session's file shows which plugin it is and how the log
+  names it. Built blind, it would have to guess which of the owner's MO2 plugins to switch off.
+
+### 173. "Plugin files just showed into the bottom": who moved them, and what a place is
+
+`2026-12-11` · FACT · `#demaster #loadorder #install #transfer #mo2 #page` · refs: MT104, MT40, MT76, MT89, MT92, MO01§10, MO01§18, WHY§83, WHY§172, DESIGN§59
+
+- FACT (the session file, 0.3.93; the lists of this session and the one before, compared). Across the demaster,
+  its tools and its Revert no plugin changed its order against the others: of 436 plugins in both the dry run's
+  list and the load order after, none moved. The demastered plugins keep their file names and so their lines.
+- FACT (same; the job's own plan). Afterwards the owner transferred mods from another modlist, among them the
+  mod ModTrap had made by a demaster there, with eight plugins of the same names as eight in this list. The
+  install's plan gave each of the eight a new place, "before" the first plugin the tools made: taken from
+  where they stood, hundreds of places up, and put near the end. The session was closed and opened again half
+  an hour later with one mod fewer and the eight back where they had stood: LIKELY put right by hand in MO2.
+- FACT (the code). A plugin of a mod being installed counted as "active already" only where the mod itself was
+  enabled; a plugin another enabled mod gave was noted as "the same plugin" and then placed like a new one.
+  Only an update kept the older version's place (MT40). So any install of a mod that brings a plugin the
+  modlist already has moved that plugin. That is the bug, and it is older than the transfer.
+- DECIDED (MT104). The load order names a file. A name it already holds keeps its place whoever brings the
+  file; a name held with no mod behind it is activated where it stands (placed directly before the plugin that
+  follows it now).
+- The owner asked for the place "number" to be the same after the demaster. FACT: it cannot be, and should
+  not: MO2 takes the plugins of disabled mods off its lists at its next run (MO01§10), so every plugin below
+  them has a smaller number and has not moved. DECIDED: both are said. The numbers then and now, and whether
+  the place is the same, told by the nearest plugins above and below that the demaster did not touch and that
+  kept their order among themselves (the longest run of them that still rises: a plugin someone else moved is
+  no witness). A plugin is at its place while it stands between those two.
+- DECIDED. Putting back by itself is bounded to the time ModTrap is carrying the demaster out. A demaster stays
+  "in place" for weeks; a plugin the owner moves in that time is the owner's, and the step then only says it
+  and offers the press.
+- FACT (the same session, MO01§18's question answered). MO2's own log, kept by 0.3.93 at each message, names
+  the failing plugin: an error line "Failed to run '…'. The logs might have more information." with the error's
+  words, then "At:" and the path of a Python file under the instance's `plugins` folder with the line and the
+  function, "onFinishedRunCallback". The same file each of five times. So MT92's switch can be built: the
+  plugin's file is known from the log, and its own name is to be read from that file. Not built here.
+- FACT (the log, the stutter, 0.3.93). One line of short stalls in the session: six in a minute during the
+  transfer (the page was making rounds, 22 in that minute), 114 ms each, about 5 s apart, three of them with
+  nothing done on the page. As in WHY§172.
+
+### 174. Three requests for the Updater, queued: what each is read as, and what is not known
+
+`2026-12-12` · DECIDED · `#updates #updater #installer #loadorder #decisions` · refs: MT105, MT106, MT107, MT40, MT104, MT83, MT84, WHY§173
+
+- The owner, with "add to next patch (don't build yet)": a disabled mod should not show as updatable; what
+  ModTrap suggests for a mod that asks for the game's version should fit the game the modlist runs; an updated
+  mod's plugins should stand exactly where the older version's stood. Nothing is built.
+- FACT (the code, 0.3.94). The Updates list gives every mod with a source a state, enabled or not. The older
+  version an update leaves is disabled and keeps its Nexus number, so it shows "Unclear" or "Update out" for the
+  very file that replaced it.
+- FACT (the code). ModTrap knows nothing of the game's version today. In an installer it ticks the options the
+  installer itself marks "Required" or "Recommended" (`fomod.py`), and does not work out a rule that tests the
+  game's version. So "ModTrap keeps recommending latest Skyrim" is LIKELY the installer's own mark, passed on.
+- FACT (the code). An update keeps the place of a plugin whose name the load order holds. It places a plugin
+  anew, by the rule for new plugins, where the name is not there: the older version's plugin already dropped
+  from the lists by MO2, or a plugin the newer version names differently. Which the owner met is not known;
+  MT107 queues both and asks.
+- METHOD. Each item is recorded with the reading made of it and what is still to be found out, so that the
+  build starts from the record and the owner can correct a reading before anything is built on it.
+
+### 175. "Purge" and "remove the pack": what each was read as, by the owner's own answer
+
+`2026-12-18` · DECIDED · `#page #demaster #probe #updates #search` · refs: MT108, MT87, MT66, WHY§81, WHY§83, DESIGN§60
+
+- The owner asked for four things; two were open to readings. ModTrap asked, with a recommendation, before
+  building: what "purge demaster" does, and what "remove demaster pack" does that Revert does not.
+- DECIDED by the owner. Purge: every demaster undone, as its Revert does. Remove: the owner's own words, "if the
+  user deletes a modlist then reinstall it modtrap does not know about it. this button would simply remove the
+  demaster information that it was done". So removing changes nothing in the modlist; it is named "Forget" on
+  the page, which says what it does, and its question says that Revert is what takes changes out.
+- FACT (the code). The purge is the Reverts one after another, from the server, newest first: each Revert reads
+  the modlist again in the background, and the next cannot start until that reading is done, so the purge waits
+  for it (at most ten minutes). A Revert that leaves plugins out of their places (WHY§83) is finished before the
+  next. MO2 open stops it at the first, with nothing changed.
+- FACT (the browser, Chromium, the invented list). On the Updates list the column titles already stood still as
+  the list scrolled; the filters and the search went away with the list. Now the bar stands at the top and the
+  titles under it, at whatever height the bar wraps to (measured on the page as it is drawn).
+- METHOD. Asking cost one question and saved building the wrong "remove": the reading recommended (take the pack
+  out and the mods back on) was not what the owner meant.
+
+### 176. The queued items built; a VR file taken for the main file's newer version
+
+`2026-12-20` · FACT · `#updates #updater #installer #loadorder #mo2 #game` · refs: MT92, MT105, MT106, MT107, MT109, MO01§17, MO01§18, MO01§19, MO02§8, TL01§29, WHY§171, WHY§174, DESIGN§61
+
+- The owner: "build the queued items for the next patch", and an update shown for a file for VR.
+- FACT (the session file, 0.3.95; the code). The installed file was the mod's main file, version 3. The VR file,
+  an optional file of version 1 uploaded six days later, was in the same group. Without a key ModTrap asks the
+  public service, which gives no chain, so the group made the verdict: "the newest current file of the installed
+  file's group, uploaded after it, is its newer version" (TL01§29's LIKELY). Neither the kind of file, nor its
+  version, nor the game it is for was looked at.
+- DECIDED (MT109). Three tests, each enough to turn a file down: the edition its name says against the game read,
+  the kind of file while the installed one is current, the version. The same tests weigh a chain from the older
+  service, and the page's main files where the installed file cannot be told.
+- FACT (the code, MT106). ModTrap took every condition of an installer on the game's version as met, so an option
+  an installer recommends "for 1.6.1130 and later" was recommended on any game. MO2 tests it against the game's
+  version (MO02§8). Now ModTrap reads that version from the game's program file in the folder MO2's settings
+  name, and tests the condition as MO2 does. Where the installer has no such condition, an option whose name says
+  which version it is for is suggested when it is the only one that fits and another is for another version.
+- FACT (the session file, MT107). Two updates of 2026-12-12 placed a plugin as a new one: its older version had been
+  disabled before, and MO2 had taken the plugin off its lists; nothing ModTrap had kept said where it stood. The
+  owner moved both back by hand. DECIDED: ModTrap notes at every reading where each plugin stands (the plugins
+  above and below it), and a plugin that comes back goes there. A plugin the newer version names otherwise takes
+  the older one's place.
+- FACT (the session file, MT92). MO2's log, kept at each message since 0.3.93, named the failing plugin's file and
+  line five times, the same each time. DECIDED: the plugin is read from that file with Python's own parser (never
+  run), its name and its master; switched off in MO2's settings file before each of ModTrap's runs, with a copy
+  kept, and put back as it was once no MO2 runs and nothing of ModTrap's is in hand, also at a later start of
+  ModTrap. A plugin with a master follows its master (MO01§19), so the master is what is switched.
+- DECIDED (MT105). A disabled mod has no update state and is not asked about; an enabled mod of the same page is
+  named beside it.
+- NOT TRIED on the owner's PC: all of it. The edition words are a short list; a word ModTrap does not know is no
+  test. The game's version is read the way Windows shows it in a file's properties; a program file packed so that
+  its resources cannot be read gives none, and then nothing is suggested and the edition test says "Unclear".
+
+### 177. "Still needs an update after an update": the installed version taken for a newer one
+
+`2026-12-20` · LIKELY · `#updates #updater #mo2` · refs: MT109, MT110, MO01§13, MO01§20, DESIGN§62
+
+- The owner: a mod at 1.3.1, added by ModTrap's Updater, still shown as "Update out" to a file of version 1.3.1,
+  uploaded the day before. No session file came with it.
+- FACT (the code at 0.3.96). The Updater writes the new file's number in the mod's records (`sources.own_record`),
+  so the row names that file. `nexus_verdict` followed each named file to what replaced it and judged the candidate
+  by `same_line`, whose version test compared it with the installed file's page entry only: where that entry had no
+  version, or was gone, the test said nothing. Nothing stopped a candidate from being an installed file either.
+- LIKELY. The author uploaded 1.3.1 again as a new file, filed as replacing the installed one, whose entry gave no
+  version or was archived out of the list. The other path, a mod whose records name an older and a newer file,
+  happens after a merge in MO2 (MO01§20), not after ModTrap's Updater; it is covered too.
+- Both reproduced with invented files: the code at 0.3.96 says "update", the fix says "current"; a truly newer file
+  stays an update.
+- DECIDED (MT110).

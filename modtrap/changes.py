@@ -19,8 +19,9 @@ import json
 
 import shutil
 
-from . import addjob, demaster, dryrun, history, listjob, loadcheck, logbook, paths, plugin, plugingroups, probejob, profile, safe, sources
+from . import addjob, demaster, dryrun, history, instance, listjob, loadcheck, logbook, paths, places, plugin, plugingroups, probejob, profile, safe, sources
 from . import process
+from .adding import LAST
 from .instance import fold
 from .instance import fold as instance_fold
 from .server import Bad
@@ -29,11 +30,15 @@ log = logbook.get("add")
 TOOL_KEEP_FILES = 5000                 # a tool's output is kept for Revert up to this many files
 TOOL_KEEP_BYTES = 1024 * 1024 * 1024   # and this much in all; a larger one is to be made again after a Revert
 
-PATHS = ("/api/add/plan", "/api/add/run", "/api/add/revert", "/api/separator/add",
+PATHS = ("/api/add/plan", "/api/add/run", "/api/add/revert", "/api/separator/add", "/api/transfer/place", "/api/steps/settings/fix",
          "/api/list/set", "/api/list/move", "/api/list/rename", "/api/list/uninstall", "/api/list/undo", "/api/list/plugins/set", "/api/list/plugins/move",
          "/api/list/plugins/group", "/api/demaster/plan", "/api/demaster/start", "/api/demaster/install", "/api/demaster/revert",
-         "/api/demaster/drop", "/api/demaster/retire", "/api/jobs/clear",
-         "/api/probe/start", "/api/probe/stop", "/api/probe/cleanup")
+         "/api/demaster/drop", "/api/demaster/retire", "/api/demaster/places", "/api/demaster/purge", "/api/demaster/forget",
+         "/api/jobs/clear", "/api/probe/start", "/api/probe/stop", "/api/probe/cleanup", "/api/probe/reset")
+
+
+FORGOTTEN = "forgotten.json"          # in a demaster's folder: the owner said to forget it (MT108)
+PURGE_WAIT = 600.0                    # seconds the purge waits for the modlist to be read again after a Revert
 
 
 class Changes:
@@ -88,7 +93,7 @@ class Changes:
             work.mkdir(parents=True)
             pr = probejob.Probe(m, work, api.store.dir(api.session.id), launcher=api._launch, running=api.running,
                                 closed=self.closed, poll=api.poll, read=api._cache.read, closer=api.closer,
-                                presser=api.presser)
+                                presser=api.presser, settle=api.wait_mo2_gone)
 
             def ended() -> None:
                 api.save_log()
@@ -114,6 +119,29 @@ class Changes:
         left = self.probe.clean_up_again()
         api.open(api.folder, api.profile or None, session=api.session)
         return {"left": left}
+
+    def probe_reset(self, body: dict) -> dict:
+        """Forgets that the probe passed on this modlist (MT108), so that it is made again before the next real job.
+        Its record is moved aside in the session's folder, never deleted. Nothing in the modlist changes."""
+        api = self.api
+        with self._lock:
+            if api.session is None:
+                raise Bad("no modlist is open")
+            if self.probe is not None and self.probe.state == "working":
+                raise Bad("the probe is running; wait for it to end")
+            sdir = api.store.dir(api.session.id)
+            kept = sdir / "probe.json"
+            was = kept.is_file()
+            if was:
+                aside = sdir / ("probe-reset-%s.json" % time.strftime("%Y%m%d-%H%M%S"))
+                try:
+                    os.replace(kept, aside)
+                except OSError as e:
+                    raise Bad("the probe's record could not be set aside: %s" % logbook.why(e)) from None
+            self.probe = None
+            history.History(sdir).add("probe reset", why="the owner asked", had=was)
+            log.info("the probe's result was set aside%s: it is made again before the next demaster", "" if was else " (there was none)")
+        return self.probe_public()
 
     def probe_public(self) -> dict:
         api = self.api
@@ -153,14 +181,40 @@ class Changes:
             return set()
 
     def jobs(self) -> list[dict]:
-        """The adds this session carried out, newest first."""
+        """The adds this session carried out, newest first. Read from the jobs' own folders. What a folder said is
+        kept for as long as its files are as they were (WHY§155): several answers to the page ask for this list, and
+        reading every job's plan back for each made every answer slower with each install."""
         try:
-            folders = sorted((p for p in self._jobs_dir().iterdir() if p.is_dir() and p.name.startswith("add-")),
-                             reverse=True)
-        except (OSError, Bad):
+            base = self._jobs_dir()
+        except Bad:
+            return []
+        try:
+            folders = sorted((p for p in base.iterdir() if p.is_dir() and p.name.startswith("add-")), reverse=True)
+        except OSError:
             return []
         hidden = self._hidden()
-        return [x for x in (addjob.AddJob.summary(p) for p in folders if p.name not in hidden) if x is not None]
+        kept = self.__dict__.setdefault("_jobs_memo", {})
+        out, seen = [], set()
+        for p in folders:
+            if p.name in hidden:
+                continue
+            try:
+                st = (p / "plan.json").stat()
+                mark = (st.st_mtime_ns, st.st_size, (p / "added.json").is_file(), (p / "reverted.json").is_file())
+            except OSError:
+                continue
+            seen.add(str(p))
+            had = kept.get(str(p))
+            if had is None or had[0] != mark:
+                had = kept[str(p)] = (mark, addjob.AddJob.summary(p))
+            if had[1] is not None:
+                out.append(dict(had[1]))
+        for gone in [k for k in kept if k not in seen]:
+            del kept[gone]
+        return out
+
+    def _jobs_changed(self) -> None:
+        self.__dict__.pop("_jobs_memo", None)
 
     def jobs_clear(self, body: dict) -> dict:
         """Takes the jobs that no longer stand (reverted, or failed) off the lists. A job that is still in place
@@ -172,6 +226,7 @@ class Changes:
             paths.write_atomic(self._jobs_dir() / "hidden.json", (json.dumps(hidden, indent=1) + "\n").encode("utf-8"))
         except OSError as e:
             raise Bad("the list could not be cleared: %s" % logbook.why(e)) from None
+        self._jobs_changed()
         return {"cleared": len(gone)}
 
     def _planned(self, body: dict) -> tuple[object, addjob.Plan]:
@@ -186,7 +241,8 @@ class Changes:
             raise Bad("ModTrap is still reading the mods; try again in a moment")
         if got.get("failed"):
             raise Bad(got["failed"])
-        staged = {r["name"]: {"root": r["root"], "archive": r["archive"], "id": r["id"], "meta": r.get("meta") or {}}
+        staged = {r["name"]: {"root": r["root"], "archive": r["archive"], "id": r["id"], "meta": r.get("meta") or {},
+                              "keep_meta": r.get("source") == "transfer"}
                   for r in api._staged.values() if r["state"] == "ready" and r["id"] in body.get("staged", [])}
         try:
             return m, addjob.plan(m, got, staged)
@@ -221,17 +277,113 @@ class Changes:
             except addjob.Refused as e:
                 log.error("%s", e)
                 raise Bad(str(e)) from None
+            finally:
+                self._jobs_changed()
             names = {x["name"] for x in p.mods if x["staged"]}
-            for rec in api._staged.values():
+            for rec in list(api._staged.values()):
+                if rec["name"] in names and rec["state"] == "ready" and rec.get("source") == "transfer":
+                    api.transfer_done(rec)             # a mod of another modlist (MT89): ModTrap's notes of it go with it
+                    continue
                 if rec["name"] in names and rec["state"] == "ready":
                     rec["state"] = "installed"
                     api._save_staged(rec)
+                    api._choices_keep(rec)             # the answers its installer was given, for its next version (MT84)
+            api._prune_staged()                    # the unpacked copies of the newest installs are kept, the older removed (MT81)
             for x in done["mods"]:
                 log.info("  %s: enabled at priority %s", x["name"], x["priority"])
             for x in done["plugins"]:
                 log.info("  %s: active at position %s", x["name"], x["position"])
-        api.open(api.folder, api.profile or None, session=api.session)          # read the modlist as it now is
-        return {"job": work.name, "done": done}
+            olds = [x["updates"] for x in p.mods if x.get("updates")] if api.settings().get("update_removes_old") else []
+        # The modlist is read as it now is. Where an older version is to be removed too (MT82), that reading is
+        # waited for: the removal is planned on the modlist with the newer version in it.
+        api.open(api.folder, api.profile or None, session=api.session, wait=bool(olds))
+        out = {"job": work.name, "done": done}
+        if olds:
+            out["removed"] = self._remove_old(work, olds)
+        return out
+
+    REMOVED_NOTE = "removed.json"
+
+    def _remove_old(self, add_work: Path, names: list[str]) -> dict:
+        """After an update, the older version is taken out too (MT82, the owner's setting): through the uninstall
+        of MT66, so that its folder is moved aside whole and nothing is deleted. Only an older version that is
+        disabled now, and that no other profile has enabled, goes. The update's own job notes which uninstall this
+        was, so that taking the update out again puts the older version back first. A removal that cannot be made
+        is told and leaves the update as it stands: the older version is then disabled, as without the setting."""
+        api = self.api
+        out = {"mods": [], "kept": [], "job": ""}
+        try:
+            with self._lock:
+                m, job = self._list_job()
+                inst = m.instance
+                going = []
+                for n in names:
+                    y = inst.mod(n)
+                    if y is None or y.kind != "mod":
+                        continue                                  # it is gone already
+                    if y.enabled:
+                        out["kept"].append({"mod": n, "why": "it is still enabled"})
+                        continue
+                    others = []
+                    for other in inst.profiles:
+                        if other == inst.profile:
+                            continue
+                        try:
+                            rows = instance.parse_modlist(instance._decode(instance._read_bytes(inst.profiles_dir / other / "modlist.txt")))
+                        except (OSError, instance.Unusable):
+                            continue
+                        if any(sign == "+" and instance.fold(name) == instance.fold(n) for sign, name in rows):
+                            others.append(other)
+                    if others:
+                        out["kept"].append({"mod": n, "why": "the profile %s has it enabled" % ", ".join("“%s”" % o for o in others[:3])})
+                        continue
+                    going.append(n)
+                if going:
+                    rows = {r["mod"]: r for r in api._rows(m)}
+                    original = {n for n in going if (rows.get(n) or {}).get("origin") == "list"}
+                    log.info("removing the older version%s after the update: %s", "s" if len(going) > 1 else "", ", ".join(going))
+                    job.uninstall(going, original)
+                    out["mods"], out["job"] = going, job.dir.name
+                    paths.write_atomic(add_work / self.REMOVED_NOTE, (json.dumps({"job": job.dir.name, "mods": going}) + "\n").encode("utf-8"))
+        except (Bad, listjob.Refused, OSError) as e:
+            why = str(e) if isinstance(e, (Bad, listjob.Refused)) else logbook.why(e)
+            log.warn("the older version was not removed after the update: %s. It is disabled, and stays in the modlist.", why)
+            out["kept"] += [{"mod": n, "why": why} for n in names if n not in out["mods"] and not any(k["mod"] == n for k in out["kept"])]
+        for k in out["kept"]:
+            log.info("  “%s”, the older version, stays in the modlist, disabled: %s", k["mod"], k["why"])
+        if out["mods"]:
+            api.open(api.folder, api.profile or None, session=api.session)
+        return out
+
+    def _old_back(self, add_name: str) -> list[str]:
+        """Before an update is taken out again: the older version that was removed after it (MT82) is put back, by
+        the undo of that uninstall. Returns the mods put back. Called without the lock."""
+        api = self.api
+        try:
+            with open(self._jobs_dir() / add_name / self.REMOVED_NOTE, "rb") as f:
+                note = json.loads(f.read(1024 * 1024).decode("utf-8"))
+            name = note["job"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return []
+        if not isinstance(name, str) or not re.fullmatch(r"list-[0-9]{8}-[0-9]{6}(-[0-9]+)?", name):
+            return []
+        work = self._jobs_dir() / name
+        was = listjob.ListJob.summary(work)
+        if was is None or was["undone"]:
+            return []                                   # the owner put it back already
+        with self._lock:
+            m = api._need()
+            if api._busy():
+                raise Bad("something else is going; wait for it to end")
+            if api.status != "ready":
+                raise Bad("the modlist is being read; try again in a moment")
+            try:
+                listjob.ListJob(m.instance, m, work, api.store.dir(api.session.id), self.closed).undo()
+            except listjob.Refused as e:
+                raise Bad("the older version, removed after the update, could not be put back: %s. The update stays as it is." % e) from None
+            log.info("the older version removed after the update is back: %s", ", ".join(was["mods"]))
+        api.open(api.folder, api.profile or None, session=api.session, wait=True)
+        return list(was["mods"])
 
     def separator(self, body: dict) -> dict:
         """Adds a separator to MO2's mod list right below a mod or separator (MT55): an empty folder named
@@ -285,8 +437,273 @@ class Changes:
             except addjob.Refused as e:
                 log.error("%s", e)
                 raise Bad(str(e)) from None
+            finally:
+                self._jobs_changed()
         api.open(api.folder, api.profile or None, session=api.session)
         return {"job": work.name, "name": full, "priority": done["mods"][0]["priority"]}
+
+    def transfer_place(self, body: dict) -> dict:
+        """Separators and disabled mods of the other modlist (MT89): each copied in as it is, its own `meta.ini`
+        with it, and listed at the place, a mod disabled as it was there. No plugin is touched and nothing is
+        asked of what the mod needs: it is not enabled. One job, with its Revert. {"items": [names], "before"}."""
+        api = self.api
+        names, before = body.get("items"), body.get("before") or ""
+        if not isinstance(names, list) or not names or len(names) > 200 or not all(isinstance(x, str) and 0 < len(x) <= 300 for x in names):
+            raise Bad("what to transfer did not arrive")
+        if not isinstance(before, str) or len(before) > 300:
+            raise Bad("the place did not arrive")
+        api.wait_mo2_gone()
+        with self._lock:
+            if self.gate():
+                raise Bad(self.gate())
+            m = api._need()
+            if api._busy():
+                raise Bad("something else is going; wait for it to end")
+            if api.unsettled():
+                raise Bad(api.unsettled() + "; try again in a moment")
+            if api._locked():
+                raise Bad(api._locked())
+            src, src_key = api._other_inst()
+            inst = m.instance
+            place = ""
+            if before and before != LAST:
+                target = inst.mod(before)
+                if target is None or target.kind not in ("mod", "separator", "foreign"):
+                    raise Bad("that is not an entry of MO2's mod list a mod can be put before")
+                place = target.name
+            taken = api._names_taken()
+            mods, skipped = [], []
+            base = self._jobs_dir()
+            work = base / ("add-" + time.strftime("%Y%m%d-%H%M%S"))
+            n = 2
+            while work.exists():
+                work, n = base / ("add-%s-%d" % (time.strftime("%Y%m%d-%H%M%S"), n)), n + 1
+            for name in names:
+                mod = src.mod(name)
+                if mod is None or mod.kind not in ("mod", "separator"):
+                    skipped.append({"mod": name, "why": "it is not a mod or a separator of that modlist"})
+                    continue
+                if mod.kind == "mod" and mod.enabled:
+                    skipped.append({"mod": mod.name, "why": "it is enabled there: it is installed like any mod, not only placed"})
+                    continue
+                if fold(mod.name) in taken or (inst.mods_dir / mod.name).exists():
+                    skipped.append({"mod": mod.name, "why": "the open modlist already has %s of that name" % ("a separator" if mod.kind == "separator" else "a mod")})
+                    continue
+                root = mod.folder
+                if root is None or not root.is_dir():
+                    if mod.kind != "separator":
+                        skipped.append({"mod": mod.name, "why": "its folder is not there"})
+                        continue
+                    root = api._incoming() / ("separator-%s-%d" % (work.name, len(mods)))      # a separator is a heading: an empty folder will do
+                    root.mkdir(parents=True, exist_ok=True)
+                taken.add(fold(mod.name))
+                mods.append({"name": mod.name, "before": place, "staged": True, "root": str(root), "archive": "", "enabled": False, "meta": {},
+                             "updates": "", "replaces": "", "keep_meta": True, "off": True, **({"separator": True} if mod.kind == "separator" else {})})      # a separator's line is written as MO2 writes it
+            if not mods:
+                return {"job": "", "placed": [], "skipped": skipped}
+            pdir = inst.profiles_dir / inst.profile
+            p = addjob.Plan(mods=mods, lists={x: profile.checksum(pdir / x) for x in addjob.LISTS})
+            job = addjob.AddJob(inst, m, p, work, api.store.dir(api.session.id), self.closed)
+            log.info("transfer: placing %d separator(s) and disabled mod(s) of another modlist", len(mods))
+            try:
+                done = job.run()
+            except addjob.Refused as e:
+                log.error("%s", e)
+                raise Bad(str(e)) from None
+            finally:
+                self._jobs_changed()
+            for x in mods:
+                api.transfer_notes(src_key, x["name"])
+        api.open(api.folder, api.profile or None, session=api.session)
+        return {"job": work.name, "placed": [x["name"] for x in done["mods"]], "skipped": skipped}
+
+    # --- settings files of other mods: what was only for the mod, taken out (MT91) ------------------------------------
+
+    SETTINGS_KEPT = "settings-before"
+
+    def settings_fix(self, body: dict) -> dict:
+        """Takes out of one settings file what it holds only for a mod the demaster in place took out: a section
+        headed by the plugin's name, the part of a distributor's line that leaves the mod's things out, and, with
+        `unsure`, a line of a file ModTrap does not read the layout of (`settingsfix`). The file is one the scanner
+        found for these mods, never a path of the page's own; it lies in a mod's folder or Overwrite of this
+        modlist, never in the game's. A copy of it as it was is kept with the demaster first, and the demaster's
+        Revert puts it back. {"mods": [the library's mods], "path", "unsure"}."""
+        from . import settingsfix, steps
+        api = self.api
+        mods, path, unsure = body.get("mods"), body.get("path"), body.get("unsure") is True
+        if not isinstance(mods, list) or not mods or len(mods) > 50 or not all(isinstance(x, str) and x for x in mods):
+            raise Bad("the ticked mods did not arrive")
+        if not isinstance(path, str) or not path or len(path) > 1000:
+            raise Bad("which file was not said")
+        with self._lock:
+            if self.gate():
+                raise Bad(self.gate())
+            m = api._need()
+            if api._busy():
+                raise Bad("something else is going; wait for it to end")
+            if api._locked():
+                raise Bad(api._locked())
+            work = self._placed()
+            if work is None:
+                raise Bad("no demaster is in place: a line is taken out of a settings file only once the mod is taken out")
+            inst = m.instance
+            picked = [inst.mod(n) for n in mods]
+            if any(x is None or x.kind != "mod" for x in picked):
+                raise Bad("one of the ticked mods is not a mod of this modlist")
+            plugins = sorted({p for x in picked for p in x.plugins}, key=fold)
+            still = [p for p in plugins if (r := m.row(p)) is not None and r.source is not None]
+            if still:
+                raise Bad("%s is still in the modlist: what a file says of it is taken out only once its mod is taken out" % still[0])
+            # The files the scanner found for these mods in this reading of the modlist: kept from the steps' own look,
+            # also while that look is being made anew after an edit just made.
+            deep = next((v for k, v in api._deep.items() if k[0] == id(m) and k[1] == tuple(sorted(mods)) and v), None)
+            known = self.__dict__.setdefault("_mentioned", {})
+            mark = (id(m), tuple(sorted(mods)))
+            if deep is not None:
+                known.clear()
+                known[mark] = {x["path"]: {"mod": x["mod"], "file": x["file"], "names": list(x.get("names") or [])}
+                               for x in deep.get("mentions", []) if x.get("path")}
+            hit = known.get(mark, {}).get(path)
+            if hit is None:
+                raise Bad("that file is not among the ones the scanner found naming these mods' plugins: press “Rescan to check” on the Steps tab")
+            p = Path(path)
+            src = inst.mod(hit["mod"])
+            try:
+                inside = src is not None and src.kind in ("mod", "overwrite") and src.folder is not None and p.resolve().is_relative_to(src.folder.resolve())
+            except OSError:
+                inside = False
+            if not inside:
+                raise Bad("that file lies in the game's own folder, or outside this modlist's mods: ModTrap changes no file there")
+            maker = next((t for t, mod in inst.output_mods.items() if fold(mod) == fold(hit["mod"])), "")
+            if maker and maker not in self.tools_run():
+                raise Bad("“%s” makes that file: it is written anew, without the mod, at its run. Run it first" % maker)
+            try:
+                with open(p, "rb") as f:
+                    raw = f.read(steps.census.SETTINGS_BYTES + 1)
+            except OSError as e:
+                raise Bad("the file could not be read: %s" % logbook.why(e)) from None
+            got = settingsfix.decode(raw) if len(raw) <= steps.census.SETTINGS_BYTES else None
+            if got is None:
+                raise Bad("the file is not text ModTrap can write back unchanged, so it leaves it alone")
+            text, codec = got
+            fresh = steps.read_mention(p, hit["mod"], hit["file"], plugins)
+            edits = [e for e in (fresh or {}).get("fixes", []) if e["sure"] or unsure]
+            if not edits:
+                raise Bad("there is nothing in that file now that ModTrap can take out%s" % (
+                    "" if unsure or not (fresh or {}).get("fixes") else " without your word for each line"))
+            new_raw = settingsfix.apply(text, edits).encode(codec)
+            keep = work / self.SETTINGS_KEPT
+            entries = self._settings_kept(work)
+            entry = next((x for x in entries if x["path"] == str(p)), None)
+            try:
+                keep.mkdir(parents=True, exist_ok=True)
+                if entry is None:                           # the first copy is the file as it was before ModTrap's first edit
+                    entry = {"path": str(p), "copy": "%04d-%s" % (len(entries) + 1, p.name), "mod": hit["mod"], "file": hit["file"],
+                             "sha_before": safe.sha256(p), "edits": []}
+                    paths.write_atomic(keep / entry["copy"], raw)
+                    if safe.sha256(keep / entry["copy"]) != entry["sha_before"]:
+                        raise OSError("the copy kept with the demaster is not whole")
+                    entries.append(entry)
+                entry["edits"] += [e["what"] for e in edits]
+                entry["when"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+                paths.write_atomic(keep / "manifest.json", (json.dumps(entries, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
+                paths.write_atomic(p, new_raw)
+                entry["sha_after"] = safe.sha256(p)
+                paths.write_atomic(keep / "manifest.json", (json.dumps(entries, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
+            except OSError as e:
+                raise Bad("the file was not changed: %s" % logbook.why(e)) from None
+            history.History(api.store.dir(api.session.id)).add(
+                "settings file changed", mod=hit["mod"], file=hit["file"], lines=[e["what"] for e in edits],
+                kept="%s/%s/%s" % (work.name, self.SETTINGS_KEPT, entry["copy"]),
+                why="it held this only for %s, which the demaster took out; the demaster's Revert puts the file back" % ", ".join(hit.get("names") or plugins[:3]))
+            log.info("“%s”: %s: %s. A copy as it was is kept with the demaster (%s)", hit["mod"], hit["file"], "; ".join(e["what"] for e in edits[:6]), entry["copy"])
+            with api._lock:
+                api._deep = {}                              # the steps read the file again
+        return {"mod": hit["mod"], "file": hit["file"], "edits": [e["what"] for e in edits]}
+
+    def _settings_kept(self, work: Path) -> list[dict]:
+        try:
+            with open(work / self.SETTINGS_KEPT / "manifest.json", "rb") as f:
+                data = json.loads(f.read(16 * 1024 * 1024).decode("utf-8"))
+            return [x for x in data if isinstance(x, dict) and isinstance(x.get("path"), str) and isinstance(x.get("copy"), str)] if isinstance(data, list) else []
+        except (OSError, ValueError):
+            return []
+
+    def _settings_back(self, work: Path) -> dict:
+        """On a demaster's Revert: each settings file ModTrap took lines out of gets back the copy kept before its
+        first edit, where the file is still as ModTrap left it; one changed since stays, and is named. Never raises."""
+        out: dict = {"back": [], "left": []}
+        for x in self._settings_kept(work):
+            p = Path(x["path"])
+            name = "%s: %s" % (x.get("mod", ""), x.get("file", p.name))
+            try:
+                if not p.is_file() or safe.sha256(p) == x.get("sha_before"):
+                    continue                                # gone, or as it was already
+                if safe.sha256(p) != x.get("sha_after"):
+                    out["left"].append(name)
+                    log.warn("%s was changed again since ModTrap took lines out of it: it is left as it is; the copy as it was is %s", name, x["copy"])
+                    continue
+                tmp = p.with_name(p.name + ".modtrap-revert")
+                shutil.copy2(work / self.SETTINGS_KEPT / x["copy"], tmp)
+                os.replace(tmp, p)
+                out["back"].append(name)
+                log.info("%s is as it was before the demaster again", name)
+            except OSError as e:
+                out["left"].append(name)
+                log.warn("%s could not be put back: %s", name, logbook.why(e))
+        return out
+
+    # --- MO2's plugin lists, tidied before a tool reads them (MT90) ---------------------------------------------------
+
+    def stale_plugins(self) -> list[dict]:
+        """The plugins MO2's lists name that have no file in the game's Data folder as MO2 builds it: no enabled mod,
+        nor the game's folder, nor Overwrite holds one. MO2 takes such lines off at its next write (MO03§2); until
+        then a tool that reads `plugins.txt` finds plugins that are not there. Each as `ListJob.tidy` takes it.
+        Nothing where the game's own folder could not be read: a plugin may then lie there unseen."""
+        m = self.api.model
+        if m is None:
+            return []
+        inst = m.instance
+        if not any(x.kind == "game" and x.folder is not None and x.plugins for x in inst.mods):
+            return []
+        order = [n for n, _a in inst.load_order]
+        pdir = inst.profiles_dir / inst.profile
+        try:                                                # the lists as they are on disk now: a tidying made since the modlist was read counts
+            named = {fold(n) for n in instance.parse_loadorder(instance._decode(instance._read_bytes(pdir / "loadorder.txt")))} | {
+                fold(n) for n, _a in instance.parse_plugins(instance._decode(instance._read_bytes(pdir / "plugins.txt")))}
+        except OSError:
+            return []
+        gone = [r for r in (m.row(n) for n in order) if r is not None and r.source is None and not r.primary and r.position is not None
+                and fold(r.name) in named]
+        dropping = {fold(r.name) for r in gone}
+        owner: dict[str, str] = {}
+        for x in inst.mods:                                 # the disabled mod whose plugin it is, for the History
+            if x.kind == "mod" and not x.enabled:
+                for p in x.plugins:
+                    owner.setdefault(fold(p), x.name)
+        out = []
+        for r in gone:
+            at = next((i for i, n in enumerate(order) if fold(n) == fold(r.name)), None)
+            out.append({"name": r.name, "mod": owner.get(fold(r.name), ""), "kind": r.kind, "active": bool(r.active), "position": r.position,
+                        "was_before": next((n for n in order[at + 1:] if fold(n) not in dropping), "") if at is not None else ""})
+        return out
+
+    def tidy_lists(self) -> dict:
+        """Takes the plugins without a file off MO2's two plugin lists: one change, in the History, with its undo.
+        Only with MO2 closed. {"job", "text", "plugins": [names]}; `job` is "" where nothing was to tidy."""
+        api = self.api
+        with self._lock:
+            rows = self.stale_plugins()
+            if not rows:
+                return {"job": "", "text": "", "plugins": []}
+            m, job = self._list_job()
+            try:
+                done = job.tidy(rows)
+            except listjob.Refused as e:
+                raise Bad(str(e)) from None
+            log.info("MO2's plugin lists no longer name %d plugin(s) without a file: %s%s", len(rows), ", ".join(r["name"] for r in rows[:12]),
+                     " and %d more" % (len(rows) - 12) if len(rows) > 12 else "")
+        return {"job": done.get("job", ""), "text": done.get("text", ""), "plugins": [r["name"] for r in rows]}
 
     # --- the Modlist page's own changes (MT56): enable, disable, move, rename a separator, undo ----------------------
 
@@ -398,7 +815,7 @@ class Changes:
             given = sources.given_load()
             a, b = sources.fold(old), sources.fold(new)
             changed = False
-            for part in ("links", "mods"):
+            for part in ("links", "mods", "choices"):
                 d = given.get(part, {}).get(key)
                 if isinstance(d, dict) and a in d:
                     d[b] = d.pop(a)
@@ -423,19 +840,23 @@ class Changes:
             m, job = self._list_job()
             for n in names:
                 x = m.instance.mod(n)
-                if x is None or x.kind != "mod":
-                    raise Bad("“%s” is not a mod of this modlist that can be uninstalled" % n)
+                if x is None or x.kind not in ("mod", "separator"):
+                    raise Bad("“%s” is not a mod or a separator of this modlist that can be taken out" % n)
+            seps = [n for n in names if m.instance.mod(n).kind == "separator"]      # a separator alone: what stands under it stays (MT93)
             rows = {r["mod"]: r for r in api._rows(m)}
-            original = [n for n in names if (rows.get(n) or {}).get("origin") == "list"]
-            unknown = [n for n in names if (rows.get(n) or {}).get("origin", "") == ""]
-            live = [n for n in names if m.instance.mod(n).enabled]
+            original = [n for n in names if n not in seps and (rows.get(n) or {}).get("origin") == "list"]
+            unknown = [n for n in names if n not in seps and (rows.get(n) or {}).get("origin", "") == ""]
+            live = [n for n in names if n not in seps and m.instance.mod(n).enabled]
             try:
                 plan = loadcheck.plan_set(m, live, False, read=api._cache.read) if live else {"mods": [], "plugins": [], "ask": False, "warnings": []}
             except loadcheck.Refused as e:
                 raise Bad(str(e)) from None
             if body.get("sure") is not True:
                 return {"done": False, "ask": plan["ask"], "plan": plan, "original": original, "unknown": unknown}
-            log.info("uninstalling %d mod(s): %s%s", len(names), ", ".join(names[:5]), " (part of the modlist as it came: %s)" % ", ".join(original[:5]) if original else "")
+            if len(seps) == len(names):
+                log.info("deleting %d separator(s): %s", len(names), ", ".join(names[:5]))
+            else:
+                log.info("uninstalling %d mod(s): %s%s", len(names), ", ".join(names[:5]), " (part of the modlist as it came: %s)" % ", ".join(original[:5]) if original else "")
             try:
                 done = job.uninstall(names, set(original))
             except listjob.Refused as e:
@@ -625,6 +1046,7 @@ class Changes:
         name = body.get("job")
         if not isinstance(name, str) or not re.fullmatch(r"add-[0-9]{8}-[0-9]{6}(-[0-9]+)?", name):
             raise Bad("that is not one of this session's adds")
+        back = self._old_back(name)             # an older version removed after this update comes back first (MT82)
         with self._lock:
             m = api._need()
             if api._busy():
@@ -637,6 +1059,8 @@ class Changes:
                 got = job.revert()
             except addjob.Refused as e:
                 raise Bad(str(e)) from None
+            finally:
+                self._jobs_changed()
             names = {x["name"] for x in job.plan.mods if x["staged"]}
             restored = []
             for rec in api._staged.values():
@@ -646,7 +1070,7 @@ class Changes:
                     restored.append({"id": rec["id"], "name": rec["name"]})
             log.info("the add %s was put back%s", name, (" (left in place: %s)" % ", ".join(got["left"])) if got["left"] else "")
         api.open(api.folder, api.profile or None, session=api.session)
-        return {"job": name, "left": got["left"], "how": got.get("how", "whole"), "restored": restored}
+        return {"job": name, "left": got["left"], "how": got.get("how", "whole"), "restored": restored, "back": back}
 
     # --- the demaster (DESIGN§6.3 to §6.5, WHY§39, WHY§46) -----------------------------------------------------------
 
@@ -669,11 +1093,15 @@ class Changes:
     def _plan_public(pl: demaster.Plan) -> dict:
         return {"mods": pl.trapped_mods, "trapped": pl.trapped, "mod_name": pl.mod_name,
                 "demaster": [{"plugin": k, "actions": len(v)} for k, v in pl.demaster.items()],
-                "switch_off": pl.switch_off, "disable_mods": pl.disable_mods, "needs_you": pl.needs_you, "notes": pl.notes, "blocked": pl.blocked}
+                "switch_off": pl.switch_off, "disable_mods": pl.disable_mods, "also_mods": pl.also_mods, "needs_you": pl.needs_you, "notes": pl.notes, "blocked": pl.blocked}
 
     def demaster_plan(self, body: dict) -> dict:
-        _m, _job, pl = self._dm_plan()
-        return self._plan_public(pl)
+        _m, job, pl = self._dm_plan()
+        out = self._plan_public(pl)
+        # What of the plugins left to the owner one press of theirs settles (MT96): the plan says so.
+        files = {fold(f["name"]): f for f in (job.public().get("result") or {}).get("files", [])}
+        out["can_decide"] = [n for n in pl.needs_you if any(not ch["taken"] for ch in (files.get(fold(n)) or {}).get("choices") or [])]
+        return out
 
     def demaster_start(self, body: dict) -> dict:
         api = self.api
@@ -750,9 +1178,26 @@ class Changes:
                 raise Bad(str(e)) from None
             ok = bool(self.dm_check and self.dm_check.get("ok"))
             board.mark("install", "reread", process.DONE)
+            # Each plugin the demaster touched, at the place it had (MT104): read back from the list on disk.
+            try:
+                pdir = dm.inst.profiles_dir / dm.inst.profile
+                stands = places.read(done, None, instance.parse_loadorder(instance._decode(instance._read_bytes(pdir / "loadorder.txt"))))
+            except OSError:
+                stands = None
+            rows = [p for g in (stands or {}).get("mods", []) for p in g["plugins"] if p["role"] != places.OUT]
+            if stands is None:
+                board.mark("install", "order", process.SKIPPED, "the load order could not be read back")
+            elif stands["moved"]:
+                board.mark("install", "order", process.FAILED, "%d plugin(s) do not stand where they stood: %s. The Steps tab puts them back" % (
+                    len(stands["moved"]), ", ".join(stands["moved"][:6])))
+                log.warn("after the demaster, %d plugin(s) do not stand where they stood in the load order: %s", len(stands["moved"]), ", ".join(stands["moved"][:12]))
+            else:
+                board.mark("install", "order", process.DONE, "%d plugin(s), each at its place" % len(rows))
+                for p in rows[:60]:
+                    log.info("load order: %s", places.line(p))
             problems = bool(self.dm_check and self.dm_check.get("new_problems"))
             board.mark("install", "health", process.FAILED if problems else process.DONE,
-                       "the check found something: see the Selection tab" if problems else "clean")
+                       "the check found something: see the Library tab" if problems else "clean")
             self.dm_state = "installed"
             paths.write_atomic(dm.dir / "plan.json", (json.dumps(dict(self._plan_public(dm.plan), when=time.strftime(
                 "%Y-%m-%dT%H:%M:%S"), written=dm.written), indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
@@ -760,6 +1205,132 @@ class Changes:
                      len(done["plugins"]), done["mod"], len(done["disabled"]), len(done["deactivated"]))
         api.open(api.folder, api.profile or None, session=api.session)
         return self.demaster_public()
+
+    def places_public(self) -> dict | None:
+        """Where the plugins of the demaster in place stood in the load order and where they stand now (MT104), by
+        mod; None where no demaster is in place, or it kept no note of the places. Worked out once for a reading
+        of the modlist."""
+        m = self.api.model
+        work = self._placed() if m is not None else None
+        if work is None:
+            return None
+        kept = self.__dict__.get("_places_seen")
+        if kept is not None and kept[0] is m and kept[1] == work.name:
+            return kept[2]
+        try:
+            with open(work / "installed.json", "rb") as f:
+                done = json.loads(f.read(64 * 1024 * 1024).decode("utf-8"))
+        except (OSError, ValueError):
+            done = None
+        got = places.read(done, m)
+        if got is not None:
+            try:
+                with open(work / "plan.json", "rb") as f:
+                    of = [n for n in (json.loads(f.read(4 * 1024 * 1024).decode("utf-8")).get("mods") or []) if isinstance(n, str)]
+            except (OSError, ValueError, AttributeError):
+                of = []
+            got = {"job": work.name, "mod": str((done or {}).get("mod") or ""), "for": of, "mods": got["mods"], "moved": got["moved"],
+                   "moves": [list(x) for x in got["moves"]]}
+        self._places_seen = (m, work.name, got)
+        return got
+
+    def places_back(self, body: dict) -> dict:
+        """Puts the plugins of the demaster in place that no longer stand where they stood back at their places in
+        the load order (MT104): each directly after the plugin it stood after. One change of the list for each, in
+        the History, with its own undo, as a move on the Plugins tab is. Only with MO2 closed."""
+        self.api.wait_mo2_gone()
+        api = self.api
+        back: list[dict] = []
+        with self._lock:
+            got = self.places_public()
+            if got is None:
+                raise Bad("no demaster is in place that noted its plugins' places")
+            if not got["moves"]:
+                return {"moved": [], "text": "Every plugin of the demaster stands where it stood."}
+            try:
+                for name, before in got["moves"]:
+                    m, job = self._list_job()
+                    r = m.row(name)
+                    names = [n for n, _a in m.instance.load_order]
+                    at = next((i for i, n in enumerate(names) if fold(n) == fold(name)), None)
+                    was_before = names[at + 1] if at is not None and at + 1 < len(names) else ""
+                    done = job.plugin_move(name, before, was_before, r.kind if r is not None else "", (r.source or "") if r is not None else "")
+                    back.append({"plugin": name, "before": before, "position": done.get("position"), "was": done.get("was")})
+                    log.info("load order: %s is back at its place, directly before %s (place %s; it stood at %s)", name, before or "the end",
+                             done.get("position"), done.get("was"))
+            except listjob.Refused as e:
+                log.error("%s", e)
+                if not back:
+                    raise Bad(str(e)) from None
+            self.__dict__.pop("_places_seen", None)
+        api.open(api.folder, api.profile or None, session=api.session)
+        return {"moved": back, "text": "%d plugin(s) are back at their places in the load order." % len(back)}
+
+    def demaster_forget(self, body: dict) -> dict:
+        """Forgets a demaster (MT108): ModTrap no longer counts it as in place, shows it in the Library or offers its
+        Revert. For a modlist deleted and installed anew, where the demaster's changes are gone though ModTrap's
+        record is not. Nothing in the modlist changes; the job's folder and the History stay."""
+        api = self.api
+        name = body.get("job")
+        if not isinstance(name, str) or not re.fullmatch(r"demaster-[0-9]{8}-[0-9]{6}(-[0-9]+)?", name):
+            raise Bad("that is not one of this session's demasters")
+        with self._lock:
+            work = self._jobs_dir() / name
+            if not (work / "installed.json").is_file():
+                raise Bad("that demaster was never put in place")
+            try:
+                if safe.Safe(work / "safe").reverted:
+                    raise Bad("that demaster has been put back already: there is nothing to forget")
+            except safe.Refused:
+                pass
+            if self.dm is not None and self.dm.dir.name == name:
+                self.dm, self.dm_state, self.dm_check = None, "", None
+            try:
+                paths.write_atomic(work / FORGOTTEN, (json.dumps({"when": time.strftime("%Y-%m-%dT%H:%M:%S")}) + "\n").encode("utf-8"))
+            except OSError as e:
+                raise Bad("the demaster could not be forgotten: %s" % logbook.why(e)) from None
+            self._jobs_changed()
+            self.__dict__.pop("_places_seen", None)
+            history.History(api.store.dir(api.session.id)).add("demaster forgotten", job=name, why="the owner asked: its changes are no longer in the modlist")
+            log.info("the demaster %s is forgotten: ModTrap no longer counts it as in place; nothing in the modlist was changed", name)
+        return self.demaster_public()
+
+    def demaster_purge(self, body: dict) -> dict:
+        """Takes out every demaster that is in place, newest first, each by its own Revert (MT108): the modlist as
+        it was before any of them. After each the modlist is read again, and a Revert that left plugins out of
+        place is finished. Stops at the first that cannot be reverted, and says which."""
+        api = self.api
+        jobs = [j["job"] for j in self.demaster_jobs() if j["state"] == "installed"]
+        if not jobs:
+            return {"reverted": [], "left": [], "text": "No demaster is in place."}
+        done: list[str] = []
+        said: list[str] = []
+        for name in sorted(jobs, reverse=True):
+            try:
+                self._purge_ready()
+                r = self.demaster_revert({"job": name})
+                self._purge_ready()
+                j = next((x for x in self.demaster_jobs() if x["job"] == name), None)
+                if j is not None and (j["unfinished"] or j["left_behind"]):
+                    self.demaster_revert({"job": name, "finish": True})
+                    self._purge_ready()
+            except Bad as e:
+                left = [n for n in sorted(jobs, reverse=True) if n not in done]
+                log.warn("the purge stopped at %s: %s", name, e)
+                return {"reverted": done, "left": left, "text": "%d demaster(s) reverted; it stopped at %s: %s" % (len(done), name, e)}
+            done.append(name)
+            said += [logbook.mask(n) for n in (r.get("notes") or [])]
+        log.info("purged: %d demaster(s) reverted, newest first: %s", len(done), ", ".join(done))
+        return {"reverted": done, "left": [], "notes": said[:20],
+                "text": "Every demaster is taken out: %d reverted, newest first." % len(done)}
+
+    def _purge_ready(self) -> None:
+        end = time.monotonic() + PURGE_WAIT
+        while time.monotonic() < end:
+            if self.api.status == "ready" and not self.api.unsettled():
+                return
+            time.sleep(0.1)
+        raise Bad("the modlist was not read again in time")
 
     def demaster_jobs(self) -> list[dict]:
         """The demasters this session put in place, newest first."""
@@ -788,6 +1359,15 @@ class Changes:
                 reverted = bool(safe.Safe(d / "safe").reverted)
             except safe.Refused:
                 reverted = False
+            forgotten = (d / FORGOTTEN).is_file()
+            if forgotten and not reverted:
+                if d.name in hidden:
+                    continue
+                out.append({"job": d.name, "when": data.get("when", ""), "mods": data.get("mods", []),
+                            "mod_name": done.get("mod", ""), "plugins": done.get("plugins", []),
+                            "disabled": done.get("disabled", []), "deactivated": done.get("deactivated", []),
+                            "state": "forgotten", "retired": [], "stale": [], "remade": [], "unfinished": [], "left_behind": []})
+                continue
             # Only the newest demaster is looked at: an older one's plugins are a later one's business. A Revert that
             # left plugins out of their places stays on the list, cleared or not, until it is finished (WHY§83).
             unfinished = self._unfinished(d, done) if reverted and newest else []
@@ -807,6 +1387,53 @@ class Changes:
                         "unfinished": unfinished, "left_behind": left_behind})
         return out
 
+    # --- the demaster library (MT87) ----------------------------------------------------------------------------------
+
+    def library(self) -> dict:
+        """The demaster library of this session (MT87): every mod a demaster that is in place took out, newest
+        demaster first, each with the demaster it belongs to; and the tools that have had a run noted with any of
+        those demasters, in the order of their last runs. Read from the jobs' own folders: a demaster cleared from
+        the History's list is still in place, and so still here.
+        {"standing": [{"mod", "job", "when", "mod_name", "there", "enabled"}], "tools": [{"title", "when", "files", "there"}]}"""
+        try:
+            folders = sorted((p for p in self._jobs_dir().iterdir() if p.is_dir() and p.name.startswith("demaster-")), reverse=True)
+        except (OSError, Bad):
+            return {"standing": [], "tools": []}
+        m = self.api.model
+        inst = m.instance if m is not None else None
+        standing, seen, ran = [], set(), {}
+        for d in folders:
+            try:
+                with open(d / "plan.json", "rb") as f:
+                    data = json.loads(f.read(16 * 1024 * 1024).decode("utf-8"))
+                with open(d / "installed.json", "rb") as f:
+                    done = json.loads(f.read(16 * 1024 * 1024).decode("utf-8"))
+                if safe.Safe(d / "safe").reverted or (d / FORGOTTEN).is_file():
+                    continue
+            except (OSError, ValueError, safe.Refused):
+                continue
+            off = {fold(x) for x in done.get("disabled", []) if isinstance(x, str)}
+            for name in data.get("mods", []):
+                if not isinstance(name, str) or fold(name) in seen or fold(name) not in off:
+                    continue                             # a mod the demaster left enabled (something in it needed the owner) is not taken out yet
+                seen.add(fold(name))
+                mod = inst.mod(name) if inst is not None else None
+                standing.append({"mod": mod.name if mod is not None else name, "job": d.name, "when": data.get("when", ""),
+                                 "mod_name": done.get("mod", ""), "there": mod is not None, "enabled": bool(mod is not None and mod.enabled)})
+            for title, note in self._tools_run_of(d).items():
+                when = str(note.get("when", ""))
+                if title not in ran or when > ran[title]["when"]:
+                    ran[title] = {"title": title, "when": when, "files": int(note.get("files", 0) or 0), "_job": d.name}
+        titles = {e.title for e in inst.executables} if inst is not None else set()
+        return {"standing": standing, "tools": [{"title": x["title"], "when": x["when"], "files": x["files"], "there": x["title"] in titles}
+                                                for x in sorted(ran.values(), key=lambda x: (x["when"], x["_job"]))]}
+
+    def waiting(self, mods: list[str]) -> list[str]:
+        """Of the library's mods as the page names them, those still to be demastered: a mod a demaster in place
+        took out, and that is still disabled, is not demastered a second time (MT87)."""
+        done = {fold(x["mod"]) for x in self.library()["standing"] if not x["enabled"]}
+        return [n for n in mods if fold(n) not in done]
+
     # --- the tools run after a demaster (MT29, WHY§91) ----------------------------------------------------------------
 
     def _placed(self) -> Path | None:
@@ -823,9 +1450,28 @@ class Changes:
                 return
             ran = self._tools_run_of(work)
             ran[title] = {"when": time.strftime("%Y-%m-%dT%H:%M:%S"), "files": int(files)}
+            # A run made while a mod of the demaster was still enabled (the demaster left a plugin to the owner)
+            # built its output with the mod in it: noted, and it does not make the tool's step done (MT95).
+            on = self._mods_still_on(work)
+            if on:
+                ran[title]["with_mod"] = on
+                log.warn("“%s” ran while %s still enabled: what it wrote was made with the mod in the load order, so this "
+                         "run does not count for the demaster", title, "“%s” is" % on[0] if len(on) == 1 else "%d of the demaster's mods are" % len(on))
             paths.write_atomic(work / "tools-run.json", (json.dumps(ran, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
         except Exception as e:
             log.warn("the run of “%s” could not be noted with the demaster: %s", title, logbook.why(e))
+
+    def _mods_still_on(self, work: Path) -> list[str]:
+        """The mods of the demaster in `work` that are enabled in the modlist as it is read now."""
+        try:
+            with open(work / "plan.json", "rb") as f:
+                names = json.loads(f.read(4 * 1024 * 1024).decode("utf-8")).get("mods") or []
+            m = self.api.model
+            if m is None:
+                return []
+            return [n for n in names if isinstance(n, str) and (x := m.instance.mod(n)) is not None and x.enabled]
+        except (OSError, ValueError, AttributeError):
+            return []
 
     @staticmethod
     def _tools_run_of(work: Path) -> dict:
@@ -1018,6 +1664,8 @@ class Changes:
             the_safe = safe.Safe(work / "safe")
             if the_safe.reverted:
                 raise Bad("that demaster has been put back already")
+            if (work / FORGOTTEN).is_file():
+                raise Bad("ModTrap was told to forget that demaster: it no longer reverts it")
             try:
                 what = the_safe.revert(False)
             except safe.Refused:
@@ -1034,6 +1682,7 @@ class Changes:
             # ModTrap kept before it started the tool. What is there now is set aside in the job's folder first.
             m = api._need()
             originals = self._originals_back(the_safe, work, m.instance.profiles_dir / m.instance.profile)
+            settings_back = self._settings_back(work)        # before the tools' output: a file ModTrap edited after a tool's run is first as the tool left it
             tools_back = self._tools_back(work)
             # A plugin of ModTrap's own mod that a tool has written anew in place (MO2 writes to the file that wins, and
             # ModTrap's copy won): not as ModTrap made it, so Revert left it there. It is set aside, kept, so that
@@ -1058,7 +1707,8 @@ class Changes:
             history.History(api.store.dir(api.session.id)).add(
                 "reverted", why="the owner asked", job=name, restored=[Path(p).name for p in what["restore"]],
                 removed=[Path(p).name for p in what["remove"]], tools=tools_back["titles"], not_kept=tools_back["not_kept"],
-                placed=list(what.get("placed", [])), notes=[logbook.mask(n) for n in what.get("notes", [])])
+                placed=list(what.get("placed", [])), notes=[logbook.mask(n) for n in what.get("notes", [])],
+                settings=settings_back["back"], settings_left=settings_back["left"])
             # Whatever the page still shows of a demaster describes the modlist as it was before this Revert: the
             # one that was reverted, or one still waiting to be put in place (WHY§62). It goes.
             if self.dm is not None and (self.dm.dir.name == name or self.dm_state in ("verified", "failed")):
@@ -1320,7 +1970,7 @@ class Changes:
                 and self.api.model is not None and dm.model is not self.api.model:
             self._drop("the modlist has been read again since")
             dm = None
-        out: dict = {"state": self.dm_state, "message": self.dm_message, "jobs": self.demaster_jobs()}
+        out: dict = {"state": self.dm_state, "message": self.dm_message, "jobs": self.demaster_jobs(), "library": self.library()}
         if dm is not None:
             out.update({"job": dm.dir.name, "plan": self._plan_public(dm.plan), "written": list(dm.written),
                         "check": self.dm_check})
@@ -1351,6 +2001,18 @@ class Changes:
             return self.jobs_clear(body)
         if path == "/api/add/plan":
             return self.plan(body)
+        if path == "/api/transfer/place":
+            return self.transfer_place(body)
+        if path == "/api/steps/settings/fix":
+            return self.settings_fix(body)
+        if path == "/api/demaster/places":
+            return self.places_back(body)
+        if path == "/api/demaster/purge":
+            return self.demaster_purge(body)
+        if path == "/api/demaster/forget":
+            return self.demaster_forget(body)
+        if path == "/api/probe/reset":
+            return self.probe_reset(body)
         if path == "/api/separator/add":
             return self.separator(body)
         if path == "/api/list/set":

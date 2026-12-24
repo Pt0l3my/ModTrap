@@ -135,6 +135,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
     server_version = NAME
     sys_version = ""
     protocol_version = "HTTP/1.1"
+    # An answer goes out as it is written: its head and its body are two writes, and the second would otherwise wait
+    # for the browser's word on the first, a fifth of a second on Windows for every small answer (WHY§170).
+    disable_nagle_algorithm = True
     server: "Server"
 
     def log_message(self, *a: object) -> None:

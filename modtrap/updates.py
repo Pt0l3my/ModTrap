@@ -28,7 +28,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import logbook, paths, sources
+from . import gamever, logbook, paths, sources
 
 log = logbook.get("updates")
 
@@ -64,6 +64,9 @@ GITHUB_PER_SCAN = 40
 GITHUB_RESERVE = 5
 ASK_AGAIN = 28 * 86400               # a mod not in the month's list is asked about again after this long
 GITHUB_AGAIN = 12 * 3600
+GITHUB_PRESSED = 300                  # a scan the owner pressed for asks a repository again after this many seconds (MT85)
+GITHUB_RELEASES = 10                  # the newest releases of a repository that are asked for
+GITHUB_KEPT = 2                       # what is kept of a repository is of this making; an older record is asked for anew
 STORE = "updates.json"
 
 
@@ -227,6 +230,39 @@ def _parts(version: str) -> tuple | None:
     return t
 
 
+RANK = re.compile(r"^([a-z][a-z _-]*?[ _-]+)?v?(\d+(?:\.\d+)*)(?:[-._ ]?(alpha|beta|rc|pre|preview|a|b)[-._ ]?(\d+)|[-._ ]?(alpha|beta|rc|pre|preview)|([a-z]))?$")
+STAGES = {"alpha": 0, "a": 0, "beta": 1, "b": 1, "pre": 2, "preview": 2, "rc": 3}
+
+
+def rank(version: str) -> tuple | None:
+    """A version as something to put in order (WHY§148): its numbers, then whether it is a pre-release (which
+    comes before the release of the same numbers) or carries a letter (which comes after). Understood: "1.2",
+    "v1.2.0", "1.2-rc1", "1.2b", and a tag that puts words before the numbers ("beta-release-0.4"). None for
+    anything else: nothing is put in order on a guess."""
+    hit = RANK.match(version.strip().lower())
+    if hit is None:
+        return None
+    nums = tuple(int(x) for x in hit.group(2).split("."))
+    while len(nums) > 1 and nums[-1] == 0:
+        nums = nums[:-1]
+    if hit.group(3):
+        return nums, 0, STAGES[hit.group(3)], int(hit.group(4))
+    if hit.group(5):
+        return nums, 0, STAGES[hit.group(5)], 0
+    if hit.group(6):
+        return nums, 2, ord(hit.group(6)), 0
+    return nums, 1, 0, 0
+
+
+def order(a: str, b: str) -> int | None:
+    """1 where version `a` is the newer, -1 where `b` is, 0 where they are the same; None where they cannot be put
+    in order: one of them is not understood, or one counts by years and the other does not."""
+    x, y = rank(a), rank(b)
+    if x is None or y is None or (x[0][0] >= 1900) != (y[0][0] >= 1900):
+        return None
+    return 0 if x == y else 1 if x > y else -1
+
+
 def same_version(a: str, b: str) -> bool:
     pa, pb = _parts(a), _parts(b)
     return pa == pb if pa is not None and pb is not None else a.strip().lower().lstrip("v") == b.strip().lower().lstrip("v")
@@ -267,9 +303,100 @@ def _iso_time(text: str) -> int:
         return 0
 
 
-def nexus_verdict(row: dict, kept: dict | None) -> dict:
+NAME_CODE = re.compile(r" \d{1,8} \S+ \d{4}-\d\d-\d\dT\d\d-\d\dZ ([0-9A-Za-z]{6,16})(?: ?\(\d+\))?\.(?:zip|7z|rar)$", re.IGNORECASE)
+
+
+def _name_code(archive: str) -> str:
+    """The file's own short code, where an archive's name ends as a download from Nexus does (TL01§31)."""
+    hit = NAME_CODE.search(archive or "")
+    return hit.group(1) if hit else ""
+
+
+def file_by_code(store: dict, game: str, mod_id: int, archive: str) -> dict | None:
+    """The file of a mod at Nexus that an archive is, by the code its name ends with, from what is kept:
+    {"id", "version", "label"}. None where the name has no such code or nothing kept knows it."""
+    code = _name_code(archive)
+    kept = (store.get("nexus") or {}).get("%s/%d" % (game, mod_id)) if code and game and mod_id else None
+    for f in (kept or {}).get("files", []):
+        if len(f) > 8 and f[8] == code:
+            return {"id": f[0], "version": f[2], "label": f[6] if len(f) > 6 and f[6] else f[1]}
+    return None
+
+
+# A word in a file's name that says which game it is for (MT109). A file whose name has one the installed file's
+# lacks is for another edition, unless that is the edition the modlist runs.
+EDITIONS = {"vr": "Skyrim VR", "le": "the older Skyrim (LE)", "oldrim": "the older Skyrim (LE)", "ae": "the Anniversary Edition",
+            "se": "the Special Edition", "gog": "the GOG edition"}
+
+
+def _words(text: str) -> list[str]:
+    """A file's name in words: run-together words ("CompatVR") taken apart, numbers and marks left out."""
+    t = re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])", " ", text or "")
+    return [w for w in re.split(r"[^a-z0-9]+", t.lower()) if w and not w.isdigit()]
+
+
+def _edition_of(word: str, game: dict | None) -> bool | None:
+    """Whether an edition word fits the modlist's game: True, False, or None where the game is not known."""
+    if not game:
+        return None
+    vr, v = bool(game.get("vr")), game.get("parts")
+    if word == "vr":
+        return vr
+    if word in ("le", "oldrim"):
+        return False
+    if word == "gog":
+        return None
+    if vr:
+        return False
+    if v is None:
+        return None
+    return v[:2] >= (1, 6) if word == "ae" else v[:2] <= (1, 5) if word == "se" else None
+
+
+def same_line(own: dict | None, cand: dict, game: dict | None = None, own_label: str = "", own_version: str = "") -> tuple[bool | None, str]:
+    """Is the file `cand` a newer version of the installed file `own` (MT109)? (True, "") it may be; (False, why) it
+    is another file of the mod; (None, why) it cannot be told. Nexus files of one group, or a chain from one to the
+    other, are no proof of it: an author can file the edition for another game, or an optional file, as a new
+    version of the main one. So, with what the page says of each:
+    - a file for another edition of the game (a word such as VR in its name that the installed one has not) is not
+      the installed file's newer version, unless it is the edition the modlist runs;
+    - a file of another kind (main, optional, update, miscellaneous) than the installed one, while the installed one
+      is still current, is another file of the mod;
+    - a file whose version is the same as, or lower than, the installed one's is not newer, whenever it was uploaded."""
+    mine = _words(own["label"] if own else own_label)
+    theirs = _words(cand["label"])
+    unknown = ""
+    for w in [w for w in theirs if w in EDITIONS and w not in mine]:
+        fit = _edition_of(w, game)
+        if fit is False:
+            return False, "it is for %s (its name says %s), and the modlist runs %s" % (
+                EDITIONS[w], w.upper(), "Skyrim VR" if game and game.get("vr") else "Skyrim" + (" " + game["said"] if game and game.get("said") else ""))
+        if fit is None and w in ("vr", "le", "oldrim", "gog") and not unknown:
+            unknown = "its name says %s, which the installed file's does not, and the game's own version could not be read" % w.upper()
+    d = sources.data()
+    active = set(d["active_states"])
+    if own is not None and own["state"] in active and cand["state"] != own["state"]:
+        words = {str(k): v for k, v in d.get("state_words", {}).items()}
+        return False, "it is %s, and the installed file is %s: another file of the mod, not a newer version of it" % (
+            "an " + words.get(str(cand["state"]), "other file") if words.get(str(cand["state"]), "o")[0] in "aeiou" else "a " + words.get(str(cand["state"]), "other file"),
+            "an " + words.get(str(own["state"]), "") if words.get(str(own["state"]), "o")[0] in "aeiou" else "a " + words.get(str(own["state"]), ""))
+    # The installed file's version as its page states it; where the page no longer lists that file, the mod's own
+    # version as MO2 or its name records it (MT110).
+    mine_v = (own or {}).get("version") or own_version
+    if mine_v and cand.get("version"):
+        o = order(mine_v, cand["version"])
+        if o is not None and o >= 0:
+            return False, "its version, %s, is %s the installed %s, %s" % (cand["version"], "the same as" if o == 0 else "lower than",
+                                                                          "file's" if (own or {}).get("version") else "mod's", mine_v)
+    if unknown:
+        return None, unknown
+    return True, ""
+
+
+def nexus_verdict(row: dict, kept: dict | None, game: dict | None = None) -> dict:
     """What Nexus's files for the mod say of the files installed (MO01§13). {"state": "update", "current", "maybe",
-    "gone" or "not asked", "text", "newest", "file", "when", "asked"}."""
+    "gone" or "not asked", "text", "newest", "file", "when", "asked"}. `game` is the modlist's game (`game_of`): a
+    file for another edition of it is never the newer version (MT109)."""
     if kept is None:
         return {"state": "not asked", "text": "Nexus has not been asked about this mod yet", "newest": "", "file": "", "when": "", "asked": ""}
     asked = _day(kept.get("asked", 0))
@@ -292,23 +419,100 @@ def nexus_verdict(row: dict, kept: dict | None) -> dict:
     installed = [i for i in row.get("files", []) if i in files or i in chain or any(c[1] == i for c in chain.values())]
     how = "by the file's number"
     if not installed and row.get("archive"):
+        # A download from Nexus ends its name with the file's own short code (TL01§31): that is this file and no
+        # other, whatever else the name says. The version in such a name is not always the file's (WHY§151).
+        code = _name_code(row["archive"])
+        installed = [f["id"] for f in files.values() if code and f["code"] == code]
+        how = "by the file's own code in the archive's name"
+    if not installed and row.get("archive"):
         low = row["archive"].lower()
         installed = [f["id"] for f in files.values() if f["name"].lower() == low] or \
                     [c[0] for c in chain.values() if c[2].lower() == low] or [c[1] for c in chain.values() if c[3].lower() == low]
         how = "by the archive's name"
-    mains = sorted((f for f in files.values() if f["state"] == 1), key=lambda f: -f["time"])
+    # A file for another edition of the game than the modlist's is none of its files to compare with (MT109).
+    def fits(f: dict) -> bool:
+        return same_line(None, f, game, own_label=row.get("archive") or row.get("mod") or "")[0] is not False
+    mains = sorted((f for f in files.values() if f["state"] == 1 and fits(f)), key=lambda f: -f["time"])
+    # The version of the installed file as its page states it, where the file is known: the row shows that one.
+    stated = files[installed[0]]["version"] if len(installed) == 1 and installed[0] in files else ""
     if not installed:
+        by_name = " (read from the mod's name)" if row.get("version_by") == "name" else ""
+        kind = "main"
         if not mains:
-            return {"state": "maybe", "text": "the installed file could not be told among the mod's files, and the mod has no main file now",
+            # A page that keeps its files under "optional" or "miscellaneous" alone (WHY§148): those are its files.
+            mains = sorted((f for f in files.values() if f["state"] in active and fits(f)), key=lambda f: -f["time"])
+            kind = "current"
+        if not mains:
+            return {"state": "maybe", "text": "the installed file could not be told among the mod's files, and the mod has no current file now",
                     "newest": "", "file": "", "when": "", "asked": asked}
-        if row.get("version") and any(same_version(row["version"], f["version"]) for f in mains):
-            return {"state": "current", "text": "the installed version is that of a main file (the file itself could not be told)",
+        if row.get("version") and any(same_version(row["version"], f["version"]) or order(row["version"], f["version"]) == 0 for f in mains):
+            return {"state": "current", "text": "the installed version%s is that of a %s file (the file itself could not be told)" % (by_name, kind),
                     "newest": mains[0]["version"], "file": mains[0]["label"], "when": _day(mains[0]["time"]), "asked": asked}
-        return {"state": "maybe", "text": "the installed file could not be told among the mod's files; its main file is version %s, of %s, and "
-                                          "the installed version reads %s" % (mains[0]["version"] or "(none given)", _day(mains[0]["time"]), row.get("version") or "(none given)"),
+        if row.get("version") and len(mains) == 1 and sum(1 for f in files.values() if f["state"] in active and fits(f)) == 1:
+            # The page has one current file in all, and both versions can be put in order: the installed mod is
+            # an older or a newer state of that one file. With more files than one it may be another of them.
+            only, how = mains[0], order(row["version"], mains[0]["version"])
+            if how == -1:
+                return {"state": "update", "text": "the mod's one %s file is version %s, of %s; the installed version is %s%s (the file itself could not be told)" % (
+                    kind, only["version"], _day(only["time"]), row["version"], by_name),
+                        "newest": only["version"], "file": only["label"], "when": _day(only["time"]), "asked": asked, "file_id": only["id"],
+                        "file_name": only["name"] if ARCHIVE.search(only["name"]) else "", "time": only["time"], "size": only["size"], "code": only["code"]}
+            if how == 1:
+                return {"state": "current", "text": "the installed version, %s%s, is newer than the mod's one %s file (version %s, of %s)" % (
+                    row["version"], by_name, kind, only["version"], _day(only["time"])),
+                        "newest": only["version"], "file": only["label"], "when": _day(only["time"]), "asked": asked}
+        return {"state": "maybe", "text": "the installed file could not be told among the mod's files; its newest %s file is version %s, of %s, and "
+                                          "the installed version reads %s" % (kind, mains[0]["version"] or "(none given)", _day(mains[0]["time"]), row.get("version") or "(none given)"),
                 "newest": mains[0]["version"], "file": mains[0]["label"], "when": _day(mains[0]["time"]), "asked": asked}
     best = None
     unsure = None
+    unsure_why = ""
+    passed: list[str] = []                       # files a group or a chain offered that are not the installed one's newer version
+
+    mine_set = set(installed)
+    # A mod whose records name a current file of its page and older ones besides (MO2 keeps every file a mod was
+    # installed from): it holds the current one, and the older ones say nothing of it (MT110).
+    # An older one is left out only where the current one is its own newer version: what replaced it by the page's
+    # word, a file of its group, or a main file or update of a higher version; an older main beside an optional
+    # file still speaks for itself.
+    def _successors(i: int) -> set:
+        seen, at = set(), i
+        while at in chain and chain[at][1] not in seen:
+            at = chain[at][1]
+            seen.add(at)
+        return seen
+
+    def _replaced_by_installed(i: int) -> bool:
+        if _successors(i) & mine_set:
+            return True
+        own = files.get(i)
+        for j in mine_set:
+            f = files.get(j)
+            if j == i or f is None or f["state"] not in active:
+                continue
+            if own is not None and own["group"] and f["group"] == own["group"]:
+                return True
+            if f["state"] in (1, 2) and (own is None or (own["version"] and f["version"] and order(own["version"], f["version"]) == -1)) \
+                    and same_line(own, f, game)[0] is not False and own is not None:
+                return True
+        return False
+
+    if any(i in files and files[i]["state"] in active for i in installed):
+        installed = [i for i in installed if (i in files and files[i]["state"] in active) or not _replaced_by_installed(i)] or installed
+
+    def judge(own: dict | None, cand: dict | None) -> dict | None:
+        nonlocal unsure, unsure_why
+        if cand is None or cand["id"] in mine_set:
+            return None                                  # a file that is installed is no newer file of itself (MT110)
+        ok, why = same_line(own, cand, game, own_version=row.get("version") or "")
+        if ok is True:
+            return cand
+        if why and len(passed) < 4:
+            passed.append("%s, version %s: %s" % (cand["label"], cand["version"] or "(none given)", why))
+        if ok is None and (unsure is None or cand["time"] > unsure["time"]):
+            unsure, unsure_why = cand, why
+        return None
+
     for i in installed:
         seen, at, successors = set(), i, []
         while at in chain and chain[at][1] not in seen:
@@ -320,57 +524,119 @@ def nexus_verdict(row: dict, kept: dict | None) -> dict:
             # No word of what replaced what, but the files of one line of versions share a group (TL01§29): the
             # newest current file of the installed file's group, uploaded after it, is its newer version.
             later = [f for f in files.values() if f["group"] == own["group"] and f["state"] in active and f["time"] > own["time"]]
+            later = [f for f in sorted(later, key=lambda f: -f["time"]) if judge(own, f) is not None]
             if later:
-                newest = max(later, key=lambda f: f["time"])
+                newest = later[0]
                 if best is None or newest["time"] > best["time"]:
                     best = newest
                 continue
             if own["state"] in active:
                 continue                                    # the newest of its line, and current
-        current = next((files[s] for s in reversed(successors) if s in files and files[s]["state"] in active), None)
-        downloadable = next((files[s] for s in reversed(successors) if s in files and files[s]["state"] not in gone), None)
+        current = next((files[s] for s in reversed(successors) if s in files and files[s]["state"] in active and judge(own, files[s]) is not None), None)
+        downloadable = next((files[s] for s in reversed(successors) if s in files and files[s]["state"] not in gone and judge(own, files[s]) is not None), None)
         newer = current or (downloadable if own is None or own["state"] not in active else None)
         if newer is not None:
             if best is None or newer["time"] > best["time"]:
                 best = newer
         elif own is None or own["state"] not in active:
-            later = next((f for f in mains if own is None or f["time"] > own["time"]), None)
+            later = next((f for f in mains if (own is None or f["time"] > own["time"]) and f["id"] not in mine_set
+                          and same_line(own, f, game, own_version=row.get("version") or "")[0] is not False), None)
             if later is not None:
-                unsure = later
+                unsure, unsure_why = later, ""
     if best is not None:
         return {"state": "update", "text": "a newer file replaced the installed one (%s): %s, version %s, of %s" % (
             how, best["label"], best["version"] or "(none given)", _day(best["time"])),
                 "newest": best["version"], "file": best["label"], "when": _day(best["time"]), "asked": asked, "file_id": best["id"],
-                "file_name": best["name"] if ARCHIVE.search(best["name"]) else "", "time": best["time"], "size": best["size"], "code": best["code"]}
+                "file_name": best["name"] if ARCHIVE.search(best["name"]) else "", "time": best["time"], "size": best["size"], "code": best["code"],
+                "installed_version": stated}
+    if unsure is not None and unsure_why:
+        return {"state": "maybe", "text": "a later file may be the installed one's newer version, or a file for another edition: %s, version %s, of %s (%s)" % (
+            unsure["label"], unsure["version"] or "(none given)", _day(unsure["time"]), unsure_why),
+                "newest": unsure["version"], "file": unsure["label"], "when": _day(unsure["time"]), "asked": asked, "installed_version": stated}
     if unsure is not None:
         return {"state": "maybe", "text": "the installed file is marked old or is no longer listed, with no word of what replaced it; a later "
                                           "main file is there: %s, version %s, of %s" % (unsure["label"], unsure["version"] or "(none given)", _day(unsure["time"])),
-                "newest": unsure["version"], "file": unsure["label"], "when": _day(unsure["time"]), "asked": asked}
-    return {"state": "current", "text": "no newer file replaced the installed one (%s)" % how, "newest": "", "file": "", "when": "", "asked": asked}
+                "newest": unsure["version"], "file": unsure["label"], "when": _day(unsure["time"]), "asked": asked, "installed_version": stated}
+    return {"state": "current", "text": "no newer file replaced the installed one (%s)%s" % (
+        how, "; not counted as newer: " + "; ".join(dict.fromkeys(passed)) if passed else ""), "newest": "", "file": "", "when": "", "asked": asked,
+            "installed_version": stated}
+
+
+def github_releases(body: list) -> dict:
+    """What is kept of a repository's newest releases, from GitHub's list of them (newest first): {"tag",
+    "published", "assets"} of the newest full release, "pre" where a pre-release is newer than it, "only_pre" where
+    there is no full release and the newest pre-release stands in, or {"gone"} where there is none at all."""
+    def of(r: dict) -> dict:
+        assets = []
+        for a in (r.get("assets") or [])[:60]:
+            if isinstance(a, dict) and a.get("name") and a.get("browser_download_url"):
+                assets.append([str(a["name"]), str(a["browser_download_url"]), int(a.get("size") or 0)])
+        return {"tag": str(r["tag_name"]), "published": str(r.get("published_at") or r.get("created_at") or ""), "assets": assets}
+    listed = [r for r in body if isinstance(r, dict) and r.get("tag_name") and not r.get("draft")]
+    if not listed:
+        return {"gone": "it has no release"}
+    full = next((r for r in listed if not r.get("prerelease")), None)
+    if full is None:
+        return dict(of(listed[0]), only_pre=True)
+    out = of(full)
+    if listed[0] is not full:                           # a pre-release came after the newest full release
+        first = of(listed[0])
+        out["pre"] = {"tag": first["tag"], "published": first["published"]}
+    return out
 
 
 def github_verdict(row: dict, kept: dict | None) -> dict:
+    """What a repository's releases say of the mod installed (WHY§147). The release installed is known by the link
+    or the record that names it; failing that by the mod's version, which may be read from its name."""
     if kept is None:
         return {"state": "not asked", "text": "GitHub has not been asked about this repository yet", "newest": "", "file": "", "when": "", "asked": ""}
     asked = _day(kept.get("asked", 0))
     if kept.get("gone"):
         return {"state": "gone", "text": "GitHub shows no release for this repository (%s)" % kept["gone"], "newest": "", "file": "", "when": "", "asked": asked}
     tag, when = kept.get("tag", ""), kept.get("published", "")[:10]
-    if row.get("tag"):
-        if row["tag"] == tag:
-            return {"state": "current", "text": "the installed archive is of the newest release (%s)" % tag, "newest": tag, "file": "", "when": when, "asked": asked}
-        return {"state": "update", "text": "the newest release is %s, of %s; the installed archive is of release %s" % (tag, when, row["tag"]),
-                "newest": tag, "file": "", "when": when, "asked": asked}
-    if row.get("version") and same_version(row["version"], tag):
-        return {"state": "current", "text": "the installed version is the newest release (%s)" % tag, "newest": tag, "file": "", "when": when, "asked": asked}
-    return {"state": "maybe", "text": "the newest release is %s, of %s; which release is installed is not recorded (the version reads %s)" % (
-        tag, when, row.get("version") or "(none given)"), "newest": tag, "file": "", "when": when, "asked": asked}
+    pre = kept.get("pre") or {}
+    early = "; a pre-release, %s of %s, is out too" % (pre["tag"], pre.get("published", "")[:10]) if pre.get("tag") else ""
+    out = {"newest": tag, "file": "", "when": when, "asked": asked}
+    only = " (a pre-release: the repository has no full release)" if kept.get("only_pre") else ""
+    mine, version = row.get("tag") or "", row.get("version") or ""
+    by_name = " (read from the mod's name)" if row.get("version_by") == "name" else ""
+    if mine:
+        if mine == tag:
+            return dict(out, state="current", text="the installed archive is of the newest release (%s)%s%s" % (tag, only, early))
+        if pre.get("tag") and mine == pre["tag"]:
+            return dict(out, state="current", text="the installed archive is of the newest pre-release (%s); the newest full release is %s, of %s" % (mine, tag, when))
+        return dict(out, state="update", text="the newest release is %s, of %s%s; the installed archive is of release %s%s" % (tag, when, only, mine, early))
+    if version:
+        if same_version(version, tag):
+            return dict(out, state="current", text="the installed version%s is the newest release (%s)%s%s" % (by_name, tag, only, early))
+        if pre.get("tag") and same_version(version, pre["tag"]):
+            return dict(out, state="current", text="the installed version%s is the newest pre-release (%s); the newest full release is %s, of %s" % (by_name, pre["tag"], tag, when))
+        how = order(version, tag)
+        if how == 0:
+            return dict(out, state="current", text="the installed version%s is the newest release (%s)%s%s" % (by_name, tag, only, early))
+        if how == 1:
+            return dict(out, state="current", text="the installed version, %s%s, is newer than the newest release (%s, of %s)%s" % (version, by_name, tag, when, early))
+        if how == -1:
+            return dict(out, state="update", text="the newest release is %s, of %s%s; the installed version is %s%s%s" % (tag, when, only, version, by_name, early))
+    for name, what in ((tag, "release"), (pre.get("tag", ""), "pre-release")):
+        if name and sources.names_version(name, row.get("mod", ""), row.get("archive", "")):
+            return dict(out, state="current", text="the mod's name carries the version of the newest %s (%s)%s" % (what, name, early if what == "release" else ""))
+    return dict(out, state="maybe", text="the newest release is %s, of %s%s; which release is installed is not recorded (the version reads %s)%s" % (
+        tag, when, only, version or "(none given)", early))
 
 
-def verdict(row: dict, store: dict) -> dict:
-    """The last known state of one mod (`sources.gather`'s row), from what is kept."""
+def game_of(inst) -> dict | None:
+    """The modlist's game as the verdicts weigh it (MT109): VR or not, and its version, read as MO2 reads it."""
+    if inst is None:
+        return None
+    g = gamever.of(inst)
+    return {"vr": g["vr"], "parts": gamever.parts(g["version"]) if g["version"] else None, "said": gamever.short(g["version"]) if g["version"] else ""}
+
+
+def verdict(row: dict, store: dict, game: dict | None = None) -> dict:
+    """The last known state of one mod (`sources.gather`'s row), from what is kept. `game` is `game_of(...)`."""
     if row["host"] == "nexus":
-        v = nexus_verdict(row, store["nexus"].get("%s/%d" % (row["game"], row["mod_id"])))
+        v = nexus_verdict(row, store["nexus"].get("%s/%d" % (row["game"], row["mod_id"])), game)
     elif row["host"] == "github" and row.get("repo"):
         v = github_verdict(row, store["github"].get(row["repo"].lower()))
     else:
@@ -566,11 +832,15 @@ def _scan_public(rows: list[dict], wanted: dict, net: Net, store: dict, now: flo
 
 
 def scan(rows: list[dict], key: str, net: Net, store: dict | None = None, now: float | None = None, progress=None,
-         stopped=None, per_scan: int = NEXUS_PER_SCAN, force: bool = False, pause: float = PUBLIC_PAUSE) -> dict:
+         stopped=None, per_scan: int = NEXUS_PER_SCAN, force: bool = False, pause: float = PUBLIC_PAUSE,
+         github_again: float | None = None) -> dict:
     """Asks Nexus and GitHub about the mods of `rows` that need asking, keeps the answers, and gives an account:
     {"nexus": {"mods", "asked", "left", "month_list", "why_stopped", "day_left", "hour_left"}, "github": {...},
     "seconds", "when"}. `progress(text)` is told what it is at; `stopped()` ends it early. `force`: every mod of
-    `rows` is asked about now, whatever was kept (the owner asked about these mods by name)."""
+    `rows` is asked about now, whatever was kept (the owner asked about these mods by name). `github_again`: a
+    repository asked about less than this many seconds ago is not asked again; a scan the owner pressed for gives
+    a few minutes (MT85), a scan at a start half a day."""
+    github_again = GITHUB_AGAIN if github_again is None else github_again
     store = load() if store is None else store
     now = time.time() if now is None else now
     started = time.monotonic()
@@ -580,10 +850,10 @@ def scan(rows: list[dict], key: str, net: Net, store: dict | None = None, now: f
            "github": {"repos": 0, "asked": 0, "left": 0, "why_stopped": "", "left_this_hour": None}, "seconds": 0.0, "when": int(now)}
     nx = out["nexus"]
     wanted: dict[tuple[str, int], bool] = {}
+    # A disabled mod is not looked at for updates (MT105): a mod is asked about where an enabled mod has its number.
     for r in rows:
-        if r["host"] == "nexus":
-            k = (r["game"], r["mod_id"])
-            wanted[k] = wanted.get(k, False) or bool(r.get("enabled"))
+        if r["host"] == "nexus" and r.get("enabled"):
+            wanted[(r["game"], r["mod_id"])] = True
     nx["mods"] = len(wanted)
     headers = {"APIKEY": key, "Application-Name": "ModTrap", "Application-Version": net.agent.split("/", 1)[-1], "Protocol-Version": "1.0.0"}
 
@@ -677,11 +947,11 @@ def scan(rows: list[dict], key: str, net: Net, store: dict | None = None, now: f
                     save(store)
 
     gh = out["github"]
-    repos = sorted({r["repo"].lower() for r in rows if r["host"] == "github" and r.get("repo")})
+    repos = sorted({r["repo"].lower() for r in rows if r["host"] == "github" and r.get("repo") and r.get("enabled")})
     gh["repos"] = len(repos)
     for n, repo in enumerate(repos):
         prev = store["github"].get(repo)
-        if prev is not None and prev.get("asked", 0) > now - GITHUB_AGAIN and not force:
+        if prev is not None and prev.get("v") == GITHUB_KEPT and prev.get("asked", 0) > now - github_again and not force:
             continue
         if halted():
             gh["why_stopped"] = "stopped"
@@ -690,13 +960,16 @@ def scan(rows: list[dict], key: str, net: Net, store: dict | None = None, now: f
         elif gh["left_this_hour"] is not None and gh["left_this_hour"] <= GITHUB_RESERVE:
             gh["why_stopped"] = "GitHub allows a program without an account few questions an hour; the rest follow later"
         if gh["why_stopped"]:
-            gh["left"] = sum(1 for x in repos[n:] if store["github"].get(x) is None or store["github"][x].get("asked", 0) <= now - GITHUB_AGAIN)
+            gh["left"] = sum(1 for x in repos[n:] if store["github"].get(x) is None or store["github"][x].get("v") != GITHUB_KEPT
+                             or store["github"][x].get("asked", 0) <= now - github_again)
             break
         say("asking GitHub about repository %d of %d" % (n + 1, len(repos)))
         h_req = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
-        if prev and prev.get("etag"):
+        if prev and prev.get("etag") and prev.get("v") == GITHUB_KEPT:
             h_req["If-None-Match"] = prev["etag"]
-        status, h, body = net.get("%s/repos/%s/releases/latest" % (GITHUB, repo), h_req)
+        # The newest releases, pre-releases among them (WHY§147): "the latest release" alone says nothing of a
+        # repository that has only pre-releases, and nothing of a pre-release that is installed.
+        status, h, body = net.get("%s/repos/%s/releases?per_page=%d" % (GITHUB, repo, GITHUB_RELEASES), h_req)
         try:
             gh["left_this_hour"] = int(h["x-ratelimit-remaining"])
         except (KeyError, ValueError):
@@ -704,14 +977,9 @@ def scan(rows: list[dict], key: str, net: Net, store: dict | None = None, now: f
         if status == 304 and prev:
             prev["asked"] = int(now)
         elif status == 404:
-            store["github"][repo] = {"asked": int(now), "gone": "no release, or no such repository"}
-        elif status == 200 and isinstance(body, dict) and body.get("tag_name"):
-            assets = []
-            for a in (body.get("assets") or [])[:60]:
-                if isinstance(a, dict) and a.get("name") and a.get("browser_download_url"):
-                    assets.append([str(a["name"]), str(a["browser_download_url"]), int(a.get("size") or 0)])
-            store["github"][repo] = {"asked": int(now), "tag": str(body["tag_name"]), "published": str(body.get("published_at") or ""),
-                                     "etag": h.get("etag", ""), "assets": assets}
+            store["github"][repo] = {"v": GITHUB_KEPT, "asked": int(now), "gone": "no such repository, or it is private"}
+        elif status == 200 and isinstance(body, list):
+            store["github"][repo] = dict(github_releases(body), v=GITHUB_KEPT, asked=int(now), etag=h.get("etag", ""))
         else:
             gh["why_stopped"] = ("GitHub could not be reached (%s)" % h.get("why", "no answer") if status == 0 else
                                  "GitHub's allowance of questions for this hour is used up" if status in (403, 429) else
@@ -880,4 +1148,4 @@ def page_of(row: dict) -> str:
     return row.get("url", "") if row["host"] in ("url", "loverslab") else ""
 
 
-__all__ = ["Net", "Refused", "fetch", "home_of", "picture_address", "get_of", "github_asset", "github_verdict", "how_to_get", "nexus_account", "nexus_link", "load", "nexus_verdict", "page_of", "same_version", "save", "scan", "verdict"]
+__all__ = ["Net", "Refused", "fetch", "file_by_code", "home_of", "picture_address", "get_of", "github_asset", "github_verdict", "how_to_get", "nexus_account", "nexus_link", "load", "nexus_verdict", "order", "page_of", "rank", "same_version", "save", "scan", "verdict"]

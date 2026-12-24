@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import threading
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable
@@ -30,6 +31,7 @@ XEDIT_NAMES = ("sseedit64.exe", "xedit64.exe", "sseedit.exe", "xedit.exe")
 TIME_LIMIT = 60 * 60            # seconds a dry run may take before ModTrap gives up waiting
 START_LIMIT = 20 * 60           # seconds xEdit may take to load before the script's first line
 GONE_GRACE = 8                  # seconds xEdit must be gone, with no end line in the report, to count as closed
+NEVER_SEEN = 30                 # seconds after which a command MO2 took, with no xEdit ever seen, counts as not started
 # Arrays whose entries can be taken out without changing what the rest of the record means (MT4, case B): by the
 # record's signature ("*" for any) and the list's name as xEdit gives it. LIKELY until the first real report shows
 # xEdit's exact names (WHY§31); the report carries every name, so the list can be corrected without a new script.
@@ -175,6 +177,31 @@ def plan(m: model.Model, mod_names: list[str]) -> Plan:
                 raise Refused("%s needs %s, which no enabled mod provides: fix that in MO2 first (see the Health tab)"
                               % (r.name, name))
             stack.append(mr)
+    # Every plugin of the ticked mods is loaded, not only those a dependant names as a master (MT98, WHY§167). A
+    # patch of the mod's own that nothing depends on still overrides records, and a dependant that carries its
+    # version on (a merged patch does) can only be told to do so where xEdit has that patch loaded: without it
+    # the script saw "no other plugin has this" and left to the owner what was the mod's own patch all along.
+    # One whose masters cannot all be loaded is left out, and said; it never stops the dry run.
+    for r in sorted(trapped.values(), key=lambda x: x.position if x.position is not None else 1 << 30):
+        if fold(r.name) in need or r.path is None or r.position is None or r.unreadable:
+            continue
+        more: dict[str, model.PluginRow] = {}
+        stack, lacking = [r], ""
+        while stack and not lacking:
+            x = stack.pop()
+            if fold(x.name) in need or fold(x.name) in more:
+                continue
+            more[fold(x.name)] = x
+            for name in x.masters:
+                mr = m.plugins.get(fold(name))
+                if mr is None or mr.source is None:
+                    lacking = name
+                    break
+                stack.append(mr)
+        if lacking:
+            warnings.append("%s, a plugin of a ticked mod, is not read: it needs %s, which no enabled mod provides" % (r.name, lacking))
+            continue
+        need.update(more)
     order = [m.plugins[f] for f in m.order if f in need]
     exe = find_xedit_exe(inst)
     mo2 = inst.root / MO2_EXE
@@ -310,6 +337,7 @@ def read_chain(text: str) -> dict:
 
 
 PARTNERS = 2        # a patch for the mod: at most this many masters besides the game's own and the trapped ones
+ALL_FOR_MIN = 4     # and, where its name does not say so, at least this many records, nine in ten of which need the mod
 
 
 def _squash(text: str) -> str:
@@ -338,6 +366,225 @@ def named_for(dependant: str, trapped: Iterable[str], trapped_mods: Iterable[str
 
 
 LISTS = ("etSubRecordArray", "etArray")
+
+
+def _why_left(file: str, form: str, e: dict | None, parts: dict, entries: dict, sources: set[str]) -> str:
+    """Why one element is left to the owner, in a few words: what `resolve_part` found no answer for."""
+    if e is None:
+        return "nothing in it that ModTrap can point at"
+    part = parts.get((file, form, e["part"]))
+    if e["kind"] != "entry":
+        if part and not part["prev"]:
+            return "a single value, and no master that stays has the record without the mod"
+        if part and part["state"] not in ("present", "absent"):
+            return "a single value; the version without the mod needs a plugin this one does not name as a master"
+        return "a single value this plugin sets itself"
+    route = e.get("route") or []
+    g = entries.get((file, form, e["part"], route[-1])) if len(route) == 2 else None
+    if len(route) != 2 or e["array"] != e["part"]:
+        return "an entry of a list inside another list"
+    if g and g["breaks"]:
+        return "a condition that ends a group joined by “or”"
+    if not g or not g["src"] or fold(g["src"]) not in sources:
+        return "an entry this plugin added itself"
+    return "an entry of a list ModTrap does not shorten by itself"
+
+
+# --- a condition that tests a thing of the mod (MT96, XE01§23) ------------------------------------------------------
+
+# How a condition compares, by the upper three bits of its "Type"; its lowest bit joins it to the next by "or", and
+# the bit worth four says that it compares with a global, not a number.
+_OPS = {0: "==", 1: "!=", 2: ">", 3: ">=", 4: "<", 5: "<="}
+# What a condition's function gives where the thing it is asked about does not exist, for the functions where that
+# has one plain answer: nobody is in a faction that is not there, has a keyword, a perk or a spell that is not there,
+# is someone who is not there, or is at a stage of a quest that is not there. Only where the thing is the function's
+# first parameter. A value kept in a global or in a script (GetGlobalValue, GetVMQuestVariable) has no such answer.
+_ABSENT = {name: (0.0,) for name in (
+    "GetInFaction", "HasKeyword", "HasPerk", "HasSpell", "HasMagicEffect", "HasMagicEffectKeyword", "GetIsID",
+    "GetIsRace", "GetIsClass", "GetIsVoiceType", "GetInCell", "GetInCurrentLoc", "IsInList", "GetIsReference",
+    "GetEquipped", "WornHasKeyword", "GetItemCount", "HasShout", "LocationHasKeyword", "GetInWorldspace",
+    "GetQuestRunning", "GetQuestCompleted", "GetStage", "GetStageDone")}
+_ABSENT["GetFactionRank"] = (-1.0, -2.0)        # "not a member": below nought either way it is counted
+
+
+def read_condition(native: str, shape: str) -> dict:
+    """One condition as the script tells it: the number of its "Type" and everything it holds, as text."""
+    n = int(native) if native.lstrip("-").isdigit() else -1
+    function = re.search(r"Function=([^;()]*);", shape)
+    value = re.search(r"Comparison Value[^=;()]*=([^;()]*);", shape)
+    try:
+        number: float | None = float(value.group(1).strip()) if value else None
+    except ValueError:
+        number = None
+    return {"function": function.group(1).strip() if function else "", "op": _OPS.get(n >> 5 & 7, "") if n >= 0 else "",
+            "or": bool(n >= 0 and n & 1), "global": bool(n >= 0 and n & 4), "value": number}
+
+
+def holds_without(c: dict, path: str) -> bool | None:
+    """Does the condition hold where the mod's thing does not exist? None: that has no plain answer."""
+    answers = _ABSENT.get(c["function"])
+    if not answers or not c["op"] or c["global"] or c["value"] is None or not path.rstrip().endswith("Parameter #1"):
+        return None
+    test = {"==": lambda a, b: a == b, "!=": lambda a, b: a != b, ">": lambda a, b: a > b, ">=": lambda a, b: a >= b,
+            "<": lambda a, b: a < b, "<=": lambda a, b: a <= b}[c["op"]]
+    got = {test(a, c["value"]) for a in answers}
+    return got.pop() if len(got) == 1 else None
+
+
+def condition_words(c: dict) -> str:
+    v = c["value"]
+    number = "a global" if c["global"] else "?" if v is None else ("%d" % v if float(v).is_integer() else "%g" % v)
+    return "%s(a thing of the mod) %s %s" % (c["function"] or "a function ModTrap could not read", c["op"] or "?", number)
+
+
+def _settle_entry(file: str, form: str, e: dict, parts: dict, entries: dict, conds: dict, sources: set[str]) -> None:
+    """One entry of a list for which `resolve_part` had no answer for the whole list (MT96). An entry that a plugin
+    that goes also has is taken out by itself. A condition the plugin added itself is read: where it holds anyway
+    without the mod, taking it out changes nothing and it goes; where it cannot hold, or ModTrap cannot tell, it
+    stays with the owner, who may have it taken out (`choice`). An entry that ends a group joined by "or" is never
+    taken out: the group would join what follows."""
+    e["why"] = _why_left(file, form, e, parts, entries, sources)
+    route = e.get("route") or []
+    if e["kind"] != "entry" or len(route) != 2 or e["array"] != e["part"]:
+        return
+    at = (file, form, e["part"], route[-1])
+    g = entries.get(at)
+    if not g or g["breaks"]:
+        return
+    if g["src"]:
+        if fold(g["src"]) in sources:
+            e["would"], e["came"] = "entry", "added"
+        return
+    c = conds.get(at)
+    if c is None:
+        return
+    e["cond"] = c
+    truth, words = holds_without(c, e["path"]), condition_words(c)
+    if c["or"]:
+        # One of several joined by "or", and not the last of them: without it the others decide.
+        if truth is False:
+            e["would"], e["came"] = "entry", "never holds"
+            return
+        if truth is True:
+            e["why"] = "a condition, one of several joined by “or”, that always holds without the mod: %s" % words
+            return
+        e["why"] = "a condition, one of several joined by “or”, that ModTrap cannot judge without the mod: %s" % words
+    elif truth is True:
+        e["would"], e["came"] = "entry", "always holds"
+        return
+    elif truth is False:
+        e["why"] = "a condition this plugin added, which cannot hold without the mod: %s" % words
+    else:
+        e["why"] = "a condition this plugin added, which ModTrap cannot judge without the mod: %s" % words
+    first = e["path"].rstrip().endswith("Parameter #1")
+    e["choice"] = "condition|%s|%s|%s|%s%s" % (c["function"], c["op"], "global" if c["global"] else c["value"], "or" if c["or"] else "and", "" if first else "|other")
+    e["choice_words"] = words + (" (it cannot hold without the mod)" if truth is False else
+                                 "" if first else " (the mod's thing is not the first the function is asked about)")
+
+
+def sum_file(fd: dict, decided: Iterable[str] = (), standing: bool = False) -> None:
+    """What a dependant comes to, from what would be done with each of its elements: each record's verdict, the
+    counts, what needs the owner by kind, and the reading. `decided` are the owner's words (MT96): "plugin, folded |
+    choice" for each kind of condition the owner had taken out. `standing` is the owner's standing word (MT99, a
+    setting): every such condition is taken out, with no asking. Called again when the owner decides."""
+    took = set(decided)
+    mine = fold(fd["name"]) + "|"
+    fd["own"] = fd["entries"] = fd["needs_you"] = 0
+    tally: dict[tuple[str, str, str], int] = {}
+    choices: dict[str, dict] = {}
+    for rec in fd["items"]:
+        if rec["own"]:
+            rec["would"] = "record"
+            fd["own"] += 1
+            continue
+        seen: set[str] = set()
+        for e in rec["elements"]:
+            key = e.get("choice")
+            if not key:
+                continue
+            if mine + key in took:
+                e["would"], e["came"] = "entry", "decided"
+            elif standing:
+                e["would"], e["came"] = "entry", "standing"
+            elif e.get("came") in ("decided", "standing"):
+                e["would"], e["came"] = "needs you", ""
+            c = choices.setdefault(key, {"key": key, "words": e.get("choice_words", ""), "records": 0, "taken": standing or mine + key in took,
+                                         "standing": standing and mine + key not in took, "signature": rec["signature"], "part": e["part"]})
+            if key not in seen:
+                seen.add(key)
+                c["records"] += 1
+        kinds = {e["would"] for e in rec["elements"]}
+        if not rec["elements"] or "needs you" in kinds:
+            rec["would"] = "needs you"
+            fd["needs_you"] += 1
+            # What it is that needs the owner, in a few words, counted for the plugin (WHY§164): the kind of
+            # record, the part of it, and why ModTrap does not decide it. One count for a record, by the first
+            # such part.
+            first = next((e for e in rec["elements"] if e["would"] == "needs you"), None)
+            k3 = (rec["signature"], first["part"] if first else "",
+                  first.get("why", "something ModTrap does not decide by itself") if first else "nothing in it that ModTrap can point at")
+            tally[k3] = tally.get(k3, 0) + 1
+        elif "part" in kinds:
+            rec["would"] = "part"
+            fd["entries"] += sum(e["would"] == "entry" for e in rec["elements"])
+        else:
+            rec["would"] = "entry"
+            fd["entries"] += len(rec["elements"])
+    fd["needs_kinds"] = [{"signature": k[0], "part": k[1], "why": k[2], "records": n}
+                         for k, n in sorted(tally.items(), key=lambda kv: (-kv[1], kv[0]))[:8]]
+    fd["choices"] = sorted(choices.values(), key=lambda c: (-c["records"], c["key"]))
+    fd["why"] = ""
+    if not fd["done"]:
+        fd["reading"] = "not finished"
+    elif fd.get("made_for"):
+        fd["reading"], fd["why"] = "patch only", "named for the mod"     # a patch for the mod: switch it off (MT6)
+    elif fd.get("all_for"):
+        fd["reading"], fd["why"] = "patch only", "nearly all of it needs the mod"     # a patch by what it holds (MT99)
+    elif fd["needs_you"]:
+        fd["reading"] = "needs you"
+    elif fd["records"] and fd["own"] >= fd["records"]:
+        fd["reading"], fd["why"] = "patch only", "nothing would remain"  # switch it off (MT6)
+    else:
+        fd["reading"] = "can be demastered"
+
+
+DECIDED = "decisions.json"          # in a dry run's folder: the owner's words on what is taken out (MT96)
+
+
+def decisions_of(job_dir: Path) -> set[str]:
+    try:
+        with open(job_dir / DECIDED, "rb") as f:
+            data = json.loads(f.read(1024 * 1024).decode("utf-8"))
+        return {x for x in data if isinstance(x, str)} if isinstance(data, list) else set()
+    except (OSError, ValueError):
+        return set()
+
+
+def decide(job_dir: Path, data: dict, plugin: str, key: str, take: bool) -> dict:
+    """The owner's word on one kind of condition in one dependant (MT96): taken out with the rest of the demaster,
+    or left as it is again. `data` is the dry run's public state; its result is summed anew and kept."""
+    result = data.get("result") or {}
+    fd = next((f for f in result.get("files", []) if fold(f["name"]) == fold(plugin)), None)
+    if data.get("state") != "done" or fd is None:
+        raise Refused("that plugin is not one this dry run read")
+    choice = next((c for c in fd.get("choices") or [] if c["key"] == key), None)
+    if choice is None:
+        raise Refused("that is not something this dry run left to you in %s" % fd["name"])
+    decided = decisions_of(job_dir)
+    mark = fold(fd["name"]) + "|" + key
+    (decided.add if take else decided.discard)(mark)
+    paths.write_atomic(job_dir / DECIDED, (json.dumps(sorted(decided), indent=1) + "\n").encode("utf-8"))
+    sum_file(fd, decided, bool(result.get("conditions_out")))
+    paths.write_atomic(job_dir / "result.json", (json.dumps(result, indent=1) + "\n").encode("utf-8"))
+    paths.write_atomic(job_dir / "job.json", (json.dumps({k: v for k, v in data.items() if k != "past"}, indent=1) + "\n").encode("utf-8"))
+    log.info("%s: by the owner's word, the condition %s %s in %d record(s); the plugin now reads: %s", fd["name"], choice["words"],
+             "is taken out" if take else "is left as it is again", choice["records"], fd["reading"])
+    return {"plugin": fd["name"], "reading": fd["reading"], "needs_you": fd["needs_you"], "choices": fd["choices"]}
+
+
+def needs_words(kinds: list[dict]) -> str:
+    """The count of what needs the owner, as a line: "120 NPC_ in “Packages” (an entry this plugin added itself); …"."""
+    return "; ".join("%d %s%s (%s)" % (k["records"], k["signature"], " in “%s”" % k["part"] if k["part"] else "", k["why"]) for k in kinds)
 
 
 def resolve_part(key: tuple[str, str, str], hard: list[dict], parts: dict, entries: dict, gone: set[str],
@@ -384,7 +631,8 @@ def resolve_part(key: tuple[str, str, str], hard: list[dict], parts: dict, entri
 
 
 def parse_report(text: str, trapped: Iterable[str] = (), trapped_mods: Iterable[str] = (),
-                 primary: Iterable[str] = (), script_props: bool = True) -> dict:
+                 primary: Iterable[str] = (), script_props: bool = True, decided: Iterable[str] = (),
+                 conditions_out: bool = False) -> dict:
     """The script's report as the page shows it: per dependant, what needs a trapped plugin and what ModTrap would
     do about each (MT4): "record" (the dependant's copy of a trapped plugin's own record: taken out), "entry" (an
     entry of a list that is safe to shorten: taken out), "needs you" (anything else).
@@ -407,6 +655,7 @@ def parse_report(text: str, trapped: Iterable[str] = (), trapped_mods: Iterable[
     records: dict[tuple[str, str], dict] = {}
     parts: dict[tuple[str, str, str], dict] = {}
     entries: dict[tuple[str, str, str, int], dict] = {}
+    conds: dict[tuple[str, str, str, int], dict] = {}
     for line in text.split("\n"):              # not splitlines(): the chain's separators would count as line ends
         f = line.rstrip("\r").split("\t")
         kind = f[0]
@@ -436,6 +685,8 @@ def parse_report(text: str, trapped: Iterable[str] = (), trapped_mods: Iterable[
                                          "tainted": int(f[8] or 0), "rest_same": f[9] == "1"}
         elif kind == "G" and len(f) >= 7 and f[4].isdigit():
             entries[(f[1], f[2], f[3], int(f[4]))] = {"src": f[5], "breaks": f[6] == "1"}
+        elif kind == "K" and len(f) >= 7 and f[4].isdigit():
+            conds[(f[1], f[2], f[3], int(f[4]))] = read_condition(f[5], f[6])
         elif kind == "T" and len(f) >= 6:
             changed_rows[f[1]] = changed_rows.get(f[1], 0) + 1
         elif kind == "W" and len(f) >= 6:
@@ -460,17 +711,21 @@ def parse_report(text: str, trapped: Iterable[str] = (), trapped_mods: Iterable[
         elif kind == "X" and len(f) >= 2:
             out["end"], out["reason"] = f[1], f[2] if len(f) > 2 else ""
     sources = {fold(x) for x in trapped} | {fold(n) for n in files}
+    out["conditions_out"] = bool(conditions_out)
     for fd in files.values():
         partners = [x for x in fd["masters"] if fold(x) not in game]
         fd["made_for"] = bool(trapped) and len(partners) <= PARTNERS and named_for(fd["name"], trapped, trapped_mods)
-    gone = {fold(x) for x in trapped} | {fold(n) for n, fd in files.items() if fd["made_for"]}
+        # A patch for the mod by what it holds (MT99): few masters besides the mod, and nearly every record in it
+        # needs the mod. Whatever it is called, it has no purpose without the mod: it is switched off like one
+        # named for the mod, and what a later plugin carries on from it is put back (it is among those that go).
+        fd["all_for"] = bool(trapped) and not fd["made_for"] and len(partners) <= PARTNERS and fd["done"] \
+            and fd["records"] >= ALL_FOR_MIN and fd["needing"] * 10 >= fd["records"] * 9
+    gone = {fold(x) for x in trapped} | {fold(n) for n, fd in files.items() if fd["made_for"] or fd["all_for"]}
     settled: dict = {}
     for fd in out["files"]:                             # in load order: a later dependant may carry an earlier one on
         fd["parts"] = 0
         for rec in fd["items"]:
             if rec["own"]:
-                rec["would"] = "record"
-                fd["own"] += 1
                 continue
             by_part: dict[str, list[dict]] = {}
             for e in rec["elements"]:
@@ -489,29 +744,10 @@ def parse_report(text: str, trapped: Iterable[str] = (), trapped_mods: Iterable[
                         e["would"], e["came"], e["action"], e["from"] = "part", "carried", answer[0], answer[1]
                     else:
                         e["came"] = ""
+                        _settle_entry(fd["name"], rec["form"], e, parts, entries, conds, sources)
                 if answer and answer[0] != "entries":
                     fd["parts"] += 1
-            kinds = {e["would"] for e in rec["elements"]}
-            if not rec["elements"] or "needs you" in kinds:
-                rec["would"] = "needs you"
-                fd["needs_you"] += 1
-            elif "part" in kinds:
-                rec["would"] = "part"
-                fd["entries"] += sum(e["would"] == "entry" for e in rec["elements"])
-            else:
-                rec["would"] = "entry"
-                fd["entries"] += len(rec["elements"])
-        fd["why"] = ""
-        if not fd["done"]:
-            fd["reading"] = "not finished"
-        elif fd["made_for"]:
-            fd["reading"], fd["why"] = "patch only", "named for the mod"     # a patch for the mod: switch it off (MT6)
-        elif fd["needs_you"]:
-            fd["reading"] = "needs you"
-        elif fd["records"] and fd["own"] >= fd["records"]:
-            fd["reading"], fd["why"] = "patch only", "nothing would remain"  # switch it off (MT6)
-        else:
-            fd["reading"] = "can be demastered"
+        sum_file(fd, decided, bool(conditions_out))
     return out
 
 
@@ -686,6 +922,9 @@ class Job:
                 "seconds": int((self.ended or time.time()) - self.started), "unchanged": self.unchanged,
                 "result": self.result}
 
+    def decide(self, plugin: str, key: str, take: bool) -> dict:
+        return decide(self.dir, self.public(), plugin, key, take)
+
     def _fail(self, text: str) -> None:
         self.state, self.message, self.ended = "failed", logbook.mask(text), time.time()
         self.board.stop("dry", self.message)
@@ -783,11 +1022,13 @@ class Job:
             alive = self._running(image)
             if alive:
                 seen_running, gone_since = True, None
-            elif alive is False and (seen_running or proc.poll() is not None and elapsed > 30):
+            elif alive is False and (seen_running or proc.poll() is not None and elapsed > NEVER_SEEN):
                 gone_since = gone_since or time.time()
                 if time.time() - gone_since > GONE_GRACE:              # gone for good, and no end line in the report
                     raise Refused("xEdit closed before the script finished. Its own log is in the job's folder "
-                                  "(xedit-log.txt); the Log tab shows how far it got.")
+                                  "(xedit-log.txt); the Log tab shows how far it got." if seen_running else
+                                  "xEdit did not start: MO2 took the command and no xEdit was seen. If a MO2 window or "
+                                  "message is open, close it, then start again.")
             if seen == 0 and elapsed > START_LIMIT:
                 raise Refused("xEdit did not start the script within %d minutes" % (START_LIMIT // 60))
             if elapsed > TIME_LIMIT:
@@ -795,7 +1036,8 @@ class Job:
         self.state = "checking"
         options = paths.load_settings().get("options")
         self.result = parse_report(_read(report), p.trapped, p.trapped_mods, self.model.instance.primary,
-                                   script_props=not (isinstance(options, dict) and options.get("script_props") is False))
+                                   script_props=not (isinstance(options, dict) and options.get("script_props") is False),
+                                   conditions_out=not (isinstance(options, dict) and options.get("conditions_out") is False))
         board.settle("dry", "close")
         board.mark("dry", "close", process.GOING)
         close_xedit(image, self._running, self._closer, self._poll, mo2_was_running=mo2_was_running)   # XE01§11
@@ -844,6 +1086,13 @@ class Job:
             log.info("  %s: %d record(s) of the trapped mod's own, %d list entr(ies), %d part(s) carried on from the "
                      "mod, %d that need you -> %s%s", fd["name"], fd["own"], fd["entries"], fd.get("parts", 0),
                      fd["needs_you"], fd["reading"], " (%s)" % fd["why"] if fd.get("why") else "")
+            if fd.get("needs_kinds") and fd["reading"] == "needs you":
+                log.info("    what needs you in it: %s", needs_words(fd["needs_kinds"]))
+            came = Counter(e.get("came") for rec in fd["items"] for e in rec["elements"] if e.get("cond") and e["would"] == "entry")
+            if came:
+                log.info("    conditions that test a thing of the mod, taken out: %s", ", ".join(
+                    "%d %s" % (n, {"always holds": "that hold anyway without the mod", "never holds": "among others joined by “or”, that cannot hold without it",
+                                   "decided": "by your word", "standing": "as your setting says"}.get(k, k)) for k, n in came.items()))
 
 
 def _read(path: Path) -> str:
@@ -899,6 +1148,9 @@ class PastJob:
 
     def public(self) -> dict:
         return self._data
+
+    def decide(self, plugin: str, key: str, take: bool) -> dict:
+        return decide(self.dir, self._data, plugin, key, take)
 
     def stop(self) -> None:
         pass

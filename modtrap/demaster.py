@@ -22,11 +22,12 @@ from __future__ import annotations
 import json
 import shutil
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from . import dryrun, history, instance, logbook, model, paths, plugin, plugingroups, process, profile, safe
+from . import dryrun, history, instance, logbook, model, paths, places, plugin, plugingroups, process, profile, safe
 from .instance import fold
 
 SCRIPT = Path(__file__).resolve().parent / "xedit" / "ModTrapApply.pas"
@@ -48,6 +49,7 @@ class Plan:
     mod_name: str                                    # ModTrap's own mod for the new plugins
     notes: list[str] = field(default_factory=list)
     disable_mods: list[str] = field(default_factory=list)    # patch mods made for the trapped mods: disabled whole
+    also_mods: list[str] = field(default_factory=list)       # mods that give a trapped plugin too, and no other: disabled with the ticked ones (MT95)
 
     @property
     def blocked(self) -> bool:
@@ -113,6 +115,18 @@ def plan(m: model.Model, dry: dict, mod_name: str = "") -> Plan:
             # Said in the plan, in so many words: a script loses what it pointed at (WHY§76).
             props = sum(1 for rec in f.get("items", []) for e in rec.get("elements", [])
                         if e.get("would") == "entry" and e.get("array") in dryrun.SCRIPT_ARRAYS)
+            conds = [e for rec in f.get("items", []) for e in rec.get("elements", []) if e.get("would") == "entry" and e.get("cond")]
+            if conds:
+                # Said in the plan (MT96): a condition that tests a thing of the mod goes, and why that is right.
+                by = Counter((dryrun.condition_words(e["cond"]), e.get("came")) for e in conds)
+                for (words, came), n in sorted(by.items(), key=lambda kv: -kv[1]):
+                    out.notes.append("%s: %d condition%s %s taken out: %s. %s" % (
+                        r.name, n, "" if n == 1 else "s", "is" if n == 1 else "are", words,
+                        "By your word: what they stood on is then said or done whenever its other conditions hold" if came == "decided" else
+                        "As your setting says (“Take conditions that test the mod out”): what they stood on is then said or done "
+                        "whenever its other conditions hold" if came == "standing" else
+                        "Without the mod it holds anyway, so nothing changes by it" if came == "always holds" else
+                        "It is one of several joined by “or” and cannot hold without the mod: the others decide, as they would"))
             if props:
                 out.notes.append("%s: %d script propert%s that point%s at the mod %s taken out of %s script%s. A script "
                                  "then finds nothing where the mod's thing was, as it would with the mod gone; it may "
@@ -134,6 +148,22 @@ def plan(m: model.Model, dry: dict, mod_name: str = "") -> Plan:
                 if g.leftover:
                     out.notes.append("%s is disabled whole; it also holds %s, which does not need the mod" % (
                         g.mod.name, ", ".join(g.leftover)))
+    # A mod that gives a plugin of the ticked mods too (another copy of it, which loses to the ticked mod's or
+    # wins over it) and no plugin besides (MT95). It cannot be ticked where its copy loses; with the ticked mods
+    # disabled its copy would step in and the plugin would stay in the game. It is disabled with them. One that
+    # gives other plugins too is not ModTrap's to judge: it stays, and the plan says so.
+    tset = {fold(p) for p in out.trapped}
+    for p in out.trapped:
+        r = m.plugins.get(fold(p))
+        for h in ([r.source] if r is not None and r.source else []) + (list(r.also_in) if r is not None else []):
+            other = m.instance.mod(h)
+            if other is None or other.kind != "mod" or not other.enabled or h in out.trapped_mods or h in out.also_mods or h in out.disable_mods:
+                continue
+            if other.plugins and all(fold(x) in tset for x in other.plugins):
+                out.also_mods.append(h)
+            elif not any(n.startswith("%s also gives " % h) for n in out.notes):
+                out.notes.append("%s also gives %s, and other plugins besides: it stays enabled, and %s stays in the load order "
+                                 "through it. Disable it yourself if it is to go" % (h, p, p))
     if not out.demaster and not out.switch_off:
         raise Refused("the dry run found nothing ModTrap can do by itself")
     return out
@@ -216,6 +246,7 @@ class Demaster:
         board.mark("change", "start", process.GOING)
         proc = self._launcher(cmd, str(Path(self.dry_plan.mo2).parent))
         started, seen, report = time.time(), 0, self.dir / "report.tsv"
+        seen_running, gone_since = False, None
         ok = dryrun.OkPresser(image, self._presser, board, "change")
         told = process.Lines("change", len(self.plan.demaster), 0, board)
         board.mark("change", "start", process.DONE)
@@ -231,8 +262,16 @@ class Demaster:
             seen = len(lines)
             if dryrun._ended(report):
                 break
-            if proc.poll() is not None and self._running(image) is False and time.time() - started > dryrun.GONE_GRACE:
-                raise Refused("xEdit closed before the script finished; nothing was installed")
+            # As the dry run tells it (WHY§162): xEdit has closed only once it was seen and is gone; a command MO2
+            # took without any xEdit showing is "did not start", and is given the time a busy MO2 needs to start one.
+            alive = self._running(image)
+            if alive:
+                seen_running, gone_since = True, None
+            elif alive is False and (seen_running or proc.poll() is not None and time.time() - started > dryrun.NEVER_SEEN):
+                gone_since = gone_since or time.time()
+                if time.time() - gone_since > dryrun.GONE_GRACE:
+                    raise Refused("xEdit closed before the script finished; nothing was installed" if seen_running else
+                                  "xEdit did not start: MO2 took the command and no xEdit was seen; nothing was installed")
             if time.time() - started > time_limit:
                 raise Refused("xEdit took too long; nothing was installed")
         self.report = parse_report(dryrun._read(report))
@@ -312,6 +351,9 @@ class Demaster:
         if mod_dir.exists():
             raise Refused("a mod called '%s' already exists; ModTrap never overwrites one" % self.plan.mod_name)
         done: dict = {"mod": self.plan.mod_name, "plugins": [], "disabled": [], "deactivated": []}
+        # Where each plugin this touches stands in the load order now, and which mod gives it (MT104): kept with the
+        # demaster, so that it can be said and checked afterwards that each is at its place still.
+        touched: list[tuple[str, str, str]] = []
         board = self.board
         board.mark("install", "mo2", process.DONE)
         try:
@@ -326,6 +368,7 @@ class Demaster:
                     self.safe.created(mod_dir / name)
                     r = self.model.row(name)
                     done["plugins"].append(name)
+                    touched.append((name, r.source or "", places.DEMASTERED))
                     self.history.add("plugin demastered", plugin=name, position=r.position, plugin_kind=r.kind,
                                      mod=r.source, mod_priority=r.source_priority, now_in=self.plan.mod_name,
                                      masters_before=list(r.masters), masters_after=list(plugin.read(mod_dir / name).masters))
@@ -345,6 +388,7 @@ class Demaster:
                 for n in off:
                     r = self.model.row(n)
                     done["deactivated"].append(n)
+                    touched.append((n, r.source or "", places.OFF))
                     self.history.add("plugin deactivated", plugin=n, position=r.position, plugin_kind=r.kind,
                                      mod=r.source, mod_priority=r.source_priority, why="a patch made only for the mod")
             if off:
@@ -361,14 +405,21 @@ class Demaster:
                                      plugins=[{"name": r.name, "position": r.position, "kind": r.kind}
                                               for r in self.model.provided_by(mod)])
             if not self.plan.blocked:
+                also = [n for n in self.plan.also_mods if n not in self.plan.trapped_mods and self.inst.mod(n) is not None]
                 self.safe.may_change(self.pdir / "modlist.txt")
-                profile.set_mods(self.pdir, {n: False for n in self.plan.trapped_mods})
+                profile.set_mods(self.pdir, {n: False for n in list(self.plan.trapped_mods) + also})
                 self.safe.wrote(self.pdir / "modlist.txt")
                 for n in self.plan.trapped_mods:
                     mod = self.inst.mod(n)
                     done["disabled"].append(n)
+                    touched += [(r.name, n, places.OUT) for r in self.model.provided_by(mod)]
                     self.history.add("mod disabled", mod=n, priority=mod.priority, plugins=[
                         {"name": r.name, "position": r.position, "kind": r.kind} for r in self.model.provided_by(mod)])
+                for n in also:
+                    mod = self.inst.mod(n)
+                    done["disabled"].append(n)
+                    self.history.add("mod disabled", mod=n, priority=mod.priority, plugins=[],
+                                     why="it gives another copy of a plugin of the mod (%s), and no other plugin" % ", ".join(mod.plugins[:3]))
         except (Refused, profile.Refused, safe.Refused, OSError) as e:
             log.error("installing stopped: %s; putting everything back", e if not isinstance(e, OSError) else logbook.why(e))
             board.stop("install", "stopped, and everything was put back: %s" % (e if not isinstance(e, OSError) else logbook.why(e)))
@@ -389,6 +440,7 @@ class Demaster:
                                     "it no longer needs it" if len(left) == 1 else "they no longer need it"),
                        text="Left to you: %d plugin(s) ModTrap could not demaster" % len(left))
         self.stage = "installed"
+        done.update(places.note([n for n, _a in self.inst.load_order], touched))
         paths.write_atomic(self.dir / "installed.json", (json.dumps(done, indent=1) + "\n").encode("utf-8"))
         return done
 
@@ -402,7 +454,8 @@ class Demaster:
         ours = [i for i in m.issues if fold(i.master) in tf or fold(i.plugin) in {fold(n) for n in self.written}]
         before = {(fold(i.plugin), fold(i.master)) for i in self.model.issues}
         new = [i for i in m.issues if (fold(i.plugin), fold(i.master)) not in before]
-        ok = not ours and not new and (self.plan.blocked or all(not m.instance.mod(n).enabled for n in self.plan.trapped_mods))
+        ok = not ours and not new and (self.plan.blocked or all(not m.instance.mod(n).enabled for n in list(self.plan.trapped_mods) + list(self.plan.also_mods)
+                                                                    if m.instance.mod(n) is not None))
         self.history.add("verified", ok=ok, problems=[[i.plugin, i.master, i.what] for i in new],
                          still_needs_you=list(self.plan.needs_you))
         return {"ok": ok, "new_problems": [[i.plugin, i.master, i.what] for i in new],

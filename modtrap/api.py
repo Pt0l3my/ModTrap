@@ -7,6 +7,7 @@ import base64
 import binascii
 import hashlib
 import json
+import os
 import re
 import secrets
 import shutil
@@ -22,6 +23,7 @@ from . import (NAME, VERSION, adding, browse, dryrun, fomod, instance, locate, l
                savelog, sessions, steps, toolrun, tools, unpack)
 from . import console, downloads, dupes, evaluate, loadcheck, modcols, modweb, plugingroups, process, toolcheck, selfupdate, startlink, tabback, updater, updating, version
 from . import updates as updates_mod
+from . import gamever, judged, mo2plugin, places, seen
 from .server import Bad
 
 
@@ -88,30 +90,48 @@ class HeaderCache:
 # whichever modlist that one is for (MO01§9): with another modlist's MO2 open it would go to the wrong one (WHY§77).
 LAUNCHES_MO2 = frozenset(("/api/dryrun/start", "/api/records/start", "/api/toolcheck/start", "/api/tool/start", "/api/demaster/start",
                           "/api/probe/start", "/api/mo2/open"))
+# The page's one waiting question (MT101): how long it is held at most, how often ModTrap looks meanwhile, and what
+# else of the page's own regular questions it may cover (each only reads).
+MO2_LOG_KEPT = 96 * 1024               # the last part of MO2's own log kept after a message of its was closed (MT92)
+WAIT_LONGEST = 25.0
+WAIT_LOOK = 2.0
+WAIT_ALSO_GET = frozenset(("/api/history", "/api/updater"))
+WAIT_ALSO_POST = frozenset(("/api/steps", "/api/add/status"))
+STALE_MO2_WAIT = 60.0                 # seconds a MO2 of ModTrap's own last run is given to go before a new run is refused
+STALE_MO2 = ("The MO2 that ModTrap started for its last run is still open, and MO2 would hand a new command to it. If it "
+             "shows a message, press OK there; if xEdit or a tool it started is still open, close that. Then press again: "
+             "nothing was started and nothing was changed.")
 OTHER_MO2 = ("Another Mod Organizer is open, for another modlist. MO2 hands every command to the MO2 that is already "
              "open, so ModTrap's would go to the wrong modlist. Close that MO2: ModTrap then goes on.")
 
 # The owner's settings (DESIGN§19): name -> default. Kept in ModTrap's own folder, for every session.
+INSTALLED_SHOWN = 200                # installs listed on the Installed tab, the newest (MT81)
+STAGED_KEPT = 50                     # ModTrap's unpacked copies of installed mods that are kept, the newest (MT81)
 SETTINGS = {
     "auto_go": False,          # after the dry run, go ahead without asking when the plan leaves nothing to the owner
     "close_mo2": False,        # close this modlist's MO2 without asking when a step needs it closed
     "open_mo2_after": False,   # start MO2 again once a demaster is in place
     "follow": True,            # show the Process tab when a demaster starts
     "script_props": True,      # take script properties that point at the mod out (MT4); off: they are left to the owner
+    "conditions_out": True,    # take a condition that tests a thing of the mod out of a plugin that stays (MT99); off: asked, by a button (MT96)
     "retire_copies": True,     # after a tool's run, take ModTrap's own copy of a plugin the tool made anew out of the way
     "auto_tools": False,       # after the demaster, start the tools that are to run again, one after another
     "tools_self": True,        # a tool with switches of its own to work and close by itself is started with them (WHY§84)
     "tool_versions": True,     # before the patcher framework starts: library versions its last log shows as not fitting are set right (MT27)
     "tool_prebuild": True,     # and patchers its last log shows as not built are built outside MO2 first (MT28)
+    "mo2_plugin_off": True,    # the MO2 plugin MO2's log names after "Failed to run" is switched off for ModTrap's own runs (MT92)
     "mo2_leave_alone": True,   # a compiler a tool's log shows crashing inside MO2 is added to MO2's list of programs it leaves alone (MT32)
+    "tidy_lists": True,        # before a tool is started, plugins without a file are taken off MO2's plugin lists (MT90)
+    "settings_tidy": False,    # after a demaster, what other mods' settings files hold only for the mod is taken out where ModTrap knows what that means (MT91)
     "updates_at_launch": True, # when ModTrap starts, ask Nexus and GitHub whether mods have newer files (MT37); nothing without a key or a GitHub mod
     "updates_go": False,       # a newer file that is here is added without asking, when its plan leaves nothing to the owner (MT43)
+    "update_removes_old": False,   # after an update, the older version is uninstalled too: moved aside whole, put back by a Revert (MT82)
     "site_window": False,      # a site's page for a download opens in a small window of its own, not a tab (MT46, MT47)
     "site_window_closes": True,    # that tab or window stays tied to ModTrap's tab, so that ModTrap can close it (MT48, WHY§111)
     "downloads_move": True,    # a mod's download in the browser's folder is moved into ModTrap's own downloads folder, not copied (MT50)
     "stay_on_tab": True,       # when a site's page is opened in a new tab, the browser is taken back to ModTrap's tab (MT52)
     "manual_placement": False, # a new mod is always placed by hand: "Install mod" asks for its place on the Mods tab (MT53)
-    "install_on_drop": False,  # a dropped mod is installed as soon as it is unpacked and read, with no further press (MT54; off: MT55)
+    "install_on_drop": True,   # a dropped mod is installed as soon as it is unpacked and read, with no further press (MT54; off: MT55; on again: MT81)
     "ask_name": True,          # a mod's name is asked at every install and update, with ModTrap's own as what is offered (MT67)
     "quit_with_page": True,    # ModTrap closes when its page is closed, with nothing in hand (MT64)
     "start_from_page": True,   # a link of ModTrap's own kind starts ModTrap.exe, so that a page brought back can start it (MT64)
@@ -120,7 +140,7 @@ SETTINGS = {
 }
 
 NEEDS_SAME_VERSION = frozenset(("/api/dryrun/start", "/api/records/start", "/api/toolcheck/start", "/api/tool/start", "/api/demaster/start",
-                                "/api/demaster/install", "/api/add/run", "/api/probe/start", "/api/updater/start"))
+                                "/api/demaster/install", "/api/add/run", "/api/probe/start", "/api/updater/start", "/api/updater/queue"))
 
 
 def _tally(findings: list[dict]) -> dict[str, int]:
@@ -130,6 +150,14 @@ def _tally(findings: list[dict]) -> dict[str, int]:
     for f in findings:
         out[words[f["level"]]] = out.get(words[f["level"]], 0) + 1
     return out
+
+
+def _open_folder(path: Path) -> None:
+    """Shows a folder in Windows' file manager, as a double click on it does."""
+    start = getattr(os, "startfile", None)
+    if start is None:
+        raise OSError("a folder can be shown this way on Windows only")
+    start(str(path))
 
 
 class Api:
@@ -152,6 +180,8 @@ class Api:
         self.updater = updater.Updater(self)          # the Updater (MT50): one press takes a mod to its newer version
         self._installed: tuple[object, dict] | None = None    # adding.installed_from of the current reading
         self._staged: dict[str, dict] = {}            # archives taken in, unpacked in the session's folder, by id
+        self._other: dict | None = None               # another modlist, read to transfer mods from it (MT89)
+        self._other_run = 0
         self.seven_zip: Path | None = None            # replaced in tests; else the owner's own 7-Zip is looked for
         self.argv: list[str] = []                     # what this ModTrap was started with, for starting itself again (MT58)
         self.port = 0                                 # the port its page is on
@@ -168,6 +198,8 @@ class Api:
         self._mo2_seen: tuple[float, dict] = (0.0, {})
         self._mo2_ours = False                  # the MO2 that is running was started by ModTrap for a run (WHY§67)
         self._code_seen: tuple[float, dict | None] = (0.0, None)
+        self._no_wait = threading.Event()       # set when ModTrap closes: a page's waiting question is answered at once
+        self._waits: dict[str, object] = {}     # a page's mark -> its waiting question that stands (MT101)
         self.poll = 1.0
         self.store = sessions.Store()
         self.session: sessions.Session | None = None
@@ -179,7 +211,10 @@ class Api:
         self.checkjob: toolcheck.Job | None = None      # the tool check through xEdit (MT23)
         self.saver = savelog.SaveJob()         # "Save this session" (WHY§48)
         self.closer = dryrun.close_program     # asks xEdit to close after a script (XE01§11); replaced in tests
+        self.opener = _open_folder              # shows a folder in Windows' file manager (MT88); replaced in tests
         self.dismiss = dryrun.winauto.close_message   # closes a message MO2 stops at after a run (MO01§9); replaced in tests
+        self._mo2_said_at = 0.0                 # when MO2's own log was last kept for a message closed (MT92)
+        dryrun.winauto.on_message_closed[:] = [self.mo2_message_closed]
         self.direct_launcher = dryrun.launch   # starts a program by itself, outside MO2 (WHY§90); replaced in tests
         self.button_presser = toolrun.press_button      # presses a tool's own run button (WHY§93); replaced in tests
         self.press_times = (toolrun.PRESS_AFTER, toolrun.PRESS_EVERY, toolrun.PRESS_LIMIT, toolrun.PRESS_AGAIN, toolrun.CLOSE_AFTER)
@@ -337,6 +372,7 @@ class Api:
             self.job.stop()
         log.info("ModTrap is closing; the session is saved")
         self.save_log()
+        self._no_wait.set()
         return {"quit": True}, self.on_quit
 
     def in_hand(self) -> str:
@@ -487,6 +523,10 @@ class Api:
             if run != self._run:
                 return
             self.status, self.message, self.model, self.profile = "ready", "", m, inst.profile
+        try:
+            seen.note(self.store.dir(s.id), [n for n, _a in inst.load_order])       # where each plugin stands now (MT107)
+        except Exception as e:
+            log.warn("where each plugin stands could not be noted: %s", logbook.why(e))
         self._scan_quick(m)
         self._columns(m)
         try:
@@ -505,6 +545,316 @@ class Api:
             except Exception:
                 pass
         return sessions.modlist_key(self.folder or "."), added
+
+    def steps_judged(self, body: dict) -> dict:
+        """The owner has looked at a settings file ModTrap does not read line by line and found nothing to do, or takes
+        that back (MT100). Kept by the file's path inside its mod, in ModTrap's own home: it holds for every later
+        demaster. No file of the modlist is touched."""
+        rel, on = body.get("file"), body.get("on")
+        if not isinstance(rel, str) or not isinstance(on, bool) or not 0 < len(rel) <= 600 or ".." in rel.replace("\\", "/").split("/"):
+            raise Bad("which file was not said")
+        files = judged.put(rel, on)
+        log.info("settings files: “%s” is %s", rel, "judged by the owner: nothing to do, now and in later demasters" if on else "to be looked at again: the owner took their word back")
+        return {"judged": len(files)}
+
+    def dryrun_decide(self, body: dict) -> dict:
+        """The owner's word on a kind of condition the dry run left to them in one dependant (MT96): taken out with
+        the rest, or left as it is again. Only ModTrap's own reading of the report changes; no plugin does."""
+        plugin_name, key, take = body.get("plugin"), body.get("key"), body.get("take")
+        if not isinstance(plugin_name, str) or not isinstance(key, str) or not isinstance(take, bool) or not 0 < len(plugin_name) <= 300 or not 0 < len(key) <= 300:
+            raise Bad("what to decide did not arrive")
+        job = self.job
+        if job is None or getattr(job, "state", "") != "done":
+            raise Bad("there is no finished dry run to decide for")
+        if self.changes is not None and self.changes.dm_state in ("working", "verified"):
+            raise Bad("a demaster is in hand; decide before “Demaster Selected”, or after it has ended")
+        try:
+            got = job.decide(plugin_name, key, take)
+        except dryrun.Refused as e:
+            raise Bad(str(e)) from None
+        with self._lock:
+            self._lists.pop("job", None)
+        return got
+
+    def page_slow(self, body: dict) -> dict:
+        """What the page tells of its own stalls (WHY§159): written to the log, in numbers and ModTrap's own names
+        only, at most twice a minute. It changes nothing."""
+        def num(k: str, most: int) -> int:
+            v = body.get(k)
+            return max(0, min(most, int(v))) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
+
+        def pairs(k: str, name: str) -> list[tuple[str, int]]:
+            out = []
+            for x in (body.get(k) if isinstance(body.get(k), list) else [])[:4]:
+                if isinstance(x, list) and len(x) == 2 and isinstance(x[0], str) and re.fullmatch(name, x[0]) and isinstance(x[1], (int, float)):
+                    out.append((x[0], max(0, min(10 ** 9, int(x[1])))))
+            return out
+        # Which browser, by family and main version, and how it tells a stall: by its own count of long frames, or
+        # by the page's heartbeat where the browser has no such count (WHY§164).
+        shown = body.get("browser") if isinstance(body.get("browser"), str) and re.fullmatch(r"[A-Za-z]{1,12} [0-9]{1,4}|another browser", body.get("browser")) else ""
+        how = {"frames": "the browser's own count of long frames", "beats": "the page's own heartbeat"}.get(body.get("how"), "")
+        if body.get("hello") is True:
+            if shown and not getattr(self, "_slow_hello", False):
+                self._slow_hello = True
+                log.info("page: shown in %s; it has told of no stall so far%s", shown, " (told by %s)" % how if how else "")
+            return {"noted": False}
+        now = time.monotonic()
+        frames, tab = num("frames", 100000), body.get("tab") if isinstance(body.get("tab"), str) and re.fullmatch(r"[a-z]{0,20}", body.get("tab")) else ""
+        # The short stalls (WHY§170), 60 ms to 400 ms each: too short for the count below, long enough to be seen
+        # as a stutter. Said at most once in five minutes: how many, how long, how far apart, and when they came:
+        # with nothing done on the page (the browser's own work), while it was scrolled, after a press, in a round.
+        sm = body.get("small") if isinstance(body.get("small"), dict) else {}
+        noted = False
+
+        def of(k: str, most: int) -> int:
+            v = sm.get(k)
+            return max(0, min(most, int(v))) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
+        if of("n", 600) >= 4 and now - getattr(self, "_small_said", -600.0) >= 300.0:
+            self._small_said = now
+            n = of("n", 600)
+            when = [(of(k, 600), text) for k, text in (("idle", "with nothing done on the page (the browser's own work)"), ("scroll", "while it was scrolled"),
+                                                       ("press", "just after a press or a key"), ("round", "in the page's round"))]
+            log.info("page: %d short stall(s) in the last minute, %d ms each on average, the longest %d ms%s; %s; the page made %d round(s) in that minute; "
+                     "tab “%s”, %s element(s) on the page%s",
+                     n, of("total", 10 ** 7) // n, of("worst", 1000), ", about %.1f s apart" % (of("every", 10 ** 6) / 1000) if of("every", 10 ** 6) else "",
+                     ", ".join("%d %s" % x for x in when if x[0]) or "when they came was not told",
+                     of("rounds", 1000), tab, format(num("nodes", 10 ** 9), ","), "; %s" % shown if shown else "")
+            noted = True
+        if now - getattr(self, "_slow_said", -60.0) < 30.0 or not frames:
+            return {"noted": noted}
+        self._slow_said = now
+        by = pairs("by", r"[A-Za-z0-9_ .:$<>-]{1,48}")
+        big = pairs("big", r"/api/[a-z/]{1,40}")
+        log.warn("page: its drawing stood still %d time(s) in the last minute, %.1f s in all, the longest %.1f s; tab “%s”, %s element(s) on the page%s%s%s",
+                 frames, num("total", 10 ** 8) / 1000, num("worst", 10 ** 8) / 1000, tab, format(num("nodes", 10 ** 9), ","),
+                 "; %s%s" % (shown, ", told by %s" % how if how else "") if shown else "",
+                 "; most of it in: " + ", ".join("%s (%d ms)" % x for x in by) if by else "",
+                 "; answers of more than half a megabyte: " + ", ".join("%s (%s KB)" % (k, format(v, ",")) for k, v in big) if big else "")
+        return {"noted": True}
+
+    def round_mark(self, also: list) -> str:
+        """A short mark of everything the page's round would be told now (MT101): the state, the job, the newest
+        line of the log, and the answers to `also`, the tab's own regular questions. Two equal marks say that a
+        round made now would show the page nothing it has not got."""
+        st = self.state()
+        # Where the page is scrolled to is the page's own word, and so is the time it was last kept (WHY§170): a
+        # page that keeps its own layout is told nothing new by that.
+        def own(x: object) -> object:
+            return {k: v for k, v in x.items() if k not in ("ui", "updated")} if isinstance(x, dict) else x
+        st["session"] = own(st.get("session"))
+        st["sessions"] = [own(x) for x in st.get("sessions") or []]
+        parts: list = [st, self.job_state(), logbook.lines_after(10 ** 15, limit=0)[1]]
+        for path, body in also:
+            try:
+                parts.append(self.get(path, {})[1] if body is None else self.post(path, body)[1])
+            except Exception as e:                 # what the page would be told too, and as steady as an answer
+                parts.append("refused: " + type(e).__name__ + " " + str(e)[:200])
+        text = json.dumps(parts, sort_keys=True, ensure_ascii=False, default=str)
+        return hashlib.blake2b(text.encode("utf-8", "surrogatepass"), digest_size=10).hexdigest()
+
+    def wait(self, body: dict, longest: float = WAIT_LONGEST, look: float = WAIT_LOOK) -> dict:
+        """The page's one waiting question (MT101): held until what a round would be told differs from the mark the
+        page has, or `longest` seconds have passed. While nothing is going on, the page asks nothing else by the
+        clock. It only reads, as the round's own questions do."""
+        mark = body.get("mark")
+        mark = mark if isinstance(mark, str) and len(mark) <= 64 else ""
+        also = []
+        got = body.get("also")
+        for x in (got if isinstance(got, list) else [])[:4]:
+            if not (isinstance(x, list) and len(x) == 2 and isinstance(x[0], str)):
+                raise Bad("that is not one of the page's regular questions")
+            if x[1] is None and x[0] in WAIT_ALSO_GET:
+                also.append((x[0], None))
+            elif isinstance(x[1], dict) and x[0] in WAIT_ALSO_POST:
+                also.append((x[0], x[1]))
+            else:
+                raise Bad("that is not one of the page's regular questions")
+        # A page has one waiting question at a time: a newer one of the same page ends the one before it, whose
+        # answer nobody reads any more.
+        page = body.get("page") if isinstance(body.get("page"), str) and re.fullmatch(r"[A-Za-z0-9_-]{6,40}", body.get("page")) else ""
+        mine = object()
+        if page:
+            if len(self._waits) > 64:
+                self._waits.clear()
+            self._waits[page] = mine
+        end = time.monotonic() + max(0.0, longest)
+        while True:
+            now = self.round_mark(also)
+            left = end - time.monotonic()
+            if now != mark or left <= 0 or self._no_wait.is_set() or (page and self._waits.get(page) is not mine):
+                return {"mark": now, "changed": now != mark}
+            self._no_wait.wait(min(look, left))
+
+    def mod_folder(self, body: dict) -> dict:
+        """Shows a mod's own folder in Windows' file manager (MT88). The page names the mod, never a path: the
+        folder is the one ModTrap itself read for that mod of the open modlist. Nothing in it is changed."""
+        m = self._need()
+        name = body.get("mod")
+        if not isinstance(name, str) or not name or len(name) > 300:
+            raise Bad("which mod was not said")
+        mod = m.instance.mod(name)
+        if mod is None or mod.kind not in ("mod", "separator", "overwrite"):
+            raise Bad("that is not a mod of this modlist with a folder of its own")
+        folder = mod.folder if mod.folder is not None else (m.instance.overwrite_dir if mod.kind == "overwrite" else None)
+        if folder is None or not Path(folder).is_dir():
+            raise Bad("the folder of “%s” is not there" % mod.name)
+        try:
+            self.opener(Path(folder))
+        except OSError as e:
+            raise Bad("the folder could not be opened: %s" % logbook.why(e)) from None
+        return {"opened": mod.name}
+
+    # --- mods transferred from another modlist (MT89, DESIGN§47) ------------------------------------------------------
+    # The other modlist is only ever read. A mod of it is taken in where it lies, as a download is (MT42): the add
+    # copies it into the open modlist's mods folder, and the record here is dropped. Nothing of ModTrap removes a
+    # folder a record was read from: only a record's own folder in the session's work folder is ever removed.
+
+    def transfer_open(self, body: dict) -> dict:
+        """Reads another modlist's list of mods, off the request. Nothing of it is changed, now or later."""
+        self._need()
+        folder, prof = body.get("folder"), body.get("profile") or ""
+        if not isinstance(folder, str) or not folder.strip() or len(folder) > 1000 or not isinstance(prof, str) or len(prof) > 200:
+            raise Bad("which modlist to transfer from was not said")
+        folder = folder.strip().strip('"')
+        if sessions.modlist_key(folder) == sessions.modlist_key(self.folder or "."):
+            raise Bad("that is the modlist that is open. Mods are transferred into it, from another modlist")
+        with self._lock:
+            self._other_run += 1
+            run = self._other_run
+            self._other = {"state": "reading", "folder": folder, "profile": prof, "inst": None, "error": "", "gen": run}
+
+        def work() -> None:
+            try:
+                inst = instance.load(Path(folder), prof or None)
+                got = {"state": "ready", "inst": inst, "profile": inst.profile, "error": ""}
+                log.info("transfer: another modlist is read, to transfer mods from: %d mod(s) and separator(s)",
+                         sum(1 for x in inst.mods if x.kind in ("mod", "separator")))
+            except instance.Unusable as e:
+                got = {"state": "error", "error": logbook.mask(str(e))}
+            except Exception as e:                      # never leave the page waiting on "reading"
+                got = {"state": "error", "error": "reading failed: " + logbook.why(e)}
+            with self._lock:
+                if self._other is not None and self._other.get("gen") == run:
+                    self._other.update(got)
+        threading.Thread(target=work, name="read-other", daemon=True).start()
+        return self.transfer_state({"rows": False})
+
+    def transfer_state(self, body: dict) -> dict:
+        """The modlists ModTrap remembers besides the open one, and the one read to transfer from: with its rows
+        (mods and separators, lowest priority first, as MO2 lists them) unless `rows` is false."""
+        m = self._need()
+        fold = instance.fold
+        seen = {sessions.modlist_key(self.folder or ".")}
+        known = []
+        for s in sorted(self.store.all(), key=lambda x: x.updated or x.created, reverse=True):
+            if s.folder and s.key not in seen:
+                seen.add(s.key)
+                known.append({"name": s.name, "folder": s.folder, "profile": s.profile})
+        out: dict = {"state": "none", "folder": "", "name": "", "profile": "", "profiles": [], "error": "", "gen": 0, "known": known,
+                     "into": Path(self.folder).name if self.folder else "", "rows": None}
+        o = self._other
+        if o is None:
+            return out
+        if sessions.modlist_key(o["folder"]) in {sessions.modlist_key(self.folder or ".")}:
+            self._other = None                          # the open modlist was changed to that one: nothing to transfer from
+            return out
+        out.update(state=o["state"], folder=o["folder"], name=Path(o["folder"]).name, profile=o["profile"], error=o["error"], gen=o["gen"])
+        inst = o.get("inst")
+        if inst is not None:
+            out["profiles"] = list(inst.profiles)
+            if body.get("rows") is not False:
+                from . import sources
+                # "Already there" is what the open modlist's mods folder holds at this moment (MT93), never what
+                # was transferred once or what ModTrap read a while ago: a mod taken out since is free again.
+                read = {fold(x.name) for x in m.instance.mods if x.folder is not None}
+                have = self._folders_now(m)
+                if have is None:
+                    have = read
+                links = sources.given_load()["links"].get(sessions.modlist_key(o["folder"]), {})
+                out["rows"] = [{"name": x.name, "kind": x.kind, "priority": x.priority, "enabled": x.enabled, "there": fold(x.name) in have,
+                                "link": fold(x.name) in links} for x in inst.mods if x.kind in ("mod", "separator") and x.listed]
+                # The open modlist was changed outside ModTrap since it was read: the page reads it again by itself.
+                out["stale"] = self.status == "ready" and any((fold(r["name"]) in read) != r["there"] for r in out["rows"])
+        return out
+
+    @staticmethod
+    def _folders_now(m) -> set[str] | None:
+        """The folders in the open modlist's mods folder right now, folded; None when it cannot be listed."""
+        try:
+            with os.scandir(m.instance.mods_dir) as it:
+                return {instance.fold(e.name) for e in it if e.is_dir()}
+        except OSError:
+            return None
+
+    def _other_inst(self):
+        o = self._other
+        if o is None or o.get("inst") is None:
+            raise Bad("read the modlist to transfer from first")
+        return o["inst"], sessions.modlist_key(o["folder"])
+
+    def transfer_take(self, body: dict) -> dict:
+        """Takes enabled mods of the other modlist in, where they lie: each then goes through the add like any mod
+        that is installed (what it needs, where its plugins go, the Revert). Nothing is copied here."""
+        self._need()
+        inst, key = self._other_inst()
+        names = body.get("mods")
+        if not isinstance(names, list) or not names or len(names) > 20 or not all(isinstance(x, str) and 0 < len(x) <= 300 for x in names):
+            raise Bad("the mods to transfer did not arrive")
+        base = self._incoming()
+        taken = self._names_taken()
+        out = []
+        for name in names:
+            mod = inst.mod(name)
+            if mod is None or mod.kind != "mod" or mod.folder is None or not mod.folder.is_dir():
+                out.append({"mod": name, "why": "it is not a mod of that modlist with a folder of its own"})
+                continue
+            if instance.fold(mod.name) in taken:
+                out.append({"mod": mod.name, "why": "the open modlist already has a mod of that name"})
+                continue
+            sid = secrets.token_hex(5)
+            (base / sid).mkdir(parents=True, exist_ok=False)
+            self._staged[sid] = {"id": sid, "dir": str(base / sid), "archive": "", "name": mod.name, "state": "ready", "note": "",
+                                 "root": str(mod.folder), "files": 0, "kind": "mod", "source": "transfer", "installer": "", "options": {},
+                                 "raw": "", "picks": {}, "updates": "", "meta": {}, "from": {"modlist": key, "mod": mod.name}}
+            taken.add(instance.fold(mod.name))
+            out.append({"mod": mod.name, "id": sid})
+        return {"items": out}
+
+    def transfer_notes(self, src_key: str, name: str) -> None:
+        """What ModTrap itself keeps of a mod by its name goes with the mod (MT89): the source link the owner gave,
+        what its meta file said, the answers its installer was given, and its mark as a favourite. Never raises:
+        the mod is transferred whatever comes of this. What the open modlist already notes of that name stays."""
+        try:
+            from . import sources
+            dst_key, f = sessions.modlist_key(self.folder or "."), instance.fold(name)
+            given = sources.given_load()
+            changed = False
+            for k in ("links", "mods", "choices"):
+                v = given[k].get(src_key, {}).get(f)
+                if v is not None and f not in given[k].get(dst_key, {}):
+                    given[k].setdefault(dst_key, {})[f] = v
+                    changed = True
+            if f in given["favourites"].get(src_key, []) and f not in given["favourites"].get(dst_key, []):
+                given["favourites"][dst_key] = sorted(set(given["favourites"].get(dst_key, [])) | {f})
+                changed = True
+            if changed:
+                sources.given_save(given)
+        except Exception as e:
+            log.warn("ModTrap's own notes of “%s” could not be taken along: %s", name, logbook.why(e))
+
+    def transfer_done(self, rec: dict) -> None:
+        """A transferred mod is in the open modlist: its notes go with it, and its record here is dropped."""
+        self.transfer_notes((rec.get("from") or {}).get("modlist", ""), rec["name"])
+        self._transfer_drop(rec)
+
+    def _transfer_drop(self, rec: dict) -> None:
+        d = Path(rec["dir"])
+        try:
+            if d.parent == self._incoming() and re.fullmatch(r"[0-9a-f]{10}", d.name):
+                shutil.rmtree(d, ignore_errors=True)       # the record's own, empty folder; never the folder it was read from
+        except (Bad, sessions.Refused):
+            pass
+        self._staged.pop(rec["id"], None)
 
     def stage_where_it_lies(self, path: Path, name: str, updates: str, version: str, meta: dict | None = None) -> dict:
         """An archive the owner downloaded, found in a watched folder (MT42): read where it lies, not copied, not
@@ -872,7 +1222,9 @@ class Api:
                                  "updates": (j.get("updates") or {}).get(name, ""), "with": [x for x in j["mods"] if x != name],
                                  "there": mod is not None, "enabled": bool(mod is not None and mod.enabled),
                                  "priority": mod.priority if mod is not None else None, "plugins": list(mod.plugins) if mod is not None else []})
-        return {"rows": rows, "changes": self.changes is not None}
+        # The newest two hundred (MT81): a list of every install ever made grows without end, and each row is looked
+        # up among the Updater's rows on the page. The installs themselves stay, each with its Revert, in the History.
+        return {"rows": rows[:INSTALLED_SHOWN], "total": len(rows), "changes": self.changes is not None}
 
     def updater_do(self, what: str, body: dict) -> dict:
         """The Updater's presses (MT50), and the naming of ModTrap's downloads folder."""
@@ -883,6 +1235,14 @@ class Api:
                     raise Bad("which mod?")
                 log.info("%s %s is asked for: update of a mod", NAME, VERSION)
                 return self.updater.start(text("mod"), text("staged", 40))
+            if what == "updater/queue":
+                mods = body.get("mods")
+                if not isinstance(mods, list) or not mods or len(mods) > 2000 or not all(isinstance(x, str) and 0 < len(x) <= 300 for x in mods):
+                    raise Bad("which mods to update did not arrive")
+                log.info("%s %s is asked for: updates of %d mod(s), one after another", NAME, VERSION, len(mods))
+                return self.updater.queue(mods)
+            if what == "updater/queue/clear":
+                return self.updater.queue_clear()
             if what == "updater/stop":
                 return self.updater.stop(text("run", 40))
             if what == "updater/reopen":
@@ -984,7 +1344,10 @@ class Api:
                 mod, url = body.get("mod"), body.get("url", "")
                 if not isinstance(mod, str) or not isinstance(url, str) or not any(x.name == mod for x in m.instance.mods if x.kind == "mod"):
                     raise Bad("that is not a mod of this modlist")
-                return self.updating.set_link(key, mod, url)
+                got = self.updating.set_link(key, mod, url)
+                if got["kept"] and got["kind"] in ("nexus", "github"):
+                    got["asking"] = self.updating.ask_soon(m, key, added, mod)       # asked at once, not at the next start (WHY§147)
+                return got
             if what == "metas":
                 files = body.get("files")
                 if not isinstance(files, list):
@@ -1117,12 +1480,14 @@ class Api:
                         self.changes.tool_ran(title, len(job.changed))     # what makes its step done (WHY§91)
                     if not job.changed:
                         job.retry = self._worth_again(exe, job)            # said to the page: the row may start it once more
-                if job.state == "done" and self.folder and self.status == "ready":
-                    self.open(self.folder, self.profile or None, session=self.session, wait=True)   # its output, read again
+                if (job.state == "done" or getattr(job, "tidied", False)) and self.folder and self.status == "ready":
+                    self.open(self.folder, self.profile or None, session=self.session, wait=True)   # its output, and the lists, read again
                     if self.changes is not None:
                         self.changes.retire_remade()         # a copy of ModTrap's that the run made needless (WHY§80)
             job.on_end = ended
-            job.before = self._fit_tool(exe, job.image) + self._leave_alone(exe, job.image)
+            self._tidied = False
+            job.before = self._tidy_lists(exe, job.image) + self._fit_tool(exe, job.image) + self._leave_alone(exe, job.image)
+            job.tidied = self._tidied           # the lists were changed before the start: the modlist is read again when the tool has gone
             gap = self._unbuilt_tool(exe)
             if gap is not None:
                 job.prepare = lambda wait: self._prebuild_tool(exe, gap, wait)
@@ -1133,6 +1498,45 @@ class Api:
                 self.changes.before_tool(title, made, target.folder if target is not None else None)
         job.start()
         return job.public()
+
+    def _tidy_lists(self, exe, image: str) -> list[str]:
+        """Before a tool is started (MT90, WHY§160): the plugins MO2's lists still name although no file is there
+        for them (their mod was disabled) are taken off both lists, as MO2 itself does at its next write. A tool
+        that reads the list (the patcher framework does) refuses to run over a plugin that is not there, and a MO2
+        started for one run does not always get to write its lists. Only with the switch for changes, with MO2
+        closed, and unless the owner's setting says no. Returns what was done or found, in words. Never raises."""
+        try:
+            ch = self.changes
+            if ch is None or self.model is None:
+                return []
+            rows = ch.stale_plugins()
+            if not rows:
+                return []
+            names = ", ".join(r["name"] for r in rows[:6]) + (" and %d more" % (len(rows) - 6) if len(rows) > 6 else "")
+            what = "MO2's plugin lists name %d plugin(s) no file is there for (their mod is disabled or gone): %s" % (len(rows), names)
+            if self.settings().get("tidy_lists") is False:
+                log.warn("“%s”: %s. Left as they are: the setting to tidy the lists is off", exe.title, what)
+                return [what + ". Left as they are: the setting to tidy the lists is off. A tool that reads the plugin list may refuse to run"]
+            self.wait_mo2_gone(seconds=20.0)
+            if self.mo2()["state"] != "closed":
+                why = ("MO2 is open and holds its own list, which it writes when it starts a program: nothing was changed"
+                       if self.mo2()["state"] == "open" else "ModTrap cannot tell on this PC whether MO2 is closed, so it leaves the lists alone")
+                log.info("“%s”: %s. %s", exe.title, what, why)
+                return [what + ". " + why[0].upper() + why[1:]]
+            try:
+                done = ch.tidy_lists()
+            except Bad as e:
+                log.warn("“%s”: %s. They were not taken off: %s", exe.title, what, e)
+                return [what + ". They were not taken off: %s" % e]
+            if not done["job"]:
+                return []
+            self._tidied = True
+            text = what + ". ModTrap took them off both lists before the start, as MO2 does at its next write; it is in the History, with its undo"
+            log.info("“%s”: %s", exe.title, text)
+            return [text]
+        except Exception as e:
+            log.warn("MO2's plugin lists could not be looked at or tidied: %s", logbook.why(e))
+            return []
 
     def _fit_tool(self, exe, image: str) -> list[str]:
         """Before the patcher framework is started (MT27, WHY§89): if its newest log shows that the library versions
@@ -1180,9 +1584,10 @@ class Api:
         except OSError:
             return "", ""
 
-    def _leave_alone_spec(self, exe) -> tuple[list[str], str] | None:
-        """For a tool whose data names it (TL01§22): the programs MO2 should leave alone, if the tool's newest log
-        shows the crash that calls for it, and that log's name."""
+    def _leave_alone_spec(self, exe, shown: bool = True) -> tuple[list[str], str] | None:
+        """For a tool whose data names it (TL01§22): the programs MO2 should leave alone, and the name of the tool's
+        newest log if that log shows the crash that calls for it. With `shown`, only when the log shows it; without,
+        for any such tool, the log's name then being "" where it shows no crash."""
         name, _kind = tools.of_executable(exe.title, exe.binary)
         spec = next((t for t in tools.load() if t["tool"] == name), {}).get("mo2_leave_alone")
         if not isinstance(spec, dict):
@@ -1190,28 +1595,35 @@ class Api:
         text, log_name = self._tool_log_text(exe)
         try:
             if not text or not re.search(str(spec["when"]), text):
-                return None
+                log_name = ""
         except (re.error, KeyError):
+            return None
+        if shown and not log_name:
             return None
         return [str(x) for x in spec.get("programs", [])], log_name
 
     def _leave_alone(self, exe, image: str) -> list[str]:
-        """Before a tool is started (MT32, WHY§94): if its own newest log shows a compiler crashing inside MO2, the
-        compiler is added to MO2's list of programs its virtual file system leaves alone, in MO2's settings file,
-        with a copy of the file kept first. Only with MO2 closed, and unless the owner's setting says no. Returns
-        what was done or found, in words. Never raises."""
+        """Before a tool is started (MT32, WHY§94): the compiler such a tool builds with, which crashes when started
+        inside MO2, is added to MO2's list of programs its virtual file system leaves alone, in MO2's settings file,
+        with a copy of the file kept first. Before the tool's first start too (MT32's note of 2026-12-07, WHY§163):
+        a modlist new to this PC does not have them on its list, and waiting for the tool's own log to show the
+        crash cost one failed run in every such modlist. Only with MO2 closed, and unless the owner's setting says
+        no. Returns what was done or found, in words. Never raises."""
         from . import history, mo2fix
         try:
             m = self.model
-            got = self._leave_alone_spec(exe)
+            got = self._leave_alone_spec(exe, shown=False)
             if m is None or got is None or self.running(image):
                 return []
             programs, log_name = got
             need = mo2fix.missing(m.instance.root, programs)
             if not need:
                 return []
-            what = ("its last log (%s) shows the compiler crashing when started inside MO2; MO2's list of programs it "
-                    "leaves alone does not name %s" % (log_name, " or ".join(need)))
+            seen = ("its last log (%s) shows the compiler crashing when started inside MO2" % log_name if log_name
+                    else "it builds its patchers with a compiler that crashes when started inside MO2")
+            what = "%s; MO2's list of programs it leaves alone does not name %s" % (seen, " or ".join(need))
+            if self.settings().get("mo2_leave_alone") is False and not log_name:
+                return []                               # switched off, and nothing shows the crash: nothing to say
             if self.settings().get("mo2_leave_alone") is False or self.session is None:
                 log.warn("“%s”: %s. Left as it is: the setting to add them is off", exe.title, what)
                 return ["%s%s. Left as it is: the setting to add them is off" % (what[0].upper(), what[1:])]
@@ -1227,7 +1639,8 @@ class Api:
             history.History(self.store.dir(self.session.id)).add(
                 "mo2 settings changed", file=mo2fix.INI, was="not on the list of programs MO2 leaves alone",
                 now="added: " + ", ".join(done["added"]), kept=done["kept"],
-                why="“%s”'s last log (%s) shows the compiler crashing inside MO2" % (exe.title, log_name))
+                why=("“%s”'s last log (%s) shows the compiler crashing inside MO2" % (exe.title, log_name) if log_name
+                     else "“%s” builds its patchers with a compiler that crashes inside MO2: added before its first start" % exe.title))
             text = ("%s%s. ModTrap added %s to that list, in MO2's settings file (Settings, Workarounds, Executables "
                     "Blacklist in MO2); a copy of the file as it was is kept with this session (%s)" % (
                         what[0].upper(), what[1:], " and ".join(done["added"]), done["kept"]))
@@ -1254,6 +1667,8 @@ class Api:
                 from . import mo2fix
                 if mo2fix.missing(self.model.instance.root, got[0]):
                     return "the compiler is to be added to the programs MO2 leaves alone first"
+            if self.changes is not None and self.settings().get("tidy_lists") is not False and self.changes.stale_plugins():
+                return "MO2's plugin lists still name plugins no file is there for: they are taken off first"
             name, _kind = tools.of_executable(exe.title, exe.binary)
             passing = next((t for t in tools.load() if t["tool"] == name), {}).get("passing")
             if isinstance(passing, str) and passing:
@@ -1538,11 +1953,22 @@ class Api:
         self.tooljob.stop()
         return self.tooljob.public()
 
+    def _to_demaster(self, body: dict) -> list[str]:
+        """The mods a dry run is for: the library's mods as the page names them, without those a demaster in place
+        has taken out already (MT87). Those stay as they are; what is added is demastered on top of them."""
+        mods = self._mods(body)
+        if self.changes is None:
+            return mods
+        left = self.changes.waiting(mods)
+        if mods and not left:
+            raise Bad("every mod of the library is demastered already: tick another mod on Pick mods to add it")
+        return left
+
     def dry_plan(self, body: dict) -> dict:
         if self._locked():
             raise Bad(self._locked())
         try:
-            return dryrun.plan(self._need(), self._mods(body)).public()
+            return dryrun.plan(self._need(), self._to_demaster(body)).public()
         except dryrun.Refused as e:
             raise Bad(str(e)) from None
 
@@ -1557,7 +1983,7 @@ class Api:
                 raise Bad(self._locked())
             s = self.session
             try:
-                p = dryrun.plan(m, self._mods(body))
+                p = dryrun.plan(m, self._to_demaster(body))
                 base = self.store.dir(s.id) / "jobs" if s is not None else None
                 job = dryrun.Job(m, p, dryrun.new_job_dir(base), launcher=self._launch, running=self.running,
                                  poll=self.poll, closer=self.closer, presser=self.presser)
@@ -1574,38 +2000,60 @@ class Api:
         return job.public()
 
     def _touched_for(self, mods: list[str]) -> tuple[dict | None, str]:
-        """What a dry run of these mods told about the records they really change (XE01§18), and that dry run's
-        id; (None, "") when no dry run at hand told it. The dry run in hand is looked at first, then this
-        session's earlier ones: what a mod changes stays true after the modlist has moved on (WHY§66)."""
-        want = sorted(mods)
+        """What dry runs of these mods told about the records they really change (XE01§18), and those dry runs'
+        ids; (None, "") when no dry run at hand told it. The dry run in hand is looked at first, then this
+        session's earlier ones: what a mod changes stays true after the modlist has moved on (WHY§66). A library
+        whose mods were demastered in several goes (MT87) is told by the dry run of each go, newest first: what one
+        told of a plugin is not overwritten by an older one."""
+        want = set(mods)
+        told: dict = {}
+        counts: dict = {}
+        ids: list[str] = []
+        covered: set[str] = set()
+
+        def take(plan_mods: object, res: object, name: str) -> None:
+            if not isinstance(plan_mods, list) or not plan_mods or not set(plan_mods) <= want or set(plan_mods) <= covered:
+                return
+            if not isinstance(res, dict) or not res.get("touched") or not isinstance(res.get("changes"), dict):
+                return                                   # told by a script that tells stakes (WHY§69), or not at all
+            for k, v in res["touched"].items():
+                told.setdefault(k, v)
+            for k, v in res["changes"].items():
+                counts.setdefault(k, v)
+            covered.update(plan_mods)
+            ids.append(name)
+
         job = self.job
         if job is not None:
             pub = job.public()
-            res = pub.get("result") or {}
-            if pub.get("state") == "done" and sorted(pub.get("plan", {}).get("trapped_mods", [])) == want \
-                    and res.get("touched") and "changes" in res:     # told by a script that tells stakes (WHY§69)
-                return dict(res["touched"], **{"": res["changes"]}), str(pub.get("id", ""))
+            if pub.get("state") == "done":
+                take(pub.get("plan", {}).get("trapped_mods"), pub.get("result"), str(pub.get("id", "")))
         s = self.session
-        if s is None:
-            return None, ""
-        try:
-            folders = sorted((p for p in (self.store.dir(s.id) / "jobs").iterdir()
-                              if p.is_dir() and p.name.startswith("dryrun-")), reverse=True)[:12]
-        except OSError:
-            return None, ""
-        for d in folders:
+        if s is not None and covered != want:
             try:
-                with open(d / "job.json", "rb") as f:
-                    meta = json.loads(f.read(4 * 1024 * 1024).decode("utf-8"))
-                if sorted(meta.get("plan", {}).get("trapped_mods", [])) != want:
+                folders = sorted((p for p in (self.store.dir(s.id) / "jobs").iterdir()
+                                  if p.is_dir() and p.name.startswith("dryrun-")), reverse=True)[:40]
+            except OSError:
+                folders = []
+            for d in folders:
+                if covered == want:
+                    break
+                if d.name in ids:
                     continue
-                with open(d / "result.json", "rb") as f:
-                    res = json.loads(f.read(64 * 1024 * 1024).decode("utf-8"))
-            except (OSError, ValueError, AttributeError):
-                continue
-            if isinstance(res, dict) and res.get("touched") and isinstance(res.get("changes"), dict):
-                return dict(res["touched"], **{"": res["changes"]}), d.name
-        return None, ""
+                try:
+                    with open(d / "job.json", "rb") as f:
+                        meta = json.loads(f.read(4 * 1024 * 1024).decode("utf-8"))
+                    plan_mods = meta.get("plan", {}).get("trapped_mods")
+                    if not isinstance(plan_mods, list) or not plan_mods or not set(plan_mods) <= want or set(plan_mods) <= covered:
+                        continue
+                    with open(d / "result.json", "rb") as f:
+                        res = json.loads(f.read(64 * 1024 * 1024).decode("utf-8"))
+                except (OSError, ValueError, AttributeError, TypeError):
+                    continue
+                take(plan_mods, res, d.name)
+        if not ids:
+            return None, ""
+        return dict(told, **{"": counts}), "+".join(ids)
 
     def steps(self, body: dict) -> dict:
         """The steps for the ticked mods (DESIGN§14). The part that reads folders takes seconds on a large list:
@@ -1636,11 +2084,20 @@ class Api:
         out = steps.compile_steps(m, mods, job, deep, auto=self.changes is not None,
                                   going=self.changes is not None and self.changes.dm_state in ("working", "verified"),
                                   tools_run=self.changes.tools_run() if self.changes is not None else None,
+                                  placed=self.changes is not None and self.changes._placed() is not None,
+                                  judged_files=judged.load(), order=self._places_for(mods),
                                   self_run=self.settings().get("tools_self") is not False,
                                   checked=self._checked_for(mods) if mods else None, left=self._tools_left(mods) if mods else None)
         out["looking"] = bool(mods) and deep is None
         out["toolcheck"] = self._check_public()
         return out
+
+    def _places_for(self, mods: list[str]) -> dict | None:
+        """The places of the demaster in place (MT104), where it is a demaster of one of these mods."""
+        got = self.changes.places_public() if self.changes is not None else None
+        if got is None or not ({instance.fold(n) for n in mods} & {instance.fold(n) for n in got.get("for", [])}):
+            return None
+        return got
 
     # --- adding mods (MT21, DESIGN§16): read-only ------------------------------------------------------------------
 
@@ -1701,6 +2158,7 @@ class Api:
             if rec.get("state") in ("copying", "unpacking"):
                 rec["state"], rec["note"] = "failed", "ModTrap was closed while this was being unpacked. Drop it again."
             self._staged[d.name] = rec
+        self._prune_staged()
 
     def _source_for(self, old: str, new: str) -> dict:
         """What a newer version inherits of the older mod's source (WHY§109): MO2's name of the game and the mod's
@@ -1744,7 +2202,33 @@ class Api:
                     game = sources._ini(mod.folder / "meta.ini").get("general", {}).get("gamename", "")
                     if game:
                         break
-        return {k: v for k, v in {"game": game, "mod_id": said["mod_id"], "version": said.get("version", "")}.items() if v} if game else {}
+        return {k: v for k, v in {"game": game, "mod_id": said["mod_id"], "version": said.get("version", ""), "file_id": said.get("file_id", 0)}.items() if v} if game else {}
+
+    def _file_said(self, archive: str, said: dict) -> dict | None:
+        """Which file of a mod's page at Nexus an archive is, by the file's own code at the end of its name
+        (TL01§31, WHY§151): {"id", "version", "label"}, from what is kept of the page, or from the page itself,
+        asked once and waited for a few seconds. None where the name carries no code or the page does not answer."""
+        if not said.get("mod_id") or not said.get("code"):
+            return None
+        from . import sources
+        game = sources.nexus_game(self._source_said(said).get("game", ""))
+        if not game:
+            return None
+        store = self.updating.store
+        got = updates_mod.file_by_code(store, game, said["mod_id"], archive)
+        if got is None:
+            def ask() -> None:
+                try:
+                    why = updates_mod.ask_files({"host": "nexus", "game": game, "mod_id": said["mod_id"]}, self.updating.net, store)
+                    if why:
+                        log.info("which file of its page “%s” is could not be asked: %s", archive, why)
+                except Exception as e:
+                    log.warn("asking Nexus which file “%s” is failed: %s", archive, logbook.why(e))
+            t = threading.Thread(target=ask, name="which-file", daemon=True)
+            t.start()
+            t.join(6.0)
+            got = updates_mod.file_by_code(store, game, said["mod_id"], archive)
+        return got
 
     def _new_staged(self, archive: str, source: str, updates: str = "", version: str = "") -> dict:
         """`updates`: the mod of the modlist this archive is a newer version of (MT40); the new mod is then named
@@ -1762,6 +2246,16 @@ class Api:
         # it is known (the Updater, a download's own record), else what the file's name says; a file inside the
         # archive can still say it once it is unpacked. The title: the file's name without what the site added, or,
         # for a newer version, the name of the mod it replaces without that mod's version.
+        # Where the name ends with a file's own code, as a download from Nexus does, the page says which file it is,
+        # and that file's version is the one taken: the version written into such a name is not always the file's
+        # (WHY§151). The page is asked once where nothing kept knows the file; without an answer the name stands.
+        found = None if version or updates else self._file_said(archive, said)
+        if found is not None and adding.clean_version(found["version"]):
+            if adding.clean_version(found["version"]) != adding.clean_version(said.get("version", "")):
+                log.info("“%s” is version %s by its page at Nexus (file %d); its name says %s", archive, found["version"], found["id"], said.get("version") or "nothing")
+            said = dict(said, version=found["version"])
+        if found is not None:
+            said = dict(said, file_id=found["id"])
         version = adding.clean_version(version) or adding.clean_version(said.get("version", ""))
         title = said["stem"] or "New mod"
         if updates:
@@ -1925,6 +2419,17 @@ class Api:
             return fomod.from_folders([str(x) for x in rec.get("options", [])])
         raise fomod.Unreadable("it has no installer ModTrap can read.")
 
+    def _game_said(self, inst) -> dict:
+        """The game's version for the page (MT106): the version, and the file it was read from."""
+        g = gamever.of(inst)
+        return {"version": gamever.short(g["version"]) if g["version"] else "", "file": g["game"], "folder": g["folder"],
+                "extender": gamever.short(g["extender_version"]) if g["extender_version"] else "", "vr": g["vr"]}
+
+    def _game(self) -> dict | None:
+        """The game the modlist runs, as MO2 reads it (MT106): its program file's version and its script extender's."""
+        m = self.model
+        return gamever.of(m.instance) if m is not None else None
+
     def _plugin_state(self, name: str) -> str:
         """A plugin's standing in the load order, in an installer's words (MO02§5)."""
         m = self.model
@@ -1942,17 +2447,155 @@ class Api:
         if not isinstance(picks, dict) or len(picks) > 2000 or not all(
                 isinstance(k, str) and len(k) < 20 and isinstance(v, list) and len(v) < 2000 for k, v in picks.items()):
             raise Bad("the answers did not arrive")
+        # A newer version begins with the answers the older one was installed with, where ModTrap has them (MT84);
+        # every group the owner answers now is the owner's.
+        before = self._installer_before(rec)
+        # Under them, the answers this very archive was built from before (MT86): a build that is asked again, on
+        # the Updater tool or after an update that did not go through, begins as it was answered.
+        own = rec.get("picks") if isinstance(rec.get("picks"), dict) else {}
+        if before.get("picks") or own:
+            picks = {**(before.get("picks") or {}), **own, **picks}
         return rec, picks
+
+    def add_installer_image(self, body: dict) -> dict:
+        """The picture an installer shows for one of its options, from ModTrap's unpacked copy of the archive (MT86)."""
+        sid, key = body.get("id"), body.get("option")
+        rec = self._staged.get(sid) if isinstance(sid, str) else None
+        if rec is None or rec.get("installer") != "fomod" or not isinstance(key, str) or len(key) > 40:
+            raise Bad("that is not an option of an installer ModTrap has unpacked")
+        try:
+            data, kind = fomod.image(self._installer_of(rec), Path(rec["raw"]), key)
+        except fomod.Unreadable as e:
+            return {"none": str(e)}
+        except OSError as e:
+            return {"none": logbook.why(e)}
+        return {"type": kind, "data": base64.b64encode(data).decode("ascii")}
+
+    def _choices_keep(self, rec: dict) -> None:
+        """Notes the answers a mod's installer was given, by name, in ModTrap's own folder (MT84): the next version's
+        installer shows them, and begins with them. Nothing is written into the mod."""
+        if rec.get("installer") != "fomod":
+            return
+        try:
+            from . import sources
+            v = fomod.view(self._installer_of(rec), rec.get("picks") or {}, self._plugin_state, self._game())
+            key = self._updates_for()[0]
+            given = sources.given_load()
+            given["choices"].setdefault(key, {})[instance.fold(rec["name"])] = {
+                "mod": rec["name"], "archive": rec.get("archive", ""), "when": time.strftime("%Y-%m-%dT%H:%M:%S"), "groups": fomod.chosen(v["steps"])}
+            sources.given_save(given)
+        except (fomod.Unreadable, OSError, ValueError) as e:
+            log.warn("the answers given to the installer of “%s” could not be noted: %s", rec.get("name", ""), logbook.why(e))
+
+    def _installer_before(self, rec: dict) -> dict:
+        """What the older version of a mod being updated was installed with (MT84): {"mod": the older version,
+        "by": "record" (the answers ModTrap noted at its install) or "files" (the options whose files are in its
+        folder), "picks": those answers as picks for this installer (by record only), "options": the options
+        marked, as "step.group.option"}. {} for a mod that is no update, or where nothing tells."""
+        old = rec.get("updates") or ""
+        if not old or rec.get("installer") != "fomod":
+            return {}
+        memo = self.__dict__.setdefault("_installer_befores", {})
+        key = (rec["id"], old)
+        if key in memo:
+            return memo[key]
+        out: dict = {}
+        try:
+            inst = self._installer_of(rec)
+            from . import sources
+            noted = sources.given_load()["choices"].get(self._updates_for()[0], {}).get(instance.fold(old))
+            groups = noted.get("groups") if isinstance(noted, dict) else None
+            if groups is None:
+                # Installed by ModTrap before it noted answers: its unpacked copy still has them, by number.
+                was = next((r for r in self._staged.values() if instance.fold(r.get("name", "")) == instance.fold(old) and r.get("installer") == "fomod"
+                            and r.get("state") == "installed" and r.get("raw") and Path(r["raw"]).is_dir()), None)
+                if was is not None:
+                    groups = fomod.chosen(fomod.view(self._installer_of(was), was.get("picks") or {}, self._plugin_state, self._game())["steps"])
+            if groups is not None:
+                picks = fomod.prior_picks(inst, groups)
+                kinds = {"%d.%d" % (si, gi): g.type for si, st in enumerate(inst.steps) for gi, g in enumerate(st.groups)}
+                out = {"mod": old, "by": "record", "picks": picks,
+                       "options": sorted(["%s.%d" % (k, i) for k, v in picks.items() for i in v] +
+                                         ["%s.none" % k for k, v in picks.items() if not v and kinds.get(k) == "SelectAtMostOne"])}
+            else:
+                m = self.model
+                mod = m.instance.mod(old) if m is not None else None
+                if mod is not None and mod.folder is not None:
+                    listed, cut = steps.walk(mod.folder)
+                    if not cut:
+                        older = {f.lower(): mod.folder / f for f in listed}
+                        found = fomod.in_older(inst, Path(rec["raw"]), older)
+                        if found:
+                            out = {"mod": old, "by": "files", "picks": {}, "options": sorted(found)}
+        except (fomod.Unreadable, OSError, ValueError, KeyError, TypeError) as e:
+            log.warn("what “%s” was installed with could not be told: %s", old, logbook.why(e))
+        if len(memo) > 40:
+            memo.clear()
+        memo[key] = out
+        if out:
+            log.info("add: the installer of “%s” shows what “%s” was installed with (%s): %d option(s)", rec["name"], old,
+                     "the answers noted at its install" if out["by"] == "record" else "the options whose files are in its folder", len(out["options"]))
+        return out
 
     def add_installer(self, body: dict) -> dict:
         """The installer's questions as they stand for the answers so far (DESIGN§16.1)."""
         rec, picks = self._installer_rec(body)
         try:
-            v = fomod.view(self._installer_of(rec), picks, self._plugin_state)
+            v = fomod.view(self._installer_of(rec), picks, self._plugin_state, self._game())
         except fomod.Unreadable as e:
             raise Bad(str(e)) from None
+        self._installer_marks(rec, v["steps"])
+        before = self._installer_before(rec)
+        marked = set(before.get("options") or [])
+        for st in v["steps"]:
+            for g in st["groups"]:
+                if "%s.none" % g["key"] in marked:
+                    g["none_before"] = before["by"]         # the older version was installed with none of this group
+                for o in g["options"]:
+                    if "%s.%d" % (g["key"], o["n"]) in marked:
+                        o["before"] = before["by"]
         return {"id": rec["id"], "name": v["name"] or rec["name"], "steps": v["steps"], "problems": v["problems"],
-                "files": len(v["files"]), "state": rec["state"]}
+                "files": len(v["files"]), "state": rec["state"],
+                "before": {"mod": before["mod"], "by": before["by"], "options": len(marked)} if before else None}
+
+    def _installer_marks(self, rec: dict, steps: list[dict]) -> None:
+        """Marks each option of an installer with what it goes with in this modlist (MT81): the plugins its own
+        conditions name and the masters of the plugins it installs, each as it stands in the load order. An option
+        whose every such plugin is active is "there"; the game's own plugins say nothing and are left out."""
+        memo = self.__dict__.setdefault("_installer_needs", {})
+        got = memo.get(rec["id"])
+        if got is None:
+            def masters_of(path: Path) -> list[str]:
+                try:
+                    return list(plugin.read(path).masters)
+                except (OSError, plugin.Unreadable):
+                    return []
+            try:
+                got = fomod.needs(self._installer_of(rec), Path(rec["raw"]), masters_of) if rec.get("installer") == "fomod" else {}
+            except (fomod.Unreadable, OSError):
+                got = {}
+            if len(memo) > 40:
+                memo.clear()
+            memo[rec["id"]] = got
+        m = self.model
+        for st in steps:
+            for g in st["groups"]:
+                for o in g["options"]:
+                    have, lack = [], []
+                    for name in got.get("%s.%d" % (g["key"], o["n"]), []):
+                        r = m.row(name) if m is not None else None
+                        if r is not None and r.source == instance.GAME:
+                            continue
+                        state = self._plugin_state(name).lower()
+                        if state == "missing" and m is not None:
+                            # Not in the load order, but a mod of the modlist that is disabled has it: said as that.
+                            f = instance.fold(name)
+                            held = next((x.name for x in m.instance.mods if x.kind == "mod" and any(instance.fold(p) == f for p in x.plugins)), "")
+                            if held:
+                                state = "disabled"
+                        (have if state == "active" else lack).append({"name": name, "state": state})
+                    if have or lack:
+                        o["goes_with"] = {"there": not lack, "have": [x["name"] for x in have], "lack": lack}
 
     def add_choose(self, body: dict) -> dict:
         """Builds the mod's folder from the answers, in the session's folder; it is then analysed like any other."""
@@ -1960,7 +2603,7 @@ class Api:
         if rec["state"] not in ("installer", "ready"):
             raise Bad("it is not ready to be answered")
         try:
-            v = fomod.view(self._installer_of(rec), picks, self._plugin_state)
+            v = fomod.view(self._installer_of(rec), picks, self._plugin_state, self._game())
             if v["problems"]:
                 raise Bad(" ".join(v["problems"]))
             d = Path(rec["dir"])
@@ -2083,6 +2726,36 @@ class Api:
         threading.Thread(target=self._unpack, args=(rec, src), name="unpack", daemon=True).start()
         return self._staged_public(rec)
 
+    def _prune_staged(self) -> int:
+        """ModTrap's unpacked copies of what is installed (MT81): the newest fifty are kept, for an Uninstall to put
+        the mod back on the Installer tool's list; the older ones are removed from ModTrap's work folder. The mods
+        themselves are in MO2 and are not touched; their Uninstall works without the copy. Archives that could not
+        be taken in are kept by the same count."""
+        gone = 0
+        for kind in ("installed", "failed"):
+            done = [r for r in self._staged.values() if r["state"] == kind]
+            if len(done) <= STAGED_KEPT:
+                continue
+
+            def when(r: dict) -> float:
+                try:
+                    return (Path(r["dir"]) / "staged.json").stat().st_mtime
+                except OSError:
+                    return 0.0
+            try:
+                base = self._incoming()
+            except (Bad, sessions.Refused):
+                return gone
+            for r in sorted(done, key=when)[:len(done) - STAGED_KEPT]:
+                d = Path(r["dir"])
+                if d.parent == base and re.fullmatch(r"[0-9a-f]{10}", d.name):
+                    shutil.rmtree(d, ignore_errors=True)
+                self._staged.pop(r["id"], None)
+                gone += 1
+        if gone:
+            log.info("add: ModTrap's own unpacked copies of %d older install(s) were removed from its work folder; the newest %d are kept", gone, STAGED_KEPT)
+        return gone
+
     def add_forget(self, body: dict) -> dict:
         """Takes an archive off the list and removes ModTrap's own copy of it. Nothing of the modlist is touched."""
         sid = body.get("id")
@@ -2153,7 +2826,8 @@ class Api:
                     for new_name, old_name in (j.get("updates") or {}).items():
                         if new_name in mods:
                             newer.setdefault(new_name, old_name)
-        key = (id(m), tuple(mods), tuple(r["id"] for r in ready), tuple(sorted(newer.items())), before)
+        # A record answered again is built anew, in another folder: what was read of the first build is not it (MT86).
+        key = (id(m), tuple(mods), tuple((r["id"], r.get("root") or "") for r in ready), tuple(sorted(newer.items())), before)
         with self._lock:
             started = key in self._adding
             if not started:
@@ -2164,7 +2838,8 @@ class Api:
 
             def work() -> None:
                 try:
-                    found = adding.analyse(m, mods, read=self._cache.read, staged=extra, auto=self.changes is not None, updates=newer, before=before)
+                    found = adding.analyse(m, mods, read=self._cache.read, staged=extra, auto=self.changes is not None, updates=newer, before=before,
+                                           seen_places=seen.load(self.store.dir(self.session.id)) if self.session is not None else None)
                     log.info("add: analysed %d mod(s): %s", len(found["mods"]), found["summary"])
                 except Exception as e:
                     log.warn("analysing the mods to add failed: %s", logbook.why(e))
@@ -2181,14 +2856,52 @@ class Api:
         return dict(got, looking=False, unpacking=busy, staged=status, gone=gone, added=added, records=rec)
 
     def job_state(self) -> dict:
-        if not self.job:
+        """The dry run in hand, without its result (WHY§159). The page asks for this at every round; the result of
+        a dry run of a mod half the list depends on is tens of megabytes, and sending and reading it every few
+        seconds froze the page for as long each time. `has_result` says that there is one: `job_result` gives it
+        once, without the records, and `job_file` one dependant's records when they are looked at."""
+        pub = self._job_whole()
+        if pub is None:
             return {"job": None}
-        out = self.job.public()
+        out = {k: v for k, v in pub.items() if k != "result"}
+        out["has_result"] = bool(pub.get("result"))
+        return {"job": out}
+
+    def _job_whole(self) -> dict | None:
+        """The dry run in hand with its result, for ModTrap's own use: never sent to the page as it is."""
+        if not self.job:
+            return None
+        out = dict(self.job.public())
         # The modlist has been read again since (a demaster, a Rescan, a change in MO2): the result describes the
         # modlist as it was, and a demaster needs a fresh one (WHY§61).
         out["stale"] = bool(out.get("state") == "done" and not out.get("past")
                             and getattr(self.job, "model", None) is not self.model)
-        return {"job": out}
+        return out
+
+    JOB_ITEMS = 400            # the records of one dependant that the page is given, and of each the elements
+    JOB_ELEMENTS = 40
+
+    def job_result(self) -> dict:
+        """The dry run's result for the page: every dependant with its counts and what would be done with it, and
+        without its records."""
+        pub = self.job.public() if self.job else None
+        res = pub.get("result") if pub else None
+        if not res:
+            return {"id": pub.get("id", "") if pub else "", "result": None}
+        files = [dict({k: v for k, v in f.items() if k != "items"}, item_count=len(f.get("items") or [])) for f in res.get("files", [])]
+        return {"id": pub.get("id", ""), "result": {"files": files, "not_loaded": res.get("not_loaded", []),
+                                                    "held_changed": res.get("held_changed", []), "missing": res.get("missing", [])}}
+
+    def job_file(self, name: str) -> dict:
+        """One dependant's records of the dry run in hand: the first `JOB_ITEMS`, each with its first elements."""
+        pub = self.job.public() if self.job else None
+        res = pub.get("result") if pub else None
+        f = next((x for x in (res or {}).get("files", []) if x.get("name") == name), None) if isinstance(name, str) else None
+        if f is None:
+            raise Bad("that plugin is not in the dry run at hand")
+        items = f.get("items") or []
+        return {"id": pub.get("id", ""), "name": f["name"], "count": len(items),
+                "items": [dict(it, elements=(it.get("elements") or [])[:self.JOB_ELEMENTS]) for it in items[:self.JOB_ITEMS]]}
 
     # --- answers ---------------------------------------------------------------------------------------------------
 
@@ -2211,8 +2924,10 @@ class Api:
 
     def _launch(self, cmd: list[str], cwd: str):
         """Starts MO2's command for a job. A MO2 that was not open before is then ModTrap's own for this run: it
-        closes by itself afterwards, and until it has, nothing asks the owner whether to close it (WHY§67)."""
+        closes by itself afterwards, and until it has, nothing asks the owner whether to close it (WHY§67). The MO2
+        plugin that fails after every run is switched off for it first, where Settings says so (MT92)."""
         if self.mo2()["state"] == "closed":
+            self._mo2_plugin_off()
             self._mo2_ours = True
         return self.launcher(cmd, cwd)
 
@@ -2342,7 +3057,7 @@ class Api:
             stage("probe", "Probe", "ModTrap", tasks, note or (pr.get("reason") or ""))
         # 2. The dry run.
         tasks = P.BOARD.tasks("dry")
-        job = self.job_state()["job"]
+        job = self._job_whole()
         dm = dm if dm is not None else ch.demaster_public() if ch is not None else {}
         in_hand = dm.get("state") in ("working", "verified", "installed") or bool(P.BOARD.tasks("change"))
         # A dry run of the modlist as it was (kept from an earlier start, or made before the modlist was read
@@ -2381,6 +3096,20 @@ class Api:
             tasks[0] = dict(tasks[0], state=P.YOURS if dm.get("mo2_closed") is False else P.WAITING,
                             note="MO2 is open: ModTrap closes it in the one go, or asks you" if dm.get("mo2_closed") is False else "")
         stage("install", "Put in place", "ModTrap", tasks)
+        # 6. The load order (MT104): every plugin the demaster in place touched, by the mod that gave it, with its
+        # place then and now.
+        stands = ch.places_public()
+        if stands is not None and stands["mods"]:
+            words = {"at its place": P.DONE, "moved": P.FAILED, "gone": P.SKIPPED, "unknown": P.SKIPPED}
+            tasks = []
+            for g in stands["mods"]:
+                worst = P.FAILED if any(p["state"] == "moved" and p["role"] != places.OUT for p in g["plugins"]) else \
+                    P.DONE if any(p["state"] == "at its place" for p in g["plugins"]) else P.SKIPPED
+                tasks.append({"key": "mod:" + g["mod"], "text": "“%s”: %d plugin(s)" % (g["mod"], len(g["plugins"])), "state": worst,
+                              "note": "; ".join(places.line(p) for p in g["plugins"][:40])})
+            stage("order", "Load order", "ModTrap", tasks,
+                  "%d plugin(s) do not stand where they stood: the Steps tab puts them back." % len(stands["moved"]) if stands["moved"] else
+                  "Each plugin's place when the demaster went in place, and now.")
         return out
 
     def state(self) -> dict:
@@ -2399,6 +3128,8 @@ class Api:
             if time.time() - when > 1.5:
                 seen = self.mo2()
                 self._mo2_seen = (time.time(), seen)
+                if seen.get("state") == "closed":
+                    self._mo2_plugin_back()                 # ModTrap's run is over: the plugin's switch as it was (MT92)
             out["mo2"] = seen
         else:
             out["mo2"] = None
@@ -2425,18 +3156,159 @@ class Api:
             real = [x for x in inst.mods if x.kind == "mod"]
             rows = list(m.plugins.values())
             out.update({
-                "game": inst.game_name, "profiles": list(inst.profiles),
+                "game": inst.game_name, "profiles": list(inst.profiles), "game_version": self._game_said(inst),
                 "mods": len(real), "mods_enabled": sum(x.enabled for x in real),
                 "separators": sum(x.kind == "separator" for x in inst.mods),
                 "plugins": sum(r.position is not None for r in rows), "plugins_active": sum(r.active for r in rows),
                 "unreadable": sum(bool(r.unreadable) and r.source is not None for r in rows),
                 "tools": self._tools(inst),
-                "notes": [logbook.mask(n) for n in inst.notes],
+                "notes": [logbook.mask(n) for n in inst.notes] + self._over_limit(m),
                 "issues": [{"plugin": i.plugin, "master": i.master, "what": i.what} for i in m.issues[:500]],
                 "issue_count": len(m.issues),
                 "scan": self.listscan_brief(m),
             })
         return out
+
+    def mo2_message_closed(self, image: str = "") -> None:
+        """MO2's own log, as it stands when ModTrap has closed the message MO2 stops at after a run (MT92, MO01§18).
+        The message cannot be read from outside MO2, and it does not say which of MO2's plugins failed; MO2's log
+        may. Its last part is kept with the session, once for a message, so that the session's file has it. Only
+        read: nothing of MO2's is changed. Never raises."""
+        try:
+            m, s = self.model, self.session
+            now = time.monotonic()
+            if m is None or s is None or (image and image.casefold() != dryrun.MO2_EXE.casefold()) or now - self._mo2_said_at < 20.0:
+                return
+            self._mo2_said_at = now
+            src = m.instance.root / "logs" / "mo_interface.log"
+            with open(src, "rb") as f:
+                f.seek(0, os.SEEK_END)
+                size = f.tell()
+                f.seek(max(0, size - MO2_LOG_KEPT))
+                raw = f.read(MO2_LOG_KEPT)
+            name = "mo_interface-%s.log" % time.strftime("%Y%m%d-%H%M%S")
+            keep = self.store.dir(s.id) / "tool-logs" / "MO2"
+            keep.mkdir(parents=True, exist_ok=True)
+            paths.write_atomic(keep / name, raw)
+            log.info("MO2's own log, as it stood when its message was closed, is kept with the session (tool-logs/MO2/%s, its last %d KB): "
+                     "it is where MO2 says which of its plugins failed", name, max(1, len(raw) // 1024))
+            self._mo2_plugin_learn(raw.decode("utf-8", "replace"), m.instance.root, self.store.dir(s.id))
+        except OSError as e:
+            log.info("MO2's own log could not be read after its message was closed: %s", logbook.why(e))
+        except Exception:
+            pass
+
+    # --- the MO2 plugin that fails after every run (MT92) --------------------------------------------------------------
+    FAILING = "mo2-failing-plugin.json"
+    SWITCHED = "mo2-plugin-switched.json"
+
+    def _mo2_plugin_learn(self, text: str, root: Path, sdir: Path) -> dict | None:
+        """Which MO2 plugin MO2's own log names after its "Failed to run": its file and line read, the plugin around
+        that line found by its name (`mo2plugin`). Kept with the session. Never raises."""
+        try:
+            at = mo2plugin.failing(text)
+            if at is None:
+                return None
+            got = mo2plugin.plugin_of(root / at["rel"], at["line"])
+            known = self._json_of(sdir / self.FAILING)
+            if got is None:
+                if not known:
+                    log.info("MO2's log names %s (line %d, %s) as what failed after the run; which of MO2's plugins that is could not be read from the file, "
+                             "so ModTrap closes the message after each run, as before", at["rel"], at["line"], at["function"])
+                return None
+            switch = got["master"] or got["name"]
+            rec = {"name": switch, "plugin": got["name"], "class": got["class"], "file": at["rel"], "line": at["line"],
+                   "function": at["function"], "when": time.strftime("%Y-%m-%dT%H:%M:%S")}
+            if not known or known.get("name") != switch:
+                log.info("MO2's log names the plugin that fails after every run: “%s”%s (%s, %s). %s", got["name"],
+                         ", which follows the switch of “%s”" % got["master"] if got["master"] else "", at["rel"], at["function"],
+                         "ModTrap switches it off for its own runs and back on afterwards, as Settings says" if self.settings().get("mo2_plugin_off") is not False
+                         else "Settings says to leave it as it is")
+            paths.write_atomic(sdir / self.FAILING, (json.dumps(rec, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
+            return rec
+        except Exception as e:
+            log.info("which MO2 plugin failed could not be read: %s", logbook.why(e))
+            return None
+
+    @staticmethod
+    def _json_of(path: Path) -> dict:
+        try:
+            with open(path, "rb") as f:
+                got = json.loads(f.read(1024 * 1024).decode("utf-8"))
+            return got if isinstance(got, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _mo2_plugin_off(self) -> str:
+        """Before ModTrap starts MO2 for a run: the failing plugin switched off in MO2's settings file, with a copy kept
+        first, where Settings says so and MO2 is closed. What it was is noted, to be put back after. Never raises."""
+        try:
+            m, s = self.model, self.session
+            if m is None or s is None or self.settings().get("mo2_plugin_off") is False:
+                return ""
+            sdir = self.store.dir(s.id)
+            rec = self._json_of(sdir / self.FAILING)
+            if not rec.get("name") or (sdir / self.SWITCHED).is_file() or self.mo2()["state"] != "closed":
+                return ""
+            root = m.instance.root
+            was = mo2plugin.enabled(root, rec["name"])
+            if was == "false":
+                return ""                                   # switched off already, by the owner
+            kept = mo2plugin.set_enabled(root, rec["name"], "false", sdir / "tool-settings")
+            paths.write_atomic(sdir / self.SWITCHED, (json.dumps({"name": rec["name"], "was": was, "root": str(root), "kept": kept,
+                                                                  "when": time.strftime("%Y-%m-%dT%H:%M:%S")}, ensure_ascii=False) + "\n").encode("utf-8"))
+            from . import history
+            history.History(sdir).add("mo2 settings changed", file=mo2plugin.INI, was="the MO2 plugin “%s” switched on" % rec["name"],
+                                      now="switched off for ModTrap's run", kept=kept,
+                                      why="it fails after every program MO2 starts by command, and MO2 then stops at “Failed to run” (MT92)")
+            log.info("the MO2 plugin “%s” is switched off for this run (it fails after every run started by command); it is switched back on "
+                     "once the run is over and MO2 has closed. A copy of MO2's settings file is kept (%s)", rec["name"], kept)
+            return rec["name"]
+        except Exception as e:
+            log.warn("the MO2 plugin that fails after every run could not be switched off: %s; ModTrap closes its message after the run, as before", logbook.why(e))
+            return ""
+
+    def _mo2_plugin_back(self) -> None:
+        """The failing plugin's switch put back as it was, once ModTrap's run is over and no MO2 is running (also at a
+        later start of ModTrap, after one that was ended in between). Never raises."""
+        try:
+            s = self.session
+            if s is None:
+                return
+            sdir = self.store.dir(s.id)
+            if not (sdir / self.SWITCHED).is_file():
+                return
+            if self.in_hand() or self.running(dryrun.MO2_EXE) is not False:
+                return
+            rec = self._json_of(sdir / self.SWITCHED)
+            root = Path(rec.get("root") or "")
+            if rec.get("name") and (root / mo2plugin.INI).is_file():
+                if mo2plugin.enabled(root, rec["name"]) == "false":
+                    mo2plugin.set_enabled(root, rec["name"], rec.get("was"), None)
+                from . import history
+                history.History(sdir).add("mo2 settings changed", file=mo2plugin.INI, was="the MO2 plugin “%s” switched off for ModTrap's run" % rec["name"],
+                                          now="put back as it was" + (" (named on)" if rec.get("was") == "true" else " (MO2's own default: on)"),
+                                          why="ModTrap's run is over (MT92)")
+                log.info("the MO2 plugin “%s” is switched back on, as it was before ModTrap's run", rec["name"])
+            (sdir / self.SWITCHED).unlink()
+        except Exception as e:
+            log.warn("the MO2 plugin ModTrap switched off could not be switched back on yet: %s", logbook.why(e))
+
+    def _over_limit(self, m: model.Model) -> list[str]:
+        """A modlist with more active plugins than the game loads says so for as long as it has them (MT102): an
+        install at the limit is a warning, and the warning stays in sight until room is made. Counted once for
+        each reading of the modlist."""
+        kept = self.__dict__.get("_limit_seen")
+        if kept is None or kept[0] is not m:
+            rows = [r for r in m.plugins.values() if r.active and r.source is not None and r.position is not None]
+            light = sum(1 for r in rows if adding.is_light(r.kind))
+            said = []
+            for n, most, word in ((len(rows) - light, adding.FULL_SLOTS, "full"), (light, adding.LIGHT_SLOTS, "light")):
+                if n > most:
+                    said.append("%d %s plugins are active, and the game loads %d at most: make room before the game is started "
+                                "(disable a plugin you do not need, or flag one light)." % (n, word, most))
+            kept = self._limit_seen = (m, said)
+        return list(kept[1])
 
     def settings(self) -> dict:
         kept = paths.load_settings().get("options")
@@ -2594,12 +3466,18 @@ class Api:
             return 200, self.mod(query.get("name", ""))
         if path == "/api/job":
             return 200, self.job_state()
+        if path == "/api/job/result":
+            return 200, self.job_result()
+        if path == "/api/job/file":
+            return 200, self.job_file(query.get("name", ""))
         if path == "/api/tools/made":
             return 200, self.tools_made()
         if path == "/api/tools/scan":
             return 200, self.scanner()
         if path == "/api/updates":
             return 200, self.updates_state()
+        if path == "/api/updates/live":
+            return 200, self.updating.live(self._need(), stage=self.updater.arrived if self.changes is not None and self.session is not None else None)
         if path == "/api/updater":
             return 200, self.updater.state()
         if path == "/api/installed":
@@ -2636,6 +3514,14 @@ class Api:
                       % (VERSION, " (they are version %s now)" % on_disk if on_disk and on_disk != VERSION else ""))
         if path in LAUNCHES_MO2 and self.model is not None and self.mo2().get("other"):
             raise Bad(OTHER_MO2)
+        if path in LAUNCHES_MO2 and path != "/api/mo2/open" and self.model is not None:
+            # A MO2 that ModTrap's own last run started may still stand at its end-of-run message (MO01§9). A new
+            # command would be handed to it (WHY§162): the program then starts late, under a MO2 that is leaving,
+            # and the run that asked for it has given up by then. So that MO2 is seen out first: its message is
+            # closed, it is asked to close, and nothing is started while it stays.
+            st = self.mo2()
+            if st["state"] == "open" and st.get("ours") and not self.wait_mo2_gone(seconds=STALE_MO2_WAIT):
+                raise Bad(STALE_MO2)
         if path == "/api/settings":
             return 200, self.settings_set(body), None
         if path.startswith("/api/updates/"):
@@ -2670,6 +3556,10 @@ class Api:
             return 200, self.locate(body), None
         if path == "/api/dryrun/plan":
             return 200, self.dry_plan(body), None
+        if path == "/api/steps/judged":
+            return 200, self.steps_judged(body), None
+        if path == "/api/dryrun/decide":
+            return 200, self.dryrun_decide(body), None
         if path == "/api/dryrun/start":
             return 200, self.dry_start(body), None
         if path == "/api/browse":
@@ -2686,6 +3576,18 @@ class Api:
             return 200, self.add(body), None
         if path == "/api/add/resolve":
             return 200, self.add_resolve(body), None
+        if path == "/api/mod/folder":
+            return 200, self.mod_folder(body), None
+        if path == "/api/page/slow":
+            return 200, self.page_slow(body), None
+        if path == "/api/wait":
+            return 200, self.wait(body), None
+        if path == "/api/transfer/open":
+            return 200, self.transfer_open(body), None
+        if path == "/api/transfer":
+            return 200, self.transfer_state(body), None
+        if path == "/api/transfer/take":
+            return 200, self.transfer_take(body), None
         if path == "/api/add/take":
             return 200, self.add_take(body), None
         if path == "/api/add/forget":
@@ -2696,6 +3598,8 @@ class Api:
             return 200, self.add_propose(body), None
         if path == "/api/add/status":
             return 200, self.add_status(body), None
+        if path == "/api/add/installer/image":
+            return 200, self.add_installer_image(body), None
         if path == "/api/add/installer":
             return 200, self.add_installer(body), None
         if path == "/api/add/choose":

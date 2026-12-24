@@ -159,6 +159,42 @@ class DemasterTests(unittest.TestCase):
         self.assertEqual(self.tree(), before)
         self.assertEqual(history.History(self.session).all()[-1]["kind"], "reverted")
 
+    def test_a_mod_that_only_gives_another_copy_of_the_mods_plugin_is_disabled_with_it(self):
+        """MT95: a mod whose only plugin is another copy of a ticked mod's plugin cannot be ticked where its copy
+        loses, and left enabled its copy would step in and keep the plugin in the game. The demaster disables it
+        with the ticked mods; one that gives other plugins besides is left, and the plan says so. Revert puts
+        all of it back."""
+        from modtrap import plugin
+        b = plugin.build
+        fx.write(self.root / "mods" / "Bramble Base" / "Bramble.esp", b(("Skyrim.esm",)))
+        fx.write(self.root / "mods" / "Bramble Base" / "textures" / "base.dds", b"x")
+        fx.write(self.root / "mods" / "Bramble Extras" / "Bramble.esp", b(("Skyrim.esm",)))
+        fx.write(self.root / "mods" / "Bramble Extras" / "Extras.esp", b(("Skyrim.esm",)))
+        pdir = self.root / "profiles" / "Default"
+        lines = (pdir / "modlist.txt").read_bytes()
+        self.assertIn(b"+Bramble\r\n", lines)
+        (pdir / "modlist.txt").write_bytes(lines.replace(b"+Bramble\r\n", b"+Bramble\r\n+Bramble Base\r\n+Bramble Extras\r\n"))
+        for n in ("loadorder.txt", "plugins.txt"):
+            (pdir / n).write_bytes((pdir / n).read_bytes() + (b"*" if n == "plugins.txt" else b"") + b"Extras.esp\r\n")
+        self.m = model.build(instance.load(self.root))
+        row = self.m.row("Bramble.esp")
+        self.assertEqual((row.source, sorted(row.also_in)), ("Bramble", ["Bramble Base", "Bramble Extras"]))
+        before = self.tree()
+        d = self.job()
+        self.assertEqual(d.plan.also_mods, ["Bramble Base"])
+        self.assertTrue(any(n.startswith("Bramble Extras also gives Bramble.esp, and other plugins besides: it stays enabled") for n in d.plan.notes), d.plan.notes)
+        d.make_safe()
+        d.run_xedit()
+        d.verify()
+        done = d.install()
+        self.assertEqual(done["disabled"], ["Bramble - Lantern Patch", "Bramble", "Bramble Base"])
+        inst = instance.load(self.root)
+        self.assertEqual([inst.mod(n).enabled for n in ("Bramble", "Bramble Base", "Bramble Extras")], [False, False, True])
+        ev = next(e for e in history.History(self.session).all() if e["kind"] == "mod disabled" and e["mod"] == "Bramble Base")
+        self.assertEqual(ev["why"], "it gives another copy of a plugin of the mod (Bramble.esp), and no other plugin")
+        d.revert()
+        self.assertEqual(self.tree(), before)
+
     def test_mo2_open_refuses_before_anything_is_written(self):
         before = self.tree()
         d = self.job(closed=False)

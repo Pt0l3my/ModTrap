@@ -3,17 +3,41 @@
 
 const TOKEN = document.body.dataset.token;
 const $ = (id) => document.getElementById(id);
+
+// A write that changes nothing is not made (WHY§164). Every round the page says again what its header and its
+// buttons say; set to the text it already has, an element's text is still taken out and put in anew, and on a
+// page of a hundred thousand elements a browser may then lay out far more than the one line. Here, once, for
+// every place that sets a text: where the element holds nothing but that very text, it is left as it is.
+(() => {
+  const d = Object.getOwnPropertyDescriptor(Node.prototype, "textContent");
+  if (!d || !d.get || !d.set) return;
+  Object.defineProperty(Node.prototype, "textContent", { configurable: true, enumerable: d.enumerable, get: d.get,
+    set(v) {
+      if (this.nodeType === 1) {
+        const text = v == null ? "" : String(v), kids = this.childNodes;
+        if (kids.length === 0 ? text === "" : kids.length === 1 && kids[0].nodeType === 3 && kids[0].data === text) return;
+      }
+      d.set.call(this, v);
+    } });
+})();
+// The same for a place that is built anew from what the server said: is that still what it shows? `key` is
+// whatever the building depends on; the element remembers the key it was last built for.
+function fresh(elem, key) {
+  if (elem.__shown === key) return false;
+  elem.__shown = key;
+  return true;
+}
 const state = { status: "none", mods: [], plugins: [], picked: new Set(), logAfter: 0, loaded: "", details: new Map() };
 
 // What changes MO2's lists must find MO2 closed: an open MO2 holds them in memory and writes its own back.
-const NEEDS_MO2_CLOSED = new Set(["/api/updater/revert", "/api/demaster/install", "/api/demaster/revert",
+const NEEDS_MO2_CLOSED = new Set(["/api/updater/revert", "/api/demaster/install", "/api/demaster/revert", "/api/demaster/purge",
   "/api/probe/start", "/api/probe/cleanup"]);
 
 // A change made at once to MO2's lists or its mods folder (a tick, a move, a rename, an install, an uninstall, an
 // undo) is not begun while this modlist's MO2 is open (MT71): MO2 holds its lists in memory and writes its own back.
 // ModTrap does not close MO2 for these; the chip at the top does. (The server refuses them too, whatever the page does.)
-const NEEDS_MO2_FREE = new Set(["/api/separator/add", "/api/list/set", "/api/list/move", "/api/list/rename", "/api/list/uninstall", "/api/list/undo",
-  "/api/list/plugins/set", "/api/list/plugins/move", "/api/list/plugins/group", "/api/add/run", "/api/add/revert"]);
+const NEEDS_MO2_FREE = new Set(["/api/demaster/places", "/api/separator/add", "/api/list/set", "/api/list/move", "/api/list/rename", "/api/list/uninstall", "/api/list/undo",
+  "/api/list/plugins/set", "/api/list/plugins/move", "/api/list/plugins/group", "/api/add/run", "/api/add/revert", "/api/transfer/place"]);
 const MO2_OPEN = "MO2 is open on this modlist. It keeps its lists in memory and writes its own back over a change, so ModTrap changes nothing in them now. Close MO2 first: the chip “MO2 is open” at the top does it.";
 const mo2Open = () => !!(state.mo2 && state.mo2.state === "open" && !state.mo2.ours);
 const canChange = () => !!state.changes && !mo2Open();
@@ -40,6 +64,16 @@ document.addEventListener("freeze", () => lastWord("asleep"));
 // ModTrap's worker in the browser: it keeps one small page, which offers to start ModTrap when it is not running.
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => { /* a browser that keeps none: its own error page shows instead */ });
 
+// The page's round (MT101, WHY§170). While nothing is going on, the page asks ModTrap nothing by the clock: one
+// question waits there until what a round would be told has changed, and the round is made then. A round is also
+// made when something was done on the page. `ROUND_OWN` are the round's own questions, which are no such doing.
+const round = { mark: "", stop: null, nudged: false, quick: 0, last: 0, calm: 0 };
+const ROUND_OWN = new Set(["/api/wait", "/api/steps", "/api/add", "/api/add/status", "/api/page/slow", "/api/transfer", "/api/session/ui"]);
+function roundNudge() {
+  round.nudged = true;
+  if (round.stop) round.stop.abort();
+}
+
 async function call(path, body) {
   const opt = { headers: { "X-ModTrap-Token": TOKEN, "X-ModTrap-Page": PAGE_MARK } };
   if (body !== undefined) {
@@ -49,6 +83,7 @@ async function call(path, body) {
   }
   const r = await fetch(path, opt);
   const data = await r.json().catch(() => ({}));
+  if (body !== undefined && !ROUND_OWN.has(path)) roundNudge();       // something was done: the round is not waited for
   if (r.status === 403 && data.error === "no token") {
     // Another start of ModTrap answers at this address now (WHY§68): this page belongs to the one that closed.
     let last = 0;
@@ -181,7 +216,7 @@ function el(tag, attrs, ...kids) {
 // ModTrap's own reading and scanning (WHY§92). While any of it goes, nothing that changes the modlist or starts a
 // program can be begun: the buttons that would are greyed and do nothing, and the header says what ModTrap is at.
 // The server refuses the same starts; the one go waits and takes its step again.
-const GATED = /^(Dry run through xEdit|Start the dry run|Demaster Selected|Demaster what is left|Go ahead|Put them in place|Put them back in place|Revert|Uninstall|Start it through MO2|Start the tools one after another|Run the probe|Remove the test mods|Install mod$|Update mod$|Manual placement|OK, install it there|Retire ModTrap|Check through xEdit|Check again through xEdit)/;
+const GATED = /^(Run the tools again|Dry run through xEdit|Start the dry run|Demaster Selected|Demaster what is left|Go ahead|Put them in place|Put them back in place|Revert|Uninstall|Start it through MO2|Start the tools one after another|Run the probe|Remove the test mods|Install mod$|Update mod$|Manual placement|OK, install it there|Retire ModTrap|Check through xEdit|Check again through xEdit)/;
 function settled() { return state.status === "ready" && !(state.working || []).length; }
 function atWork() {
   if (state.status === "reading") return "reading the modlist";
@@ -195,7 +230,8 @@ function showWork() {
   if (!chip) return;
   chip.hidden = !open;
   chip.className = "chip " + (busy ? "work" : "good");
-  chip.replaceChildren(...(busy ? [el("span", { class: "spinner small", "aria-hidden": "true" }), " ModTrap is " + atWork() + "…"] : ["ModTrap is ready"]));
+  if (fresh(chip, busy ? atWork() : ""))
+    chip.replaceChildren(...(busy ? [el("span", { class: "spinner small", "aria-hidden": "true" }), " ModTrap is " + atWork() + "…"] : ["ModTrap is ready"]));
   chip.title = busy ? "Until this has finished, the buttons that change the modlist or start a program are greyed." : "ModTrap has finished reading and scanning: everything can be started.";
 }
 // The buttons that change MO2's lists at once: stopped, with a word, while this modlist's MO2 is open (MT71).
@@ -304,7 +340,7 @@ const SETTING_TEXT = [
   ["auto_go", "After the dry run, go ahead without asking", "When the plan leaves nothing to you, the demaster goes on by itself: no “Go ahead” to press. If anything is left to you, or a plugin cannot be demastered, it still stops and asks. Off: it always shows the plan and waits."],
   ["follow", "Show the Process tab when a demaster starts", "“Demaster Selected” takes you to the Process tab, where each stage and task is shown as it happens."],
   ["close_mo2", "Close this modlist's MO2 without asking", "Some steps change MO2's lists and need MO2 closed (putting a demaster in place, Revert, adding a mod). On: ModTrap asks MO2 to close, as a click on its X does, without asking you first. It never ends MO2 by force. The one go closes MO2 for its last step either way: its plan says so."],
-  ["open_mo2_after", "Open MO2 again when a demaster is in place", "Starts this modlist's MO2 once the demaster is in place, so that you can look at the result."],
+  ["open_mo2_after", "Open MO2 again when a demaster is in place", "Starts this modlist's MO2 once the demaster is in place and its tools have run, so that you can look at the result. Nothing is to be done in MO2 for ModTrap; while it is open ModTrap changes nothing in its lists. Not opened while a plugin is still left to you."],
   ["retire_copies", "After a tool's run, retire ModTrap's copy of a plugin the tool made anew", "ModTrap keeps demastered copies in a mod of its own, above the originals. When a tool you start from ModTrap makes such a plugin anew without the mod, ModTrap's copy would hide the new one. On: ModTrap moves its copy into the job's folder by itself (kept, not deleted). Off: it tells you on the Selection tab and waits for the button."],
   ["auto_tools", "After the demaster, start the tools that are to run again, one after another", "Once the demaster is in place, ModTrap starts each tool its steps name (through MO2, as the step's own button does) as soon as the one before it has closed, and the tool's step is done once ModTrap has seen the tool write its output. You still work each tool yourself: press its own Run or Patch button, then close it. A tool that closes without writing anything stops the row. With “go ahead without asking” on as well, one press of “Demaster Selected” carries the whole demaster through to the play test."],
   ["tools_self", "Let a tool that can do so run and close by itself", "Some tools have switches of their own to do their work and close without being touched; ModTrap knows these from the tool's own source, tool by tool (so far: Pandora, which then builds for the mods ticked in it when it was last used). On: ModTrap starts such a tool with those switches, beside the arguments MO2 has for it, and the tool's step is done once it has written its output. Synthesis has no such switch, only its run button: ModTrap presses that button once Synthesis has it ready (never while it is greyed), and asks the window to close when Synthesis's own log says the run has finished; if the press does not start a run, Synthesis stays open and is yours. Off: every tool is started as MO2's Run button starts it, and is yours to work and close. A tool without such switches is always yours to work."],
@@ -313,7 +349,8 @@ const SETTING_TEXT = [
   ["updates_at_launch", "Look for updates when ModTrap starts", "Asks Nexus and GitHub whether the modlist's mods have newer files, once at each start (Updater list). It asks only those two, reads the answers and changes nothing. No key is needed. Off: only when you press “Scan for updates”."],
   ["site_window", "Open a site's page for a download in a small window, not a tab", "Where ModTrap cannot fetch a file itself, it opens the mod's page for you to press its download button. Off: the page opens as a new tab. On: it opens in a small window beside ModTrap. Either way the browser puts it in front: a page has no way to open a tab behind itself. To open it behind ModTrap's tab, press the update button with Ctrl held, or with the middle mouse button: that is the browser's own doing, and such a tab ModTrap cannot close."],
   ["site_window_closes", "Close the site's page when the download is here", "On: when the file is whole and taken, or the waiting ends, ModTrap closes the tab or window it opened for the download, and your browser returns to ModTrap. For that the site's page stays tied to ModTrap's tab, and a page that is tied can send the tab that opened it to another address; so this is done only for Nexus, GitHub and LoversLab, and while such a page is open your browser asks before ModTrap's tab goes anywhere. Off: the page is cut loose from ModTrap before it loads, and you close it yourself."],
-  ["install_on_drop", "Install a dropped mod by itself", "Off: a mod's archive dropped on the Installer tool is unpacked and read, ModTrap shows what it overwrites and the tools that have to do with it, and one press on “Install mod” installs it. On: it is installed as soon as it is read, with no press; with “Always place a new mod by hand”, ModTrap takes you to the Mods tab to choose its place instead. It waits where the mod's installer asks which parts to install, and stops, saying why, where something the mod needs is missing."],
+  ["update_removes_old", "Also remove the old version after an update", "Off: after an update the older version stays in the modlist, disabled, right before the newer one. On: once the newer version is installed, enabled and checked, the older one is disabled and then uninstalled, as “Uninstall” in a mod's menu does: its line leaves MO2's list and its folder is moved, whole, into ModTrap's own folder beside MO2's mods folder. Nothing is deleted; “Uninstall” on the update puts the older version back as it was. It holds for every update: from the Updater, by “Manual update…”, and for a file dropped on a mod that is in the modlist already. An older version that another profile has enabled is left where it is, and ModTrap says so."],
+  ["install_on_drop", "Install a dropped mod by itself", "On: a mod's archive dropped on the Installer tool is installed in one run, as one dropped on the mods' list is: unpacked, read, installed and checked, shown stage by stage in a box. It stops only for what is yours to say: the mod's name, its installer's questions, its place where “Always place a new mod by hand” is on, and something the mod needs that is not there. Off: the archive is unpacked and read, ModTrap shows what it overwrites and the tools that have to do with it, and one press on “Install mod” installs it."],
   ["ask_name", "Ask for a mod's name at every install and update", "A mod is named by its title and its version, as in “Example Mod 1.2”: the title from the file's name (for an update, the name of the mod it replaces, without that mod's version), the version from what the mod's site says of the file, else from the file's name, else from a file inside it. On: before a mod is installed or updated, a box shows that name for you to change or keep; Enter keeps it. Off: the name is given without asking; the pen beside a mod on the Installer tool still changes it."],
   ["quit_with_page", "Close ModTrap when its page is closed", "ModTrap has no window, so its page is all there is of it. On: when the last tab with ModTrap's page is closed (or its browser is), ModTrap saves its session and closes, a few seconds later; a page only loaded anew is back before that. It never closes in the middle of a job, a tool's run or a scan: it waits for that to end. A browser that is ended without a word is noticed after four minutes. Off: ModTrap runs until “Quit”."],
   ["start_from_page", "Let ModTrap's page start ModTrap", "When ModTrap has closed and your browser brings its tab back, a small page ModTrap left in the browser shows instead and starts ModTrap again; then you are back where you were. For that, ModTrap enters one kind of link (modtrap:) for your Windows account, which starts this ModTrap.exe. Your browser asks before it opens such a link; you can let it remember the answer for this page. The link carries nothing: whatever it says, ModTrap is started the one same way, as a double-click does. Off: the entry is taken out again, and the page only tells you to start ModTrap.exe yourself."],
@@ -322,7 +359,11 @@ const SETTING_TEXT = [
   ["manual_placement", "Always place a new mod by hand", "Off: “Install mod” puts a new mod last (before what the modlist's tools made) with one press, and tells what it overwrites there. On: “Install mod” takes you to the Mods tab instead, where you click between two mods to choose its place; ModTrap shows what the mod overwrites at that place and installs it there on your OK. An update always takes the older version's place."],
   ["stay_on_tab", "Stay on ModTrap's tab when a site's page is opened", "A browser always puts a new tab in front, and a page cannot change that. On: ModTrap's program takes the browser straight back to ModTrap's tab, with the browser's own key for the tab before (Ctrl+Page Up), pressed only when the window in front is your browser's; the site's page stays open in its tab behind. Off: you stay on the site's page. Windows only."],
   ["downloads_move", "Move a mod's download from the browser's folder into ModTrap's downloads folder", "A file you download for an update in your browser lands in the browser's Downloads folder. On: ModTrap moves it into its own downloads folder (see the Downloads tab), where it is kept with where it came from and found again instead of being downloaded twice. Off: ModTrap copies it there and leaves yours where it is. A file in MO2's own downloads folder is always used from there and never moved."],
-  ["mo2_leave_alone", "When a tool's compiler crashes inside MO2, have MO2 leave the compiler alone", "MO2 hooks every program a tool starts, so that it sees the modlist's files. Synthesis starts the C# compiler to build its patchers; the compiler reads nothing of the modlist, and on some PCs it crashes when hooked. MO2 has its own list of programs it leaves alone (Settings, Workarounds, Executables Blacklist). On: when Synthesis's own log shows the compiler crashing, ModTrap adds the compiler (csc.exe and VBCSCompiler.dll) to that list in MO2's settings file, with MO2 closed and a copy of the file kept with the session, and the row of tools starts Synthesis once more. Off: ModTrap only says so."],
+  ["settings_tidy", "After a demaster, take out of other mods' settings files what was only there for the mod", "Settings files of other mods can name a plugin of the mod you took out. Most such lines need nothing done. Two kinds ModTrap can deal with itself: a section headed by the plugin's name (it goes, with the lines under it), and the part of a distributor's line that leaves the mod's things out (that part goes, the rest of the line stays). On: ModTrap does both by itself once the demaster is in place. Off: the Steps tab offers a button for each file. Either way a copy of the file as it was is kept with the demaster, its Revert puts the file back, and the History has it. A file a tool makes (in its output mod) is left to the tool's next run; a file in the game's own folder is never changed; a line ModTrap does not know the meaning of is taken out only when you press its button."],
+  ["tidy_lists", "Before a tool is started, take plugins without a file off MO2's plugin lists", "When a mod is disabled, its plugins stay named in MO2's two plugin lists until MO2 next writes them, and a MO2 started for one run does not always get to. A tool that reads the list (Synthesis does) then refuses to run: “Load order had mods that were missing”. With this on, ModTrap takes those lines off both lists before it starts a tool, as MO2 itself does: only with MO2 closed, as one change in the History with its Undo. Nothing else in the lists is touched."],
+  ["mo2_plugin_off", "Switch off the MO2 plugin that raises “Failed to run”, for ModTrap's runs only", "After every program ModTrap starts through MO2, one of the modlist's own MO2 plugins can fail, and MO2 stops at a message “Failed to run”. MO2's own log names that plugin. On: ModTrap switches it off just before each of its own runs, in MO2's settings file with a copy of the file kept first, and back on as it was once the run is over and MO2 has closed; every change is in the History. Off: the plugin is left as it is, and ModTrap closes the message after each run, as before. Your own use of MO2 keeps the plugin as you have it."],
+  ["mo2_leave_alone", "Have MO2 leave alone the compiler that crashes inside it", "MO2 hooks every program a tool starts, so that it sees the modlist's files. Synthesis starts the C# compiler to build its patchers; the compiler reads nothing of the modlist, and on some PCs it crashes when hooked. MO2 has its own list of programs it leaves alone (Settings, Workarounds, Executables Blacklist). On: before Synthesis is started, ModTrap adds the compiler (csc.exe and VBCSCompiler.dll) to that list in MO2's settings file if it is not on it, with MO2 closed and a copy of the file kept with the session: before the first start too, so that the first run in a modlist new to this PC does not fail for it. Off: ModTrap changes nothing, and says so when Synthesis's own log shows the compiler crashing."],
+  ["conditions_out", "Take conditions that test the mod out", "A plugin that stays can hold a condition that tests a thing of the mod: a line of dialogue said only while a value of the mod is set, an effect only for the mod's people. On: such a condition is taken out with the demaster, where that can be done without joining the other conditions differently; what it stood on is then said or done whenever its other conditions hold, and the plan names every kind taken out. Off: where ModTrap cannot show that nothing changes by it, the plugin is left to you, with a button for each kind. Takes effect at the next dry run."],
   ["script_props", "Take script properties that point at the mod out", "A script on another plugin's record can point at a record of the mod. On: that property is taken out, as a list entry is; the script then finds nothing there. Off: such a plugin is left to you, and the mod stays enabled until you have dealt with it. Takes effect at the next dry run."],
 ];
 function renderSettings() {
@@ -482,14 +523,17 @@ document.addEventListener("scroll", closeMenu, true);
 
 // The menu of one mod (WHY§103), on the Mods tab and on the Updater list.
 async function sourceLink(mod, now) {
-  const text = "A source link for “" + mod + "”\n\nThe web address the mod comes from: its page at Nexus, its GitHub repository, or any other page. With a Nexus or GitHub address ModTrap can ask whether a newer file is out; any other address is kept for you to open."
+  const text = "A source link for “" + mod + "”\n\nThe web address the mod comes from: its page at Nexus, its GitHub repository, or any other page. With a Nexus or GitHub address ModTrap asks at once whether a newer file is out; any other address is kept for you to open."
+    + "\n\nAny page of the mod will do, as your browser shows it: the Files or Posts tab of its Nexus page, the Releases page of its repository. The page of one GitHub release also tells ModTrap that this release is the one installed."
     + "\n\nModTrap keeps the link in its own folder. The mod's own files are not touched.";
   const url = await modalBox(text, { input: now || "", yes: "Keep the link", no: "Cancel" });
   if (url === null) return;
   if (!url.trim() && !now) return;
   try {
-    await api("/api/updates/link", { mod, url: url.trim() });
-    toast(url.trim() ? "The source link is kept." : "The source link is forgotten.");
+    const got = await api("/api/updates/link", { mod, url: url.trim() });
+    const site = got.kind === "nexus" ? "Nexus" : "GitHub";
+    toast(!url.trim() ? "The source link is forgotten."
+      : "The source link is kept: " + (got.what || "a web address") + "." + (got.asking === "now" ? " Asking " + site + " about it now…" : got.asking === "after" ? " " + site + " is asked about it when the scan that is going has finished." : ""));
     state.upSig = "";
     await loadUpdates();
   } catch (e) { toast(e.message); }
@@ -546,6 +590,71 @@ function uninstallMods(names) {
     } catch (e) { toast(e.message); return false; }
   });
 }
+// A kind of condition a dry run left to the owner in one plugin (MT96): what it says, and one button to have it
+// taken out with the rest of the demaster, or left as it is again. `choices` are the plugin's, from the dry run.
+function choiceBox(plugin, choices) {
+  if (!(choices || []).length) return null;
+  const rows = choices.map((c) => {
+    if (c.standing) return el("li", {}, el("b", { text: plural(c.records, c.signature + " record") + (c.part ? ", in “" + c.part + "”" : "") + ": " }), "this plugin added the condition ", el("span", { class: "mono", text: c.words }), ". ",
+      el("span", { class: "tag good", text: "taken out with the demaster, as your setting says" }));
+    const b = el("button", { type: "button", class: c.taken ? "" : "primary", text: c.taken ? "Leave them as they are after all" : "Take this condition out of " + plural(c.records, "record"),
+      title: c.taken ? "The condition stays in these records, and the plugin stays left to you" : "With the rest of the demaster, on a copy: the original plugin is not changed, and Revert puts everything back" });
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      try {
+        const got = await api("/api/dryrun/decide", { plugin, key: c.key, take: !c.taken });
+        toast(c.taken ? "Left as they are." : got.reading === "can be demastered" ? "“" + plugin + "” can now be demastered with the rest: press “Demaster Selected”." : "Noted. “" + plugin + "” still has " + got.needs_you + " that need you.");
+      } catch (e) { toast(e.message); }
+      state.stepsText = ""; state.stepsKey = ""; state.jobSeen = ""; state.jobResultFor = ""; state.dmPlan = null; state.processText = "";
+      tick();
+    });
+    return el("li", {}, el("b", { text: plural(c.records, c.signature + " record") + (c.part ? ", in “" + c.part + "”" : "") + ": " }), "this plugin added the condition ", el("span", { class: "mono", text: c.words }), ". ",
+      c.taken ? el("span", { class: "tag good", text: "taken out, by your word" }) : null, " ", b);
+  });
+  if (choices.every((c) => c.standing)) return el("div", { class: "look fixbox" },
+    el("p", {}, el("b", { text: "Conditions that test the mod: " }), "taken out with the demaster, as your setting says (Settings, “Take conditions that test the mod out”). What they stood on is then said or done whenever its other conditions hold."),
+    el("ul", {}, ...rows));
+  return el("div", { class: "look fixbox" },
+    el("p", {}, el("b", { text: "Yours to decide: " }), "a condition that tests a thing of the mod cannot stay in the plugin once the mod is gone. Taken out, what it stood on (a line of dialogue, an effect, a perk) is said or done whenever its other conditions hold, as if the mod's test had passed. If these were meant only for the mod, they will then show without it; leave them, and the plugin stays yours to edit in xEdit."),
+    el("ul", {}, ...rows));
+}
+// "Update all" (MT94): the mods among these with a newer file out are put in the Updater's queue, which begins their
+// updates one after another and shows each on the Updater tool. `rows` are rows of the Updater list.
+const upOut = (r) => !!r && r.state === "update" && !!r.get;
+async function updateAll(rows, where) {
+  const out = rows.filter(upOut).sort((a, b) => a.priority - b.priority);
+  if (!out.length) { toast("None of them has a newer file out, by the last asking."); return; }
+  if (!state.changes) { toast("ModTrap updates a mod only when it is started with its switch for changes."); return; }
+  const names = out.map((r) => r.mod);
+  const some = names.slice(0, 12).map((n) => "“" + n + "”").join(", ") + (names.length > 12 ? " and " + (names.length - 12) + " more" : "");
+  const ok = await modalBox("Update " + (names.length === 1 ? "this mod" : "these " + names.length + " mods") + (where ? " " + where : "") + ", one after another?\n\n" + some + "\n\n" +
+    "The Updater tool takes them in the modlist's order: the next begins when the one before it has ended, or waits for something only you can give (an installer's questions). Each newer version gets the name ModTrap gives it, the version you have stays under its own name, disabled, and each update has its own “Uninstall” there.\n\n" +
+    "Where a site gives its file only to your browser (Nexus without a Premium key), its page has to be opened for your press on its download button: one mod at a time. ModTrap tries to open each page itself; if your browser stops that, the mod's row on the Updater tool has the button, or allow pop-ups for ModTrap's page once.",
+    { yes: names.length === 1 ? "Update it" : "Update them", no: "Cancel", wide: true });
+  if (!ok) return;
+  try {
+    const got = await api("/api/updater/queue", { mods: names });
+    toast(got.queued.length ? plural(got.queued.length, "update") + " in the queue." + (got.passed.length ? " " + got.passed.length + " passed over: in the queue or going already." : "") : "They are in the queue or going already.");
+  } catch (e) { toast(e.message); return; }
+  state.msel = new Set();
+  showTab("updater");
+  pollUpdater(true);
+  state.upSig = "";
+}
+// A separator's menu on the Updater list.
+async function upSepMenu(ev, name, rows) {
+  ev.preventDefault();
+  const x = ev.clientX, y = ev.clientY;
+  const out = rows.filter(upOut), askable = rows.filter((u) => u.host === "nexus" || u.host === "github").map((u) => u.mod);
+  const folded = state.upCollapsed.has(name);
+  menuAt(x, y, bare(name), [
+    { text: "Update all under it" + (out.length ? " (" + out.length + ")" : ""), off: !out.length || !canChange(), note: !canChange() ? whyNot() : out.length ? "Each mod under this separator with a newer file out, one after another, on the Updater tool" : "No mod under it has a newer file out, by the last asking", run: () => updateAll(rows, "under “" + bare(name) + "”") },
+    askable.length ? { text: "Ask about all under it now (" + askable.length + ")", note: "Whether a newer file of each is out", run: async () => { try { await api("/api/updates/scan", { mods: askable }); toast("Asking about " + plural(askable.length, "mod") + "…"); } catch (e) { toast(e.message); } state.upSig = ""; loadUpdates(); } } : undefined,
+    null,
+    { text: folded ? "Unfold it" : "Fold it", run: () => { if (folded) state.upCollapsed.delete(name); else state.upCollapsed.add(name); renderUpdates(true); } },
+    { text: "Copy the separator's name", run: () => navigator.clipboard.writeText(bare(name)).then(() => toast("The name is copied."), () => toast("The name could not be copied.")) },
+  ].filter((v) => v !== undefined));
+}
 async function modsMenu(ev, mods) {
   const x = ev.clientX, y = ev.clientY;
   if (!state.updates || state.updatesFor !== state.loaded) { try { state.updates = await api("/api/updates"); state.updatesFor = state.loaded; } catch (e) { /* the menu still serves */ } }
@@ -563,6 +672,8 @@ async function modsMenu(ev, mods) {
       offs.length ? { text: "Disable " + (offs.length === names.length ? "them" : offs.length === 1 ? "the one that is enabled" : "the " + offs.length + " that are enabled"), off, note: "As their ticks do, in one change", run: () => listSet(offs, false) } : undefined,
       { text: "Uninstall them…", off: off || !listed.length, note: "Out of MO2's list and its mods folder, kept whole by ModTrap; one change in the History, with its Revert", run: () => uninstallMods(listed.map((m) => m.name)) },
       null] : []),
+    ups.some(upOut) ? { text: "Update " + (ups.filter(upOut).length === names.length ? "them" : ups.filter(upOut).length === 1 ? "the one with a newer file out" : "the " + ups.filter(upOut).length + " with a newer file out"), off: !canChange(),
+      note: canChange() ? "One after another, on the Updater tool" : whyNot(), run: () => updateAll(ups, "") } : undefined,
     askable.length ? { text: "Ask about " + (askable.length === names.length ? "them" : askable.length === 1 ? "the one with a known source" : "the " + askable.length + " with a known source") + " now", note: "Whether a newer file of each is out", run: async () => { try { await api("/api/updates/scan", { mods: askable }); toast("Asking about " + plural(askable.length, "mod") + "…"); state.upSig = ""; await loadUpdates(); } catch (e) { toast(e.message); } } } : undefined,
     plain.length ? { text: "Mark as favourites", run: () => each(plain, (n) => api("/api/updates/favourite", { mod: n, on: true }), plural(plain.length, "mod") + " marked as favourites.") } : undefined,
     favs.length ? { text: "Remove from favourites", run: () => each(favs, (n) => api("/api/updates/favourite", { mod: n, on: false }), plural(favs.length, "mod") + " no longer favourites.") } : undefined,
@@ -571,6 +682,10 @@ async function modsMenu(ev, mods) {
     { text: "Pick none", run: () => { state.msel = new Set(); paintModSel(); } },
   ].filter((v) => v !== undefined);
   menuAt(x, y, plural(names.length, "mod") + " picked", rows);
+}
+// A mod's own folder, shown in Windows' file manager (MT88). The page names the mod; ModTrap opens the folder it read for it.
+async function openModFolder(mod) {
+  try { await api("/api/mod/folder", { mod }); } catch (e) { toast(e.message); }
 }
 async function modMenu(ev, mod) {
   ev.preventDefault();
@@ -592,7 +707,7 @@ async function modMenu(ev, mod) {
     r && r.get ? { text: r.state === "update" ? "Update it" + (r.newest ? " to " + r.newest : "") : "Look at its files for a newer one…", note: "The Updater carries the update through; where the site gives the file only to your browser, its page is opened for your press on its download button", run: () => getUpdate(mod) } : undefined,
     m && m.kind === "mod" ? { text: "Manual update…", note: "For a file you downloaded yourself, from any site: it goes to Install mods as a newer version of this mod", off: !canChange(), run: () => manualUpdate(mod) } : undefined,
     r ? { text: r.fav ? "Remove from favourites" : "Mark as favourite", run: () => setFavourite(mod, !r.fav) } : undefined,
-    r && (r.host === "nexus" || r.host === "github") ? { text: "Ask about this mod now", note: r.host === "nexus" && state.updates && !state.updates.key ? "Nexus is asked only with your key" : "", run: async () => { try { await api("/api/updates/scan", { mods: [mod] }); toast("Asking about “" + mod + "”…"); } catch (e) { toast(e.message); } state.upSig = ""; loadUpdates(); } } : undefined,
+    r && (r.host === "nexus" || r.host === "github") ? { text: "Ask about this mod now", note: "Whether a newer file is out", run: async () => { try { await api("/api/updates/scan", { mods: [mod] }); toast("Asking about “" + mod + "”…"); } catch (e) { toast(e.message); } state.upSig = ""; loadUpdates(); } } : undefined,
     { text: "Open its page", off: !page, note: page ? page : "No page is known for this mod: add a source link", run: () => openTab(page) },
     { text: "Copy its page's address", off: !page, run: () => navigator.clipboard.writeText(page).then(() => toast("The address is copied."), () => toast("The address could not be copied.")) },
     ...(onMods() && m && m.kind === "mod" ? [null,
@@ -607,6 +722,7 @@ async function modMenu(ev, mod) {
       { text: "Uninstall…", off: !canChange() || !m.listed, note: canChange() ? "Out of MO2's list and its mods folder; the mod's folder is kept whole by ModTrap, and the History's Revert puts everything back" + (inst ? ". (ModTrap installed this mod: its own “Uninstall” on the Installer tool puts the lists back as they were before that install instead.)" : "") : whyNot(),
         run: () => uninstallMod(mod) }] : []),
     null,
+    m && (m.kind === "mod" || m.kind === "separator") ? { text: "Open mod folder", note: "Its own folder in MO2's mods folder, shown in Windows' file manager", run: () => openModFolder(mod) } : undefined,
     { text: "Copy the mod's name", run: () => navigator.clipboard.writeText(mod).then(() => toast("The name is copied."), () => toast("The name could not be copied.")) },
     state.tab === "updates" ? { text: "Show it on the Mods tab", run: () => { showInList(mod); } } : { text: "Show it on the Updater list", run: () => { state.upFilter = { state: "", origin: "", on: false, text: mod }; showTab("updates"); } },
     !onMods() && m && m.row && m.row.classList.contains("tickable") ? { text: state.picked.has(mod) ? "Untick it" : "Tick it, to take it out", run: () => { togglePick(mod, !state.picked.has(mod)); updateTray(); } } : undefined,
@@ -748,7 +864,7 @@ function updatesChosen(input) {
 }
 
 // The update check (MT37, WHY§101): where each mod came from, and whether a newer file of it is out.
-const UP_STATE = { update: ["Update out", "bad"], maybe: ["Unclear", "warn"], current: ["Up to date", "good"], "not asked": ["Not asked yet", ""], none: ["Cannot be asked", ""], gone: ["Gone from its page", "warn"], replaced: ["Older version", ""] };
+const UP_STATE = { update: ["Update out", "bad"], maybe: ["Unclear", "warn"], current: ["Up to date", "good"], "not asked": ["Not asked yet", ""], none: ["Cannot be asked", ""], gone: ["Gone from its page", "warn"], replaced: ["Older version", ""], disabled: ["Disabled", ""] };
 const UP_ORIGIN = { list: "the list's own", added: "added afterwards", modtrap: "added by ModTrap", "": "" };
 const UP_HOST = { nexus: "Nexus", github: "GitHub", loverslab: "LoversLab", url: "web address", "": "not known" };
 // The update button of one mod (MT40): ModTrap fetches the newer file where it can and takes it to Install mods; where it
@@ -861,6 +977,15 @@ async function pollUpdater(now) {
   // A site's page ModTrap opened for a download is closed once its update no longer waits for it.
   for (const mod of Object.keys(state.siteWins || {})) if (!d.runs.some((r) => r.mod === mod && r.waits_page)) closeSiteWindow(mod);
   siteWindowsLeft();
+  // A page that no press of the owner's opened (an update of the queue, MT94): opened once, where the browser
+  // lets a page do that by itself; where it does not, the row's own button is there.
+  state.upTried = state.upTried || {};
+  for (const r of d.runs) {
+    if (!r.needs_open || !r.waits_page || !r.open || state.upTried[r.id] || document.hidden || !["going", "yours"].includes(r.state)) continue;
+    state.upTried[r.id] = true;
+    const w = siteWindow();
+    if (w) openSite(r.open, r.mod, w);
+  }
   const ended = d.runs.filter((r) => r.ended).map((r) => r.id + r.state).join(",");
   if (state.updaterEnded !== undefined && ended !== state.updaterEnded) {       // an update ended: the lists it changed are read again
     state.upSig = "";
@@ -869,7 +994,7 @@ async function pollUpdater(now) {
   }
   state.updaterEnded = ended;
   renderUpdater();
-  if (d.going || state.tab === "updater") state.updaterTimer = setTimeout(pollUpdater, d.going ? 800 : 4000);
+  if (d.going) state.updaterTimer = setTimeout(pollUpdater, 800);        // while nothing goes, the round asks (MT101)
 }
 function renderUpdater() {
   const d = state.updater || { runs: [] };
@@ -879,12 +1004,27 @@ function renderUpdater() {
     dot.hidden = !(going || yours);
     dot.className = "live-dot" + (yours && !going ? " yours" : "");
   }
-  const text = JSON.stringify(d.runs);
+  if (state.tab !== "updater") return;                    // its stages are drawn while they are looked at (WHY§155); the dot above says that one is going
+  // An installer's questions are answered here (MT83): the card of each run that waits for them is part of what is drawn.
+  const asking = d.runs.filter((r) => r.asks && r.state === "yours" && r.staged);
+  const queue = d.queue || [];
+  const text = JSON.stringify(d.runs) + JSON.stringify(asking.map((r) => (state.installers || {})[r.staged] || 0)) + JSON.stringify(queue);
   if (text === state.updaterText) return;
   state.updaterText = text;
-  $("updater-summary").textContent = yours ? "Waits for you: “" + yours.mod + "”" : going ? "Now: “" + going.mod + "”" : failed && d.runs[0] === failed ? "Stopped: “" + failed.mod + "”" : "Updater tool";
+  // The queue (MT94): what is still to come, and the way to stop it.
+  const qbox = $("updater-queue");
+  qbox.hidden = !queue.length;
+  if (queue.length) {
+    const stop = el("button", { type: "button", text: "Stop the queue", title: "The updates not yet begun are not begun; one that is going goes on, and has its own Stop" });
+    stop.addEventListener("click", async () => { try { await api("/api/updater/queue/clear", {}); toast("The queue is emptied."); } catch (e) { toast(e.message); } pollUpdater(true); });
+    qbox.replaceChildren(el("div", { class: "card" }, el("div", { class: "card-head" }, el("h2", { text: plural(queue.length, "update") + " still to come, one after another" }), stop),
+      el("p", { class: "dim", text: queue.slice(0, 30).map((n) => "“" + n + "”").join(", ") + (queue.length > 30 ? " and " + (queue.length - 30) + " more" : "") + ". The next begins when the one before it has ended, or waits for an answer only you can give." })));
+  }
+  const pane = $("updater-runs").closest(".scroll") || document.scrollingElement;
+  const paneAt = pane ? pane.scrollTop : 0;
+  $("updater-summary").textContent = (yours ? "Waits for you: “" + yours.mod + "”" : going ? "Now: “" + going.mod + "”" : failed && d.runs[0] === failed && !queue.length ? "Stopped: “" + failed.mod + "”" : "Updater tool") + (queue.length ? " · " + queue.length + " to come" : "");
   $("updater-clear").disabled = !d.runs.some((r) => !["going", "yours"].includes(r.state) || r.handed);
-  if (!d.runs.length) { $("updater-runs").replaceChildren(el("div", { class: "card" }, el("p", { class: "dim", text: "No update has been started. On the Updater list, press the arrow beside a mod that has a newer version." }))); return; }
+  if (!d.runs.length) { $("updater-runs").replaceChildren(queue.length ? "" : el("div", { class: "card" }, el("p", { class: "dim", text: "No update has been started. On the Updater list, press the arrow beside a mod that has a newer version, or right-click a separator or several picked mods for “Update all”." }))); return; }
   const WORD = { going: ["going on", "warn"], yours: ["waits for you", ""], done: ["done", "good"], failed: ["stopped", "bad"], stopped: ["stopped by you", ""], reverted: ["taken out again", ""] };
   $("updater-runs").replaceChildren(...d.runs.map((r) => {
     const word = WORD[r.state] || WORD.going;
@@ -898,7 +1038,12 @@ function renderUpdater() {
         pollUpdater(true);
       }), "primary");
     if (["going", "yours"].includes(r.state) && !r.handed) act("Stop", "Stop this update; nothing of the modlist is changed before the add itself", async () => { try { await api("/api/updater/stop", { run: r.id }); } catch (e) { toast(e.message); } pollUpdater(true); });
-    if (r.handed && r.staged) act("Go to Install mods", "The archive waits there, with the steps of an update", () => { if (!(state.staged || []).includes(r.staged)) state.staged = (state.staged || []).concat(r.staged); saveUi(); showTab("add"); pollAdd(true); }, "primary");
+    if (r.state === "yours" && r.handed && r.staged) act("Go to Install mods", "The archive waits there, with the steps of an update", () => { if (!(state.staged || []).includes(r.staged)) state.staged = (state.staged || []).concat(r.staged); saveUi(); showTab("add"); pollAdd(true); }, "primary");
+    if (["failed", "stopped"].includes(r.state) && r.installer && r.staged && !d.runs.some((x) => x.mod === r.mod && ["going", "yours"].includes(x.state)) && d.runs.find((x) => x.mod === r.mod) === r)
+      act("Change the installer's answers", "Begins this update again with the file that is here: the installer's questions are asked anew, with your last answers chosen, and the update goes on with what you answer", async () => {
+        try { await api("/api/updater/start", { mod: r.mod, staged: r.staged }); } catch (e) { toast(e.message); }
+        pollUpdater(true);
+      }, "primary");
     if (r.state === "done" && r.job) act("Uninstall", "Puts the modlist back as it was before this update: the older version enabled again, the newer one taken out", async () => {
       if (!await confirmBox("Take “" + r.new + "” out again and enable “" + r.mod + "”, the older version, as before? The downloaded file stays where it is.")) return;
       try { await api("/api/updater/revert", { run: r.id }); toast("Put back as it was."); } catch (e) { toast(e.message); }
@@ -920,8 +1065,10 @@ function renderUpdater() {
             el("span", { class: "ico", "aria-hidden": "true", text: TASK_ICON[t.state] || "○" }),
             el("span", { text: t.text + (t.state === "going" ? " …" : "") }),
             t.note ? el("span", { class: "note", text: t.note }) : null))));
-      })));
+      })),
+      asking.includes(r) ? el("div", { class: "uprun-ask" }, r.asks_why ? el("p", { class: "askwhy", text: "Asked again: " + r.asks_why }) : null, installerCard((state.stagedInfo || {})[r.staged] || { id: r.staged, name: r.new || r.mod, state: "installer" })) : null);
   }));
+  if (pane && paneAt) pane.scrollTop = paneAt;
 }
 
 // The Nexus key, asked for where it is needed (MT52): with the key of a Premium account ModTrap fetches a file
@@ -974,7 +1121,7 @@ async function nexusKeyBox(after) {
 // The update button of one mod's row: on the Updater list and on Installed mods.
 function upGetButton(r) {
 const d = state.updates || {};
-  if (!r.get) return null;
+  if (!r.get || r.state === "disabled") return null;            // a disabled mod is not looked at for updates (MT105)
   const sure = r.state === "update";
   const busy = (d.fetching || {})[r.mod];
   if (busy && busy.state === "going") return el("span", { class: "dim small", title: busy.text || "fetching", text: (busy.pct ? busy.pct + "%" : "…") });
@@ -1169,14 +1316,72 @@ async function loadUpdates() {
         + (l.nexus.left ? ", " + l.nexus.left.toLocaleString("en-GB") + " mods left for the next scan" : "") + "." + (why ? " " + why.charAt(0).toUpperCase() + why.slice(1) + "." : ""));
     }
   }
-  if (d && (d.scan.state === "going" || d.list.reading || Object.values(d.fetching || {}).some((f) => f.state === "going")
-    || Object.keys((d.watch || {}).waiting || {}).length)) state.updatesTimer = setTimeout(loadUpdates, 2000);
+  state.upLoaded = Date.now();
+  if (d && updatesMoving(d)) state.updatesTimer = setTimeout(pollUpdatesLive, 2000);
+}
+// While a scan, a fetch or a wait for a download is going, only what moves is asked for (WHY§155): how each stands.
+// The rows, some megabytes for a large modlist, are asked for when one of them has ended, and every ten seconds of a
+// scan, whose answers come in as it goes.
+const updatesMoving = (d) => d.scan.state === "going" || d.list.reading || Object.values(d.fetching || {}).some((f) => f.state === "going") || Object.keys((d.watch || {}).waiting || {}).length > 0;
+async function pollUpdatesLive() {
+  clearTimeout(state.updatesTimer);
+  const d = state.updates;
+  if (!d || state.status !== "ready") return;
+  let l;
+  try { l = await api("/api/updates/live"); } catch (e) { state.updatesTimer = setTimeout(pollUpdatesLive, 4000); return; }
+  const keys = (x) => new Set([...Object.keys((x.watch || {}).waiting || {}), ...Object.entries(x.fetching || {}).filter(([, f]) => f.state === "going").map(([k]) => k)]);
+  const before = keys(d), scanned = d.scan.state === "going", read = d.list.reading;
+  d.scan = l.scan; d.last = l.last; d.fetching = l.fetching; d.watch = l.watch; d.list.reading = l.reading;
+  const now = keys(d);
+  const ended = (scanned && d.scan.state !== "going") || (read && !d.list.reading) || [...before].some((k) => !now.has(k));
+  if (ended || (d.scan.state === "going" && Date.now() - (state.upLoaded || 0) > 10000)) { loadUpdates(); return; }
+  renderUpdates(true);
+  if (updatesMoving(d)) state.updatesTimer = setTimeout(pollUpdatesLive, 2000);
 }
 function upFilter(key, value) { state.upFilter = Object.assign({ state: "", origin: "", on: false, fav: false, text: "" }, state.upFilter, { [key]: value }); renderUpdates(true); }
+// "Scan for updates" (MT85): in the list's own header, which stays in sight wherever the list is scrolled to, and in
+// the card at the list's top. One press asks Nexus and GitHub now.
+async function scanUpdates() {
+  const d = state.updates;
+  if (!d) return;
+  const num = (n) => (n || 0).toLocaleString("en-GB");
+  const nexus = (d.hosts || {}).nexus || 0, github = (d.hosts || {}).github || 0;
+  if (!nexus && !github) {
+    // Nothing can be asked: said at once (WHY§107). Nexus itself needs no key (MT44).
+    toast("None of the mods has a source that can be asked: give the Wabbajack file, or add source links (right-click a mod).");
+    return;
+  }
+  state.upScanAsked = true;
+  try { await api("/api/updates/scan", {}); toast("Scanning for updates: asking Nexus about " + num(nexus) + " mods" + (github ? " and GitHub about " + num(github) : "") + ". On a large list the first scan takes a few minutes."); } catch (e) { toast(e.message); }
+  loadUpdates();
+}
+async function stopUpdatesScan() { try { await api("/api/updates/stop", {}); } catch (e) { toast(e.message); } loadUpdates(); }
+function updatesBar() {
+  const d = state.updates;
+  const scan = $("updates-scan"), stop = $("updates-stop"), said = $("updates-scan-said");
+  const going = !!(d && d.scan.state === "going");
+  scan.disabled = !d || going;
+  scan.textContent = going ? "Scanning…" : "Scan for updates";
+  stop.hidden = !going;
+  const last = d && d.last && d.last.when ? new Date(d.last.when * 1000).toLocaleString("en-GB") : "";
+  const out = d ? (d.counts.update || 0) : 0;
+  said.textContent = !d ? "" : going ? "ModTrap is " + (d.scan.text || "scanning") + "…" : d.scan.error ? d.scan.error
+    : last ? "Last scan: " + last + ". " + (out ? plural(out, "update") + " out." : "No update is out.") : "No scan has been made yet.";
+}
+$("updates-scan").addEventListener("click", scanUpdates);
+$("updates-stop").addEventListener("click", stopUpdatesScan);
+
 function renderUpdates(listOnly) {
   const head = $("updates-head"), box = $("updates-list");
   if (!head || !box) return;
   const d = state.updates;
+  updatesBar();
+  // Drawn only while it is shown (WHY§155): the list has thousands of rows, and it was drawn anew on every tab.
+  if (state.tab !== "updates") {
+    const count = $("updates-count");
+    if (count) { count.hidden = !(d && d.counts.update); count.textContent = d ? d.counts.update : ""; }
+    return;
+  }
   const num = (n) => (n || 0).toLocaleString("en-GB");
   const badge = $("updates-count");
   if (badge) { badge.hidden = !(d && d.counts.update); badge.textContent = d ? d.counts.update : ""; }
@@ -1187,19 +1392,9 @@ function renderUpdates(listOnly) {
   if (!listOnly && !typing) {
     const going = d.scan.state === "going";
     const scan = el("button", { type: "button", class: "primary", text: going ? "Scanning…" : "Scan for updates", disabled: going });
-    scan.addEventListener("click", async () => {
-      const nexus = (d.hosts || {}).nexus || 0, github = (d.hosts || {}).github || 0;
-      if (!nexus && !github) {
-        // Nothing can be asked: said at once (WHY§107). Nexus itself needs no key (MT44).
-        toast("None of the mods has a source that can be asked: give the Wabbajack file, or add source links (right-click a mod).");
-        return;
-      }
-      state.upScanAsked = true;
-      try { await api("/api/updates/scan", {}); toast("Scanning for updates: asking Nexus about " + num(nexus) + " mods" + (github ? " and GitHub about " + num(github) : "") + ". On a large list the first scan takes a few minutes."); } catch (e) { toast(e.message); }
-      loadUpdates();
-    });
+    scan.addEventListener("click", scanUpdates);
     const stop = going ? el("button", { type: "button", text: "Stop the scan" }) : null;
-    if (stop) stop.addEventListener("click", async () => { try { await api("/api/updates/stop", {}); } catch (e) { toast(e.message); } });
+    if (stop) stop.addEventListener("click", stopUpdatesScan);
     const kids = [el("div", { class: "card-head" }, el("h2", { text: "Updates" }), el("span", {}, stop, " ", scan)),
       el("p", { class: "dim", text: "Where each mod came from, read from MO2's own records on this PC, and whether a newer file of it is out, asked of Nexus and GitHub. A scan only asks and reads. A newer file is fetched only when you press a mod's update button, and nothing in the modlist changes before Install mods has shown you its plan." })];
     if (going) kids.push(el("p", { class: "would-needs" }, el("span", { class: "spinner small", "aria-hidden": "true" }), " ModTrap is " + (d.scan.text || "scanning") + "…"));
@@ -1314,10 +1509,24 @@ function renderUpdates(listOnly) {
     head.replaceChildren(el("div", { class: "card" }, ...parts));
   }
   // The list, as the modlist itself is laid out (WHY§104): lowest priority first, each separator heading its mods.
-  const sig = JSON.stringify([d.rows.map((r) => r.state.charAt(0) + (r.newest || "") + (r.given ? "g" : "") + (r.fav ? "f" : "") + r.host.charAt(0)).join(""), d.origins, d.given, d.list.named, f, state.upSort || "", state.loaded, [...(state.upCollapsed || [])],
-    Object.entries((d.watch || {}).waiting || {}).map(([k, v]) => k + (v.saw || "")), Object.entries(d.fetching || {}).map(([k, v]) => k + v.state + (v.pct || ""))]);
+  const sig = JSON.stringify([d.rows.map((r) => r.state.charAt(0) + (r.newest || "") + (r.given ? "g" : "") + (r.fav ? "f" : "") + r.host.charAt(0)).join(""), d.origins, d.given, d.list.named, f, state.upSort || "", state.loaded, [...(state.upCollapsed || [])]]);
+  // A download that is waited for or fetched changes every two seconds. That is told in its own row's cell; the
+  // list of thousands of rows is not drawn anew for it (WHY§155).
+  const live = {};
+  for (const [k, v] of Object.entries((d.watch || {}).waiting || {})) live[k] = "w" + (v.saw || "") + v.minutes;
+  for (const [k, v] of Object.entries(d.fetching || {})) live[k] = (live[k] || "") + "f" + v.state + (v.pct || "");
+  const was = state.upLive || {};
+  state.upLive = live;
   const going = d.scan.state === "going";
-  if (state.upSig === sig && box.firstChild) return;
+  if (state.upSig === sig && box.firstChild) {
+    const byMod = new Map(d.rows.map((r) => [r.mod, r]));
+    for (const mod of new Set([...Object.keys(live), ...Object.keys(was)])) {
+      if (live[mod] === was[mod]) continue;
+      const row = byMod.get(mod);
+      for (const tr of box.querySelectorAll("tr[data-mod]")) if (tr.dataset.mod === mod && row) { const cell = tr.querySelector("td.c-get"); if (cell) cell.replaceChildren(...[upGetButton(row)].filter(Boolean)); }
+    }
+    return;
+  }
   if (going && box.firstChild && state.upDrawn && Date.now() - state.upDrawn < 10000 && state.upF === JSON.stringify([f, state.upSort || ""]) + [...(state.upCollapsed || [])].join("|")) return;
   state.upSig = sig; state.upDrawn = Date.now(); state.upF = JSON.stringify([f, state.upSort || ""]) + [...(state.upCollapsed || [])].join("|");
   state.upCollapsed = state.upCollapsed || new Set();
@@ -1340,12 +1549,12 @@ function renderUpdates(listOnly) {
   const instChip = el("button", { type: "button", class: "chip link" + (f.origin === "modtrap" ? " on" : ""), text: "Installed " + num(d.origins.modtrap || 0), title: "Show only the mods installed through ModTrap" });
   instChip.addEventListener("click", () => upFilter("origin", f.origin === "modtrap" ? "" : "modtrap"));
   const bar = [el("div", { class: "chips" }, el("span", { class: "dim", text: "Filter:" }), pick("state", "", "All", d.rows.length),
-    ...["update", "maybe", "current", "replaced", "not asked", "none", "gone"].filter((k) => d.counts[k]).map((k) => pick("state", k, UP_STATE[k][0], d.counts[k])), favChip, instChip),
+    ...["update", "maybe", "current", "replaced", "not asked", "none", "gone", "disabled"].filter((k) => d.counts[k]).map((k) => pick("state", k, UP_STATE[k][0], d.counts[k])), favChip, instChip),
     el("div", { class: "chips" }, el("span", { class: "dim", text: "Mods:" }), pick("origin", "", "All"),
       ...(known ? [pick("origin", "list", "The list's own", d.origins.list), pick("origin", "added", "Added afterwards", d.origins.added)] : []),
       pick("origin", "modtrap", "Installed by ModTrap", d.origins.modtrap),
       known ? null : el("span", { class: "dim small", text: "Give the modlist's Wabbajack file above to tell the list's own mods from the ones added afterwards." })),
-    el("div", { class: "chips" }, search, el("label", { for: "up-on" }, onlyOn, " enabled mods only"), foldAll, unfoldAll)];
+    el("div", { class: "chips" }, clearable(search), el("label", { for: "up-on" }, onlyOn, " enabled mods only"), foldAll, unfoldAll)];
   const star = starNumber(f.text || "");                   // *138: the mod with priority 138, the list not narrowed (MT60)
   const text = star === null ? (f.text || "").trim().toLowerCase() : "";
   const filtering = !!(f.state || f.origin || f.on || f.fav || text);
@@ -1362,7 +1571,7 @@ function renderUpdates(listOnly) {
   // column the mods are one list, without the separators.
   const sort = state.upSort || { key: "priority", desc: false };
   if (sort.key !== "priority") {
-    const rank = { update: 0, maybe: 1, replaced: 2, current: 3, "not asked": 4, none: 5, gone: 6 };
+    const rank = { update: 0, maybe: 1, replaced: 2, current: 3, "not asked": 4, none: 5, gone: 6, disabled: 7 };
     const by = { mod: (a, b) => naturally(a.mod, b.mod), from: (a, b) => naturally((a.host || "~") + " " + String(a.id || ""), (b.host || "~") + " " + String(b.id || "")),
       version: (a, b) => naturally(a.version || "", b.version || ""), update: (a, b) => rank[a.state] - rank[b.state] || naturally(a.newest || "", b.newest || "") }[sort.key];
     const all = groups.flatMap((g) => g.rows);
@@ -1393,7 +1602,7 @@ function renderUpdates(listOnly) {
       const outs = g.rows.filter((r) => r.state === "update").length;
       const btn = el("button", { type: "button", class: "gtoggle", "aria-expanded": folded ? "false" : "true" }, el("span", { class: "arrow", text: folded ? "▸" : "▾" }), g.sep.name.replace(/_separator$/i, ""));
       btn.addEventListener("click", () => { if (state.upCollapsed.has(g.sep.name)) state.upCollapsed.delete(g.sep.name); else state.upCollapsed.add(g.sep.name); renderUpdates(true); });
-      body.append(el("tr", { class: "sep" }, el("td", { colSpan: COLS }, btn,
+      body.append(el("tr", { class: "sep", "data-sep": g.sep.name, title: "Right-click for more: update all under it" }, el("td", { colSpan: COLS }, btn,
         el("span", { class: "dim ginfo", text: (filtering ? rows.length + " of " + g.rows.length + " shown" : plural(g.rows.length, "mod")) }),
         outs ? el("span", { class: "tag bad", text: plural(outs, "update") + " out" }) : null)));
       if (folded) continue;
@@ -1405,7 +1614,8 @@ function renderUpdates(listOnly) {
         el("td", { class: "modname" }, r.fav ? el("span", { class: "upfav", title: "A favourite of yours", text: "★ " }) : null, modLink(r.mod), r.enabled ? null : el("span", { class: "tag", text: "disabled" }), r.origin ? el("div", { class: "dim small", text: UP_ORIGIN[r.origin] }) : null),
         el("td", {}, (UP_HOST[r.host] || r.host) + (r.id ? " " + r.id : ""), r.page ? el("div", { class: "small" }, link(r)) : null,
           r.given ? el("div", { class: "dim small", text: "by your link" }) : null),
-        el("td", { text: r.version || "" }),
+        el("td", { title: r.version_by === "name" ? "No record states this mod's version: this one is read from the mod's name" : r.version_by === "page" ? "The version its page at Nexus states for the file that is installed. The mod's own record in MO2 reads otherwise" : "" }, r.version || "",
+          r.version_by === "name" && r.version ? el("div", { class: "dim small", text: "by its name" }) : null),
         el("td", { class: "small upnote" }, r.comments || "", r.notes ? el("span", { class: "tag", title: r.notes, text: "note" }) : null),
         el("td", { class: "upstate" }, el("span", { class: "tag " + UP_STATE[r.state][1], text: UP_STATE[r.state][0] }), r.newest ? el("div", { class: "small", text: r.newest + (r.when ? " · " + r.when : "") }) : null),
         el("td", { class: "c-get" }, getButton(r)),
@@ -1417,7 +1627,12 @@ function renderUpdates(listOnly) {
   const table = el("table", { class: "updates", id: "updates-table" }, el("thead", {}, el("tr", {}, el("th", { class: "c-num", title: "The mod's place in MO2's list: a higher number wins a conflict", text: "Priority" }), el("th", { text: "Mod" }), el("th", { text: "From" }), el("th", { text: "Installed" }),
     el("th", { title: "What you wrote of the mod in MO2: its Notes column, and a longer note where there is one", text: "Notes" }), el("th", { title: "Whether a newer file of the mod is out, by the last asking", text: "Update" }),
     el("th", { class: "c-get", title: "Get the newer file: opens the mod's page for it", text: "" }), el("th", { text: "What is known" }))), body);
-  table.addEventListener("contextmenu", (ev) => { const tr = ev.target.closest("tr[data-mod]"); if (tr) modMenu(ev, tr.dataset.mod); });
+  table.addEventListener("contextmenu", (ev) => {
+    const tr = ev.target.closest("tr[data-mod]");
+    if (tr) { modMenu(ev, tr.dataset.mod); return; }
+    const sep = ev.target.closest("tr[data-sep]"), g = sep && groups.find((x) => x.sep && x.sep.name === sep.dataset.sep);
+    if (g) upSepMenu(ev, g.sep.name, g.rows);
+  });
   table.addEventListener("click", (ev) => { const tr = ev.target.closest("tr[data-mod]"); if (tr && !ev.target.closest("input, button, a")) modPick(tr.dataset.mod, ev, "updates"); });
   table.addEventListener("mousedown", (ev) => { if (ev.shiftKey && ev.target.closest("tr[data-mod]") && !ev.target.closest("input, button, a")) ev.preventDefault(); });      // a Shift-click picks rows, not text
   for (const tr of body.querySelectorAll("tr[data-mod]")) if ((state.msel || new Set()).has(tr.dataset.mod)) tr.classList.add("msel");
@@ -1425,16 +1640,28 @@ function renderUpdates(listOnly) {
   colSetup(table);                                          // its kept widths and order, before it is shown
   const how = sort.key === "priority" ? (sort.desc ? "highest priority first, under their separators" : "in the modlist's own order: lowest priority first, under their separators")
     : "sorted by " + { mod: "name", from: "where they come from", version: "installed version", update: "update state" }[sort.key] + (sort.desc ? ", descending" : ", ascending") + "; click “Priority” for the modlist's own order";
-  box.replaceChildren(el("div", { class: "card" }, ...bar,
+  // The filters and the search stay in sight as the list is scrolled (MT108), the columns' titles right under them.
+  const upbar = el("div", { class: "upbar" }, ...bar,
     el("p", { class: "dim small", text: num(shown) + " of " + num(d.rows.length) + " mods shown, " + how + "." }),
     star !== null ? el("p", { class: "dim small", text: !Number.isFinite(star) ? "A star and a number, like *138, goes to the mod with that priority."
       : body.querySelector("tr.jump") ? "Priority " + star + ": “" + body.querySelector("tr.jump").dataset.mod + "”."
-      : "No mod shown here has priority " + star + (d.rows.some((r) => r.priority === star) ? ": the filters hide it." : " (a separator, or a mod without a source to ask).") }) : null,
-    shown || seps.length ? table : el("p", { class: "dim", text: "No mod matches." })));
+      : "No mod shown here has priority " + star + (d.rows.some((r) => r.priority === star) ? ": the filters hide it." : " (a separator, or a mod without a source to ask).") }) : null);
+  box.replaceChildren(el("div", { class: "card" }, upbar, shown || seps.length ? table : el("p", { class: "dim", text: "No mod matches." })));
+  upbarWatch(upbar);
   const went = body.querySelector("tr.jump");
   if (!went) state.upJumped = "";
   else if (state.upJumped !== "*" + star) { state.upJumped = "*" + star; went.scrollIntoView({ block: "center" }); }
   bottomIfDue();
+}
+
+// The columns' titles of the Updates list stand right under its bar, whatever height the bar wraps to.
+const upbarSeen = typeof ResizeObserver === "function" ? new ResizeObserver((es) => {
+  for (const e of es) { const box = $("updates-list"); if (box) box.style.setProperty("--upbar", Math.ceil(e.target.getBoundingClientRect().height) + "px"); }
+}) : null;
+function upbarWatch(bar) {
+  if (upbarSeen) { upbarSeen.disconnect(); upbarSeen.observe(bar); }
+  const box = $("updates-list");
+  if (box) box.style.setProperty("--upbar", Math.ceil(bar.getBoundingClientRect().height) + "px");
 }
 
 function renderState(s) {
@@ -1475,7 +1702,12 @@ function renderState(s) {
     $("tray").hidden = true;
     return;
   }
-  $("s-game").textContent = (s.game || "Game unknown") + " · profile " + s.profile;
+  // The game's own version, read from its program file as MO2 reads it (MT106).
+  const gv = s.game_version || {};
+  $("s-game").textContent = (s.game || "Game unknown") + (gv.version ? " " + gv.version : "") + " · profile " + s.profile;
+  $("s-game").title = gv.version ? "The game's version, " + gv.version + ", read from " + gv.file + " in the game folder MO2's settings name, as MO2 itself reads it" +
+    (gv.extender ? "; its script extender's, " + gv.extender : "") + ". An installer's questions about the game's version are answered with it." :
+    "The game's version could not be read from its program file in the game folder MO2's settings name.";
   $("s-mods").textContent = plural(s.mods, "mod") + ", " + s.mods_enabled + " enabled";
   $("s-plugins").textContent = plural(s.plugins, "plugin") + ", " + s.plugins_active + " active" +
     (s.unreadable ? ", " + s.unreadable + " unreadable" : "");
@@ -1494,11 +1726,11 @@ function renderState(s) {
   if (state.listScan && state.scanGoing && !sc.going) listScan(false);          // it has ended: its findings are fetched
   state.scanGoing = sc.going;
   const notes = $("notes");
-  notes.replaceChildren(...s.notes.map((n) => el("li", { text: n })));
+  if (fresh(notes, s.notes.join("\n"))) notes.replaceChildren(...s.notes.map((n) => el("li", { text: n })));
   notes.hidden = !s.notes.length;
   const sel = $("profile");
   sel.hidden = s.profiles.length < 2;
-  if (document.activeElement !== sel)
+  if (document.activeElement !== sel && fresh(sel, s.profiles.join("\n") + "\n\n" + s.profile))
     sel.replaceChildren(...s.profiles.map((p) => el("option", { value: p, text: p, selected: p === s.profile })));
   const toolsKey = JSON.stringify(s.tools) + "|" + (s.tool ? s.tool.state + s.tool.title : "") + "|" + (s.mo2 ? s.mo2.state + s.mo2.other : "");
   if (toolsKey !== state.toolsKey) { state.toolsKey = toolsKey; renderTools(s); }
@@ -1593,6 +1825,15 @@ function scanCard() {
 // gave such a number by mistake to a mod installed a second time after the first had left the modlist. Each with
 // the name it should have; of several with one plain name, the lowest number gets it.
 function wrongNumbers() {
+  // Once for each reading of the modlist (WHY§155): this sorts every mod's name, and the page's loop asked for it
+  // three times in every round, on every tab.
+  const memo = state.wrongNumbersMemo;
+  if (memo && memo.mods === state.mods) return memo.out;
+  const out = wrongNumbersNow();
+  state.wrongNumbersMemo = { mods: state.mods, out };
+  return out;
+}
+function wrongNumbersNow() {
   const have = new Set(state.mods.map((m) => fold(m.name)));
   const out = [], given = new Set();
   for (const m of state.mods.filter((x) => x.kind === "mod" && x.listed).sort((a, b) => naturally(a.name, b.name))) {
@@ -1632,10 +1873,10 @@ function numbersCard() {
 function renderHealth(s) {
   const box = $("health");
   if (s.issue_count !== undefined) state.last = s;
-  const numbers = numbersCard();
   const key = JSON.stringify([state.status, s.issue_count, s.issues, state.listScan, state.listScanFor === state.loaded, state.status === "ready" ? wrongNumbers() : [], canChange()]);
   if (key === state.healthKey && box.firstChild) return;
   state.healthKey = key;
+  const numbers = numbersCard();
   if (state.status === "ready" && state.listScanFor !== state.loaded && !state.listScanAsking) {
     state.listScanAsking = true;
     listScan(false).finally(() => { state.listScanAsking = false; });
@@ -1675,7 +1916,7 @@ function currentUi() {
     pSearch: $("plugins-search").value, pProblems: $("p-problems").checked, pDeps: $("p-deps").checked,
     collapsed: [...(state.collapsed || [])], pcollapsed: [...(state.pcollapsed || [])], plugin: state.plugin || "", stepsDone: state.stepsDone || {},
     ticksJob: state.ticksJob === undefined ? null : state.ticksJob,
-    adding: [...(state.adding || [])], staged: [...(state.staged || [])],
+    adding: [...(state.adding || [])], staged: [...(state.staged || [])], toolUi: state.toolUi === 2 ? 2 : 1,
     bulk: ((state.bulk || {}).items || []).filter((x) => x.id && !x.reject).map((x) => x.id),
   };
 }
@@ -1714,6 +1955,8 @@ function applyUi(ui) {
     state.adding = (Array.isArray(ui.adding) ? ui.adding : []).filter((n) => { const m = findMod(n); return m && m.kind === "mod"; });
     state.staged = (Array.isArray(ui.staged) ? ui.staged : []).filter((x) => typeof x === "string").slice(0, 20);
     state.stagedInfo = {};
+    state.toolUi = ui.toolUi === 2 ? 2 : 1;
+    state.lately = null;
     // The bulk list (MT78): what was taken in before is still in ModTrap's work folder; its lines come back as they stand.
     // A reading anew of the same session leaves the list as it is, with its notes and a bulk install that is going.
     if (!state.bulk || state.bulkSession !== state.sessionApplied) {
@@ -1765,27 +2008,151 @@ function updateDryButton() {
   const busy = state.job && !["done", "failed", "stopped"].includes(state.job.state);
   const locked = state.session && state.session.locked;
   const b = $("dry-run");
-  b.disabled = !state.picked.size || busy || !!locked;
-  b.title = locked ? "Not now: " + locked : !state.picked.size ? "Tick a mod first" : "";
+  const waits = libWaiting().length;
+  b.disabled = !waits || busy || !!locked;
+  b.title = locked ? "Not now: " + locked : !state.picked.size ? "Tick a mod first" : !waits ? "Every mod of the library is demastered already: tick another on Pick mods to add it" : "";
 }
 
 // --- the demaster itself (DESIGN§6.3 to §6.5), behind the switch (WHY§46) -------------------------------------------
 
 function sameMods(a, b) { return JSON.stringify([...a].sort()) === JSON.stringify([...b].sort()); }
 
+// The demaster library (MT87): what is ticked is the library. A mod a demaster in place has taken out stays in it,
+// ticked, for as long as that demaster stands; a mod ticked besides is demastered on top of what stands. The dry run
+// and the demaster are for the mods still to be taken out; the steps, and the tools to run again, are for all of them.
+function libStanding() { return ((state.demaster || {}).library || {}).standing || []; }
+function libDone() { return new Set(libStanding().filter((x) => x.there && !x.enabled).map((x) => x.mod)); }
+function libWaiting() { const done = libDone(); return [...state.picked].filter((n) => !done.has(n)); }
+function libraryKeep() {
+  if (state.status !== "ready" || !state.groups || state.applying) return;
+  const lib = (state.demaster || {}).library || {};
+  let added = 0;
+  for (const n of libDone()) {
+    if (state.picked.has(n)) continue;
+    const m = findMod(n);
+    if (!m || m.kind !== "mod") continue;
+    state.picked.add(n); added++;
+    if (m.row) { m.row.classList.add("picked"); const box = m.row.querySelector("input.pickbox"); if (box) box.checked = true; }
+  }
+  if (added) {
+    $("sel-count").textContent = state.picked.size; $("sel-count").classList.toggle("on", state.picked.size > 0);
+    $("group-count").textContent = state.picked.size; $("group-count").classList.toggle("on", state.picked.size > 0);
+    saveUi(); updateTray(); renderSteps(); renderSelection();
+  }
+  renderLibrary();
+}
+// The library's card stands first on its tab, above the demasters in place and the ticked mods' own cards. It is
+// drawn anew only when something it shows has changed.
+function purgeButton() {
+  const b = $("dm-purge"), n = ((state.demaster || {}).jobs || []).filter((j) => j.state === "installed").length;
+  if (!b) return;
+  b.disabled = !n || !state.changes || !!state.dmPurging || !!state.dmChain;
+  b.textContent = state.dmPurging ? "Purging…" : "Purge demasters…";
+  b.title = !state.changes ? NO_CHANGES : !n ? "No demaster is in place on this modlist." : state.dmChain ? "Wait until the demaster that is going has ended."
+    : "Takes out the " + plural(n, "demaster") + " in place on this modlist, newest first, each by its own Revert. Asks first.";
+  $("probe-reset").disabled = !state.changes || (state.probe || {}).state === "working";
+}
+function renderLibrary() {
+  purgeButton();
+  const box = $("library");
+  const lib = (state.demaster || {}).library || {};
+  const key = JSON.stringify([lib, [...state.picked], !!state.changes, mo2Open(), ((state.demaster || {}).jobs || []).map((j) => j.job + j.state), !!(state.session && state.session.locked), toolGoing(state.tool),
+    state.dmChain === "tools" ? [state.toolsNow || "", state.toolsTitle || "", state.toolsQueue || null] : 0]);
+  if (key === state.libKey) return;
+  state.libKey = key;
+  const card = state.status === "ready" ? libraryCard() : null;
+  box.hidden = !card;
+  box.replaceChildren(...(card ? [card] : []));
+  updateDryButton(); updateDemasterButton();
+}
+// The tools again, and nothing else (MT87): those that have had a run noted with a demaster of the library, in the
+// order of their last runs, and those the steps name. Each is started as the row after a demaster starts it.
+async function toolsAgain() {
+  const lib = (state.demaster || {}).library || {};
+  const titles = [];
+  for (const t of lib.tools || []) if (t.there && !titles.includes(t.title)) titles.push(t.title);
+  for (const st of (state.stepsData || {}).steps || []) {
+    if (!st.key.startsWith("tool:") || st.state === "not needed") continue;
+    for (const i of st.items || []) if (i.tool && !titles.includes(i.tool)) titles.push(i.tool);
+  }
+  if (!titles.length) { toast("No tool has had a run noted with this library yet, and its steps name none to run. Any tool of the modlist can be started from the Tools tab."); return; }
+  const rows = titles.map((t) => { const b = el("input", { type: "checkbox", checked: true }); return { title: t, box: b, row: el("label", { class: "tickoff" }, b, t) }; });
+  const ok = await modalBox("Run these tools again, one after another?\n\nOnly the tools run: no dry run and no demaster is made, and the library stays as it is. ModTrap runs and closes the tools it can; any other is yours to work, then close. Untick a tool to leave it out.",
+    { yes: "Run them", no: "Not now", nodes: [el("div", { class: "toolpick" }, ...rows.map((r) => r.row))] });
+  const list = rows.filter((r) => r.box.checked).map((r) => r.title);
+  if (!ok || !list.length) return;
+  startToolsRow(list);
+}
+function libraryCard() {
+  const stand = libStanding().filter((x) => x.there), done = libDone(), wait = libWaiting();
+  const lib = (state.demaster || {}).library || {};
+  if (!stand.length && !wait.length) return null;
+  const card = el("div", { class: "card libcard" }, el("h2", { text: "Demaster library" }),
+    el("p", { class: "dim", text: "Every mod a demaster has taken out of this modlist, and the mods ticked to be taken out next. A mod you add is demastered on top of what is in place: what was demastered before stays as it is and is not done again. The steps, and the tools to run again, are for the whole library." }));
+  card.append(el("h3", { text: "Demastered: " + stand.filter((x) => !x.enabled).length }));
+  if (stand.length) card.append(el("ul", { class: "liblist" }, ...stand.map((x) => el("li", {}, modLink(x.mod),
+    el("span", { class: "dim", text: "  " + (x.when || "").replace("T", " ") + (x.mod_name ? " · its plugins' copies are in “" + x.mod_name + "”" : "") }),
+    x.enabled ? el("span", { class: "tag warn", text: "enabled again in MO2", title: "The demaster that took this mod out is still in place, but the mod is enabled. Disable it in MO2, or Revert that demaster on the History tab." }) : null))));
+  else card.append(el("p", { class: "dim", text: "None yet." }));
+  card.append(el("h3", { text: "Added, to be demastered: " + wait.length }));
+  if (wait.length) {
+    card.append(el("ul", { class: "liblist" }, ...wait.map((n) => {
+      const un = el("button", { type: "button", text: "Take out of the library" });
+      un.addEventListener("click", () => togglePick(n, false));
+      return el("li", {}, modLink(n), un);
+    })));
+    card.append(el("p", { class: "dim", text: state.changes ? "“Demaster Selected” above demasters " + (wait.length === 1 ? "this mod" : "these " + wait.length + " mods") + (done.size ? ", on top of the " + plural(done.size, "mod") + " already demastered." : ".")
+      : "“Dry run through xEdit” above reads what depends on " + (wait.length === 1 ? "this mod." : "these mods.") }));
+  } else {
+    const go = el("button", { type: "button", text: "Add a mod on Pick mods" });
+    go.addEventListener("click", () => showTab("pick"));
+    card.append(el("p", { class: "dim" }, "Nothing is waiting. ", go));
+  }
+  const packs = ((state.demaster || {}).jobs || []).filter((j) => j.state === "installed");
+  if (packs.length) {
+    card.append(el("h3", { text: "Demasters in place: " + packs.length }));
+    card.append(el("ul", { class: "liblist" }, ...packs.map((j) => {
+      const rv = el("button", { type: "button", text: "Revert…", disabled: !canChange(), title: canChange() ? REVERT_WITH_MO2 : whyNot() });
+      rv.addEventListener("click", async () => { if (await confirmBox(REVERT_ASKS)) revertDemaster(j.job); });
+      const fg = el("button", { type: "button", text: "Forget…", disabled: !state.changes, title: "ModTrap forgets this demaster; nothing in the modlist changes. For a modlist deleted and installed again." });
+      fg.addEventListener("click", () => forgetDemaster(j));
+      return el("li", {}, el("b", { text: "“" + j.mod_name + "”" }), el("span", { class: "dim", text: "  " + String(j.when || "").replace("T", " ") + " · " + (j.mods || []).join(", ") + "  " }), rv, " ", fg);
+    })));
+  }
+  if (done.size || (lib.tools || []).length) {
+    card.append(el("h3", { text: "The tools" }));
+    const ran = (lib.tools || []).filter((t) => t.there);
+    card.append(el("p", { class: "dim", text: ran.length ? "Run with this library so far: " + ran.map((t) => "“" + t.title + "” (" + t.when.replace("T", " ") + ")").join(", ") + "."
+      : "No tool has had a run noted with this library yet. The Steps tab says which are to run." }));
+    if (state.dmChain === "tools" && state.toolsQueue) {
+      const stop = el("button", { type: "button", text: "Stop the row" });
+      stop.addEventListener("click", () => { state.dmChain = ""; state.toolsNow = ""; state.toolsQueue = null; toast("Stopped. A tool that is open stays open; the rest are yours."); renderLibrary(); });
+      const at = state.toolsQueue.indexOf(state.toolsTitle);
+      card.append(el("p", { class: "wait-note", role: "status" }, "The tools are being run again, one after another" + (state.toolsNow && at >= 0 ? ": “" + state.toolsTitle + "”, " + (at + 1) + " of " + state.toolsQueue.length + ". " : ". "), stop));
+    } else if (state.changes) {
+      const again = el("button", { type: "button", text: "Run the tools again…", disabled: !!(state.session && state.session.locked) || state.dmChain === "tools" || toolGoing(state.tool),
+        title: "Only the tools: no dry run, no demaster. You choose which, and ModTrap starts them one after another through MO2" });
+      again.addEventListener("click", toolsAgain);
+      card.append(el("p", {}, again));
+    }
+  }
+  return card;
+}
+
 function updateDemasterButton() {
   const b = $("demaster");
   const d = state.demaster;
   const job = state.job;
-  const dryDone = job && job.state === "done" && !job.past && !job.stale && sameMods(job.plan.trapped_mods, state.picked);
+  const dryDone = job && job.state === "done" && !job.past && !job.stale && sameMods(job.plan.trapped_mods, libWaiting());
   const locked = state.session && state.session.locked;
   const going = d && (d.state === "working" || d.state === "verified");
   const dryBusy = job && !["done", "failed", "stopped"].includes(job.state);
   const probing = state.probe && state.probe.state === "working";
   const probe = state.changes ? probeReason() : "";
-  b.disabled = !state.changes || !state.picked.size || !!locked || !!going || !!dryBusy || !!probing;
+  const waits = libWaiting().length;
+  b.disabled = !state.changes || !waits || !!locked || !!going || !!dryBusy || !!probing;
   b.title = !state.changes ? "Switched off. ModTrap changes a modlist only when it is started with --allow-changes, which is for once it has been proven on your PC. Until then the Steps tab lists the steps to do by hand." :
-    locked ? "Not now: " + locked : !state.picked.size ? "Tick a mod first" : probing ? "The probe is running; the demaster follows by itself if you started it from here" :
+    locked ? "Not now: " + locked : !state.picked.size ? "Tick a mod first" : !waits ? "Every mod of the library is demastered already: tick another on Pick mods to add it" : probing ? "The probe is running; the demaster follows by itself if you started it from here" :
     dryBusy ? "The dry run is going" : going ? "A demaster is already in hand: see below" :
     probe ? "First runs the probe (" + probe + "), then goes on by itself" :
     !dryDone ? "Runs the dry run first, then shows what ModTrap would do and asks before doing it" : "Shows what ModTrap would do, and asks before doing it";
@@ -1793,9 +2160,10 @@ function updateDemasterButton() {
   pg.disabled = b.disabled; pg.title = b.title;
   // What the button will do first is said in plain sight, not only when the mouse rests on it (WHY§60).
   const hint = $("demaster-hint");
-  hint.className = probe && state.picked.size ? "would-needs" : "dim";
+  hint.className = probe && waits ? "would-needs" : "dim";
   hint.textContent = probing ? "The probe is running (Tools tab)." :
-    probe && state.picked.size ? "“Demaster Selected” will first run the probe again (a few minutes, on invented test plugins, undone afterwards): " + probe + ". Then it goes on by itself." :
+    state.picked.size && !waits ? "Every mod of the library is demastered. Tick another mod on Pick mods to add it; “Run the tools again” below runs only the tools." :
+    probe && waits ? "“Demaster Selected” will first run the probe again (a few minutes, on invented test plugins, undone afterwards): " + probe + ". Then it goes on by itself." :
     state.changes ? "“Demaster Selected” does the whole demaster in one go: the dry run if needed, its plan for you to confirm, then everything. “Dry run through xEdit” only looks, and changes nothing." :
     "The dry run starts your xEdit through MO2 and lists what would be taken out of each dependant. It changes nothing.";
 }
@@ -1807,7 +2175,7 @@ function goTab(name) { if (state.tab !== "process") showTab(name); }
 const BEING_READ = /being read|still at work/;
 
 async function demasterGo() {
-  if (!state.changes || !state.picked.size) { showTab("selection"); return; }
+  if (!state.changes || !libWaiting().length) { showTab("selection"); return; }
   if ((state.settings || {}).follow) showTab("process");            // the owner's setting: watch it where it shows
   if (state.probe && state.probe.state === "working") { goTab("tools"); return; }
   if (probeReason()) {
@@ -1828,8 +2196,29 @@ async function demasterGo() {
   // ModTrap reads the modlist again after a probe, a Revert or a Rescan. Until it has, nothing can start: the one
   // go waits for it instead of giving up (WHY§71).
   if (!settled()) { waitForModlist(); return; }
+  // A demaster of these mods that stopped short is in place (it left a plugin to the owner, so its mods stayed
+  // enabled): going on from it would keep the plugins it made as they were made then. Asked once (MT99): take it
+  // out and do the whole anew, by the rules as they are now.
+  const waiting = libWaiting();
+  const halted = ((state.demaster || {}).jobs || []).find((x) => x.state === "installed" && x.job !== state.dmKeep && (x.mods || []).length
+    && x.mods.every((m) => waiting.includes(m)) && x.mods.some((m) => !(x.disabled || []).includes(m)));
+  if (halted) {
+    const ok = await modalBox("A demaster of " + (halted.mods.length === 1 ? "this mod" : "these mods") + " is in place that stopped short: “" + halted.mod_name + "”, with " + plural((halted.plugins || []).length, "plugin") +
+      ", and the mod" + (halted.mods.length === 1 ? "" : "s") + " still enabled.\n\nTake it out again and do the whole demaster anew? Every plugin is then made by ModTrap as it is now, in one go. Its Revert puts the modlist back as it was before it, and nothing is lost.\n\nOr keep it, and demaster only what is still left.",
+      { yes: "Take it out and start anew", no: "Keep it and add to it", wide: true });
+    if (ok) {
+      try { toast(revertSaid(await api("/api/demaster/revert", { job: halted.job }))); }
+      catch (e) { state.dmError = e.message; goTab("selection"); renderDemaster(true); return; }
+      state.dmPlan = null; state.historyText = "";
+      state.gen = (state.gen || 0) + 1;
+      await tick();
+      waitThen("modlist", demasterGo, true);                           // the modlist is read again, then the one go goes on
+      return;
+    }
+    state.dmKeep = halted.job;
+  }
   const job = state.job;
-  const dryDone = job && job.state === "done" && !job.past && !job.stale && sameMods(job.plan.trapped_mods, state.picked);
+  const dryDone = job && job.state === "done" && !job.past && !job.stale && sameMods(job.plan.trapped_mods, libWaiting());
   goTab("selection");
   if (dryDone) {
     await askDemasterPlan();
@@ -1840,7 +2229,7 @@ async function demasterGo() {
   try {
     state.dmError = ""; state.dmPlan = null;
     state.dmChainFrom = job ? job.id : "";
-    await api("/api/dryrun/start", { mods: [...state.picked] });
+    await api("/api/dryrun/start", { mods: libWaiting() });
     state.dmChain = "dry";
     state.jobSeen = "";
     goTab("job");
@@ -1907,7 +2296,16 @@ function demasterChain() {
       demasterCall("/api/demaster/install", { close_mo2: true }, "In place. ModTrap is reading the modlist again.", true).then(() => {
         if (BEING_READ.test(state.dmError || "")) { state.dmError = ""; state.dmChain = "install"; renderDemaster(true); return; }
         const set = state.settings || {}, placed = state.demaster && state.demaster.state === "installed";
-        if (placed && set.auto_tools) { state.dmChain = "tools"; state.toolsTried = {}; state.toolsAgain = {}; state.toolsNow = ""; toast("In place. The tools that are to run again are started one after another."); }
+        // The plugins' places in the load order are checked again while ModTrap goes on with this demaster (MT104).
+        state.placesFor = placed ? (((state.demaster.jobs || []).find((j) => j.state === "installed") || {}).job || "") : "";
+        const left = placed ? ((state.demaster.check || {}).needs_you || []) : [];
+        state.stepsText = ""; state.stepsKey = "";              // the steps are worked out anew before any tool is taken from them
+        if (placed && left.length) {
+          // The mod stays enabled until that plugin no longer needs it (MT4): no tool is run, MO2 is not opened (MT95, WHY§165).
+          toast("In place, with " + plural(left.length, "plugin") + " left to you (" + left.slice(0, 3).join(", ") + "): the mod stays enabled until then, so the tools are not run yet. The Steps tab says what is yours to decide.");
+          goTab("steps");
+        }
+        else if (placed && set.auto_tools) { state.dmChain = "tools"; state.toolsQueue = null; state.toolsTried = {}; state.toolsAgain = {}; state.toolsNow = ""; toast("In place. The tools that are to run again are started one after another."); }
         else if (placed && set.open_mo2_after) call("/api/mo2/open", {}).catch((e) => toast(e.message));
       });
     }
@@ -1933,7 +2331,17 @@ async function planGoAhead() {
 function autoGo() {
   const p = state.dmPlan, set = state.settings || {};
   if (!p || !set.auto_go || state.dmChain === "wait") return;
-  if ((p.needs_you || []).length || p.blocked) { toast("The plan leaves something to you, so ModTrap asks before going on."); return; }
+  if ((p.needs_you || []).length || p.blocked) {
+    if ((p.can_decide || []).length) {
+      // One press of the owner's settles it (MT96): the Steps tab has the button, right where the plugin is named.
+      toast("“" + p.can_decide[0] + "”" + (p.can_decide.length > 1 ? " and " + (p.can_decide.length - 1) + " more hold" : " holds") + " conditions that are yours to decide: one press on the Steps tab, then “Demaster Selected” again.");
+      state.stepsText = ""; state.stepsKey = "";
+      goTab("steps");
+      return;
+    }
+    toast("The plan leaves something to you, so ModTrap asks before going on.");
+    return;
+  }
   toast("Nothing in the plan is left to you: going ahead, as set in Settings.");
   planGoAhead();
 }
@@ -1941,8 +2349,9 @@ function autoGo() {
 // The owner's setting (DESIGN§19): after the demaster, each tool that is to run again is started through MO2 as soon
 // as the one before it has closed. The owner still works each tool; ModTrap cannot press a tool's own buttons. A tool
 // that closes without having written anything ends the row: something did not go as meant, and that is the owner's.
-function startToolsRow() {
+function startToolsRow(queue) {
   state.dmChain = "tools"; state.toolsTried = {}; state.toolsAgain = {}; state.toolsNow = "";
+  state.toolsQueue = Array.isArray(queue) && queue.length ? queue : null;      // the owner's own choice of tools (MT87), or the steps'
   toast("The tools that are to run again are started one after another. ModTrap runs and closes the ones it can; any other is yours to work, then close.");
   state.processText = ""; renderProcess();
 }
@@ -1966,18 +2375,30 @@ function toolsInARow() {
       toast("“" + title + "” wrote nothing: " + t.retry + ". ModTrap starts it once more.");
       state.stepsText = ""; state.stepsKey = ""; state.processText = "";
     } else {
-      state.dmChain = "";
+      state.dmChain = ""; state.toolsQueue = null;
       toast(t && t.title === title && t.state === "failed" ? "“" + title + "” did not get to its run, so ModTrap stops here: " + (t.message || "see the Tools tab") : "“" + title + "” closed without writing anything new, so ModTrap stops here. The tool's card on the Tools tab says what its own log holds.");
       return;
     }
   }
-  if (!d || state.stepsLooking || state.stepsKey === "" || !settled()) return;   // the steps are being worked out again
-  const next = d.steps.find((st) => st.key.startsWith("tool:") && st.state === "to do" && !st.manual &&
-    !state.toolsTried[st.key] && (st.items || []).some((i) => i.tool));
+  const queue = state.toolsQueue;
+  if (!settled() || (!queue && (!d || state.stepsLooking || state.stepsKey === ""))) return;   // the steps are being worked out again
+  // A demaster that left a plugin to the owner keeps the mod enabled: the row starts no tool (MT95). The owner's own
+  // "Run the tools again" (a queue) is theirs.
+  if (!queue && state.demaster && state.demaster.state === "installed" && ((state.demaster.check || {}).needs_you || []).length) {
+    state.dmChain = ""; state.toolsQueue = null;
+    toast("The tools wait until the mod is disabled: a plugin was left to you, and a tool run now would build the mod into its output again.");
+    return;
+  }
+  const queued = queue ? queue.find((x) => !state.toolsTried["again:" + x]) : "";
+  const next = queue ? (queued ? { key: "again:" + queued, items: [{ tool: queued }] } : null)
+    : d.steps.find((st) => st.key.startsWith("tool:") && st.state === "to do" && !st.manual &&
+      !state.toolsTried[st.key] && (st.items || []).some((i) => i.tool));
   if (!next) {
-    state.dmChain = "";
-    toast("Every tool that was to run again has had its run. What is left is yours: the Process tab's last box.");
-    if ((state.settings || {}).open_mo2_after) call("/api/mo2/open", {}).catch((e) => toast(e.message));
+    state.dmChain = ""; state.toolsQueue = null;
+    const held = !queue && d.steps.some((st) => st.key.startsWith("tool:") && st.state === "waiting" && !st.manual);
+    toast(queue ? "Every tool you chose has had its run." : held ? "The tools wait until the mod is disabled: a plugin was left to you, and a tool run now would build the mod into its output again. The Steps tab says which plugin."
+      : "Every tool that was to run again has had its run. What is left is yours: the Process tab's last box.");
+    if ((state.settings || {}).open_mo2_after && !held) call("/api/mo2/open", {}).catch((e) => toast(e.message));
     return;
   }
   const title = next.items.find((i) => i.tool).tool;
@@ -1987,7 +2408,7 @@ function toolsInARow() {
       state.toolsNow = ""; delete state.toolsTried[next.key];
       if (OTHER_MO2.test(e.message)) waitThen("mo2", () => { state.dmChain = "tools"; });
       else if (BEING_READ.test(e.message)) { /* ModTrap is still at work: the row takes this tool up again in the next round */ }
-      else { state.dmChain = ""; toast(e.message); }
+      else { state.dmChain = ""; state.toolsQueue = null; toast(e.message); }
     }).finally(() => { state.toolsBusy = false; });
 }
 
@@ -1995,7 +2416,7 @@ function planNotNow() { state.dmPlan = null; renderDemaster(true); state.process
 async function putInPlace() {
   const d = state.demaster;
   if (!d || d.state !== "verified") return;
-  if (!await confirmBox("Add the mod “" + d.plan.mod_name + "” with the demastered plugins, deactivate the patches made only for the mod" + (d.plan.blocked ? "" : ", and disable " + d.plan.mods.join(", ")) + "? Revert undoes it.")) return;
+  if (!await confirmBox("Add the mod “" + d.plan.mod_name + "” with the demastered plugins, deactivate the patches made only for the mod" + (d.plan.blocked ? "" : ", and disable " + d.plan.mods.concat(d.plan.also_mods || []).join(", ")) + "? Revert undoes it.")) return;
   await demasterCall("/api/demaster/install", {}, "In place. ModTrap is reading the modlist again.");
 }
 
@@ -2081,6 +2502,42 @@ function unfinishedCard(j) {
     ...parts,
     el("p", {}, state.changes ? finishButton(j, () => renderDemaster(true), n ? "Put them back in place" : "Tidy it away") : null, el("span", { class: "dim", text: "  Close MO2 first. Nothing is deleted; the change is in the history." })));
 }
+// "Purge demasters…" (MT108): every demaster in place is taken out, newest first, each by its own Revert.
+async function purgeDemasters() {
+  const placed = ((state.demaster || {}).jobs || []).filter((j) => j.state === "installed");
+  if (!placed.length) { toast("No demaster is in place on this modlist."); return; }
+  if (!await modalBox("Take out every demaster in place on this modlist?\n\n" + placed.map((j) => "• “" + j.mod_name + "”, " + String(j.when || "").replace("T", " ") + ": " + (j.mods || []).join(", ")).join("\n") +
+      "\n\nEach is reverted, newest first, exactly as its own Revert does: ModTrap's mod is taken out of the mod list, the mods it disabled are enabled again, the patches it switched off are switched on, and the tools' output and settings files it kept are put back. The modlist is then as it was before any of them. Every change is in the History.",
+      { yes: "Purge " + (placed.length === 1 ? "it" : "all " + placed.length), no: "Not now", wide: true })) return;
+  state.dmPurging = true; renderDemaster(true);
+  try {
+    const r = await settledApi("/api/demaster/purge", {});
+    toast(r.text + ((r.notes || []).length ? " Not done: " + r.notes.join("; ") + "." : ""));
+  } catch (e) { toast(e.message); }
+  state.dmPurging = false;
+  state.dmPlan = null; state.dmChain = ""; state.dmWait = null; state.placesFor = "";
+  state.historyText = ""; state.dmText = ""; state.gen = (state.gen || 0) + 1;
+  await tick(); renderDemaster(true);
+}
+// "Forget" (MT108): ModTrap's record of a demaster goes, and nothing in the modlist changes. For a modlist deleted and
+// installed again, whose demaster's changes are gone while ModTrap still counts it as in place.
+async function forgetDemaster(j) {
+  if (!await modalBox("Forget the demaster “" + j.mod_name + "” of " + String(j.when || "").replace("T", " ") + " (" + (j.mods || []).join(", ") + ")?\n\n" +
+      "ModTrap then no longer counts it as in place: it leaves the Library, and its Revert is no longer offered. Nothing in the modlist is changed: not ModTrap's mod, not the mods it disabled, not the load order.\n\n" +
+      "For a modlist you deleted and installed again, where this demaster's changes are gone. If they are still in the modlist, Revert is what takes them out.", { yes: "Forget it", no: "Not now", wide: true })) return;
+  try { await api("/api/demaster/forget", { job: j.job }); toast("Forgotten: “" + j.mod_name + "”. Nothing in the modlist was changed."); } catch (e) { toast(e.message); }
+  state.historyText = ""; state.dmText = ""; state.libKey = ""; state.stepsText = ""; state.stepsKey = "";
+  await tick(); pollHistory(); renderLibrary();
+}
+// "Reset the probe…" (MT108): the probe's pass is set aside, and it is made again before the next demaster.
+async function resetProbe() {
+  if ((state.probe || {}).state === "working") { toast("The probe is running; wait for it to end."); return; }
+  if (!await modalBox("Reset the probe?\n\nModTrap forgets that the probe passed on this modlist. No demaster can be made until it has passed again: it is started from the Tools tab, or by itself the next time you press “Demaster Selected”. Nothing in the modlist is changed; the old result is kept in the session's folder.",
+      { yes: "Reset it", no: "Not now" })) return;
+  try { state.probe = await api("/api/probe/reset", {}); state.probeError = ""; state.probeText = ""; toast("The probe is reset: it is made again before the next demaster."); } catch (e) { toast(e.message); }
+  await tick(); renderProbe();
+}
+
 async function revertDemaster(job) {
   let said = "";
   try { said = revertSaid(await api("/api/demaster/revert", { job: job })); state.dmError = ""; }
@@ -2104,7 +2561,8 @@ function renderDemaster(force) {
     el("dt", { text: "Demastered" }), el("dd", {}, p.demaster.length ? p.demaster.map((x) => x.plugin + " (" + x.actions + ")").join(", ") : "none"),
     el("dt", { text: "Switched off" }), el("dd", { text: p.switch_off.length ? p.switch_off.join(", ") + "  (patches made only for the mod: deactivated, not changed)" : "none" }),
     ...((p.disable_mods || []).length ? [el("dt", { text: "Disabled too" }), el("dd", { text: p.disable_mods.join(", ") + "  (mods that are patches for the mod: disabled whole, never removed)" })] : []),
-    el("dt", { text: "Left to you" }), el("dd", { class: p.needs_you.length ? "would-needs" : "", text: p.needs_you.length ? p.needs_you.join(", ") : "none" }),
+    ...((p.also_mods || []).length ? [el("dt", { text: p.blocked ? "Would be disabled with them" : "Disabled with them" }), el("dd", { text: p.also_mods.join(", ") + "  (each gives another copy of a plugin of the mod and no other plugin: left enabled, its copy would keep the plugin in the game)" })] : []),
+    el("dt", { text: "Left to you" }), el("dd", { class: p.needs_you.length ? "would-needs" : "", text: p.needs_you.length ? p.needs_you.join(", ") + ((p.can_decide || []).length ? "  (yours to decide with one press, on the Steps tab: then this plan is made anew)" : "") : "none" }),
     el("dt", { text: "New mod" }), el("dd", { text: "“" + p.mod_name + "”, with the highest priority: it holds the demastered copies; the originals stay untouched in their own mods" }));
   if (state.dmPlan) {
     const p = state.dmPlan;
@@ -2298,7 +2756,7 @@ function renderSave() {
 // --- the History tab (MT15, DESIGN§12) ------------------------------------------------------------------------------
 
 const HISTORY_WORDS = { "mod disabled": "Mod disabled", "mod enabled": "Mod enabled", "mod added": "Mod added", "plugin deactivated": "Plugin deactivated",
-  "plugin activated": "Plugin activated", "plugin moved": "Plugin moved", "plugin grouped": "Plugin's group", "mod moved": "Mod moved", "separator moved": "Separator moved", "separator renamed": "Separator renamed", "mod renamed": "Mod renamed", "mod uninstalled": "Mod uninstalled", "mod put back": "Mod put back", "plugin demastered": "Plugin demastered", "reverted": "Reverted", "revert finished": "Revert finished", "tool settings changed": "A tool's settings changed", "mo2 settings changed": "MO2's settings changed", "tool ran": "Tool run", "verified": "Checked" };
+  "plugin activated": "Plugin activated", "plugin moved": "Plugin moved", "plugin grouped": "Plugin's group", "mod moved": "Mod moved", "separator moved": "Separator moved", "separator renamed": "Separator renamed", "mod renamed": "Mod renamed", "mod uninstalled": "Mod uninstalled", "mod put back": "Mod put back", "separator deleted": "Separator deleted", "separator put back": "Separator put back", "plugin demastered": "Plugin demastered", "plugin off the lists": "Plugin taken off the lists", "settings file changed": "Settings file changed", "plugin back on the lists": "Plugin back on the lists", "reverted": "Reverted", "revert finished": "Revert finished", "tool settings changed": "A tool's settings changed", "mo2 settings changed": "MO2's settings changed", "tool ran": "Tool run", "verified": "Checked" };
 
 function historyLine(e) {
   const bits = [];
@@ -2347,7 +2805,7 @@ async function pollHistory() {
         const stands = j.state === "installed" || j.state === "added";
         const what = j.what === "add" ? "added" : "demastered";
         const tr = el("tr", {}, el("td", { class: "c-num", text: String(j.when || "").replace("T", " ") }),
-          el("td", {}, el("span", { class: "tag " + (stands ? "good" : ""), text: stands ? what + ", in place" : j.state === "reverted" ? what + ", reverted" : "stopped" })),
+          el("td", {}, el("span", { class: "tag " + (stands ? "good" : ""), text: stands ? what + ", in place" : j.state === "reverted" ? what + ", reverted" : j.state === "forgotten" ? what + ", forgotten" : "stopped" })),
           el("td", { text: (j.mods || []).join(", ") }),
           el("td", { class: "dim", text: j.what === "add" ? "plugins: " + ((j.plugins || []).join(", ") || "none")
             : "new plugins in “" + j.mod_name + "”: " + ((j.plugins || []).join(", ") || "none") + " · disabled: " + ((j.disabled || []).join(", ") || "none") + " · deactivated: " + plural((j.deactivated || []).length, "patch", "patches") }));
@@ -2362,6 +2820,11 @@ async function pollHistory() {
             await tick(); pollHistory();
           });
           cell.append(undo);
+          if (j.what !== "add") {
+            const forget = el("button", { type: "button", text: "Forget…", title: "ModTrap forgets this demaster; nothing in the modlist changes. For a modlist deleted and installed again." });
+            forget.addEventListener("click", () => forgetDemaster(j));
+            cell.append(" ", forget);
+          }
         }
         if (j.what !== "add" && ((j.unfinished || []).length || (j.left_behind || []).length) && d.can_change) {
           cell.append(el("div", { class: "dim", text: (j.unfinished || []).length ? plural(j.unfinished.length, "plugin") + " left out of place" : "ModTrap's own mod left behind" }),
@@ -2376,7 +2839,7 @@ async function pollHistory() {
           el("tbody", {}, ...d.jobs.map(row)))));
     }
     if ((d.list_jobs || []).length) {
-      const OPS = { enable: "enabled", disable: "disabled", move: "moved", rename: "renamed", uninstall: "uninstalled", "plugin on": "plugin activated", "plugin off": "plugin deactivated", "plugin move": "plugin moved", "plugin group": "plugin's group" };
+      const OPS = { enable: "enabled", disable: "disabled", move: "moved", rename: "renamed", uninstall: "uninstalled", "plugin on": "plugin activated", "plugin off": "plugin deactivated", "plugin move": "plugin moved", "plugin group": "plugin's group", "plugins tidy": "plugin lists tidied" };
       const row = (j) => {
         const cell = el("td", {});
         if (!j.undone && d.can_change) {
@@ -2852,6 +3315,13 @@ function updateTray() {
 }
 
 function togglePick(name, on) {
+  if (!on && libDone().has(name)) {                     // demastered and in place: it stays in the library (MT87)
+    const kept = findMod(name);
+    const keptBox = kept && kept.row ? kept.row.querySelector("input.pickbox") : null;
+    if (keptBox) keptBox.checked = true;
+    toast("“" + name + "” is demastered and stays in the library while its demaster is in place. To take it out, Revert that demaster on the History tab.");
+    return;
+  }
   if (on) state.picked.add(name); else { state.picked.delete(name); state.details.delete(name); }
   const m = findMod(name);
   if (m && m.row) {
@@ -2870,6 +3340,7 @@ function togglePick(name, on) {
   updateTray();
   renderSteps();
   renderSelection();
+  renderLibrary();
 }
 
 // --- the Modlist page as MO2's own list (MT56): tick to enable, drag to move, a separator's name, undo, the scanner ---
@@ -3039,6 +3510,25 @@ function uninstallMod(name) {
   });
 }
 
+// A separator deleted (MT93): the separator alone, as a mod is uninstalled (MT66). What stood under it stays, and
+// stands under the separator before it from then on; its folder is kept whole by ModTrap, and the Revert puts it back.
+function deleteSeparator(name, under) {
+  if (!state.changes) { toast(NO_CHANGES); return Promise.resolve(false); }
+  return listDo(async () => {
+    try {
+      if (mo2Blocks()) return false;
+      await api("/api/list/uninstall", { mods: [name] });
+      const text = "Delete the separator “" + bare(name) + "”?\n\nOnly the separator goes: " + (under ? plural(under, "mod under it stays", "mods under it stay") + " in the list, where " + (under === 1 ? "it is" : "they are") + ": under the separator before this one, or under none if this is the first." : "it has nothing under it.")
+        + "\n\nModTrap takes its line out of MO2's mod list, in every profile, and moves its folder out of MO2's mods folder into a folder of its own beside it (“ModTrap - removed mods”). Nothing is deleted for good: the History's “Revert” puts it back.";
+      if (!await modalBox(text, { yes: "Delete separator", no: "Keep it" })) return false;
+      const done = await api("/api/list/uninstall", { mods: [name], sure: true });
+      state.historyText = "";
+      listChanged(done.text + ". It is in the History, with its Revert.");
+      return true;
+    } catch (e) { toast(e.message); return false; }
+  });
+}
+
 // A separator's menu: on the Modlist page it names, adds and switches; on Pick mods a separator has none.
 function sepMenu(ev, g) {
   if (picking()) return;
@@ -3049,10 +3539,12 @@ function sepMenu(ev, g) {
   menuAt(ev.clientX, ev.clientY, bare(g.sep.name), [
     { text: "Rename separator…", off, note: note || "Its folder in MO2's mods folder and its line in every profile's list, as MO2 itself renames one", run: () => renameSeparator(g.sep.name) },
     { text: "Add separator below…", off, note: note || "Right below this separator, above its mods", run: () => addSeparator(g.sep.name) },
+    { text: "Delete separator…", off: off || !g.sep.listed, note: note || "The separator alone: what stands under it stays in the list. The History's Revert puts it back", run: () => deleteSeparator(g.sep.name, g.mods.filter((m) => m.listed).length) },
     null,
     { text: "Enable all under it" + (offs.length ? " (" + offs.length + ")" : ""), off: off || !offs.length, note, run: () => listSet(offs, true) },
     { text: "Disable all under it" + (ons.length ? " (" + ons.length + ")" : ""), off: off || !ons.length, note, run: () => listSet(ons, false) },
     null,
+    { text: "Open separator's folder", note: "Its own folder in MO2's mods folder, shown in Windows' file manager", run: () => openModFolder(g.sep.name) },
     { text: "Copy the separator's name", run: () => navigator.clipboard.writeText(bare(g.sep.name)).then(() => toast("The name is copied."), () => toast("The name could not be copied.")) },
   ]);
 }
@@ -3249,32 +3741,58 @@ function fileOver(ev) {
   return at;
 }
 
-const DROP_STAGES = [["take", "Taken in"], ["unpack", "Unpacked"], ["read", "Read"], ["install", "Installed"], ["check", "Checked"]];
+// One installer for both places (MT81). A file dropped on the Modlist page's list brings its place with it; a file
+// dropped on the Installer tool has none, and gets the usual one, or is placed by hand where the owner's setting asks
+// for that. Everything else is the same run, shown in the same box: taken in, unpacked, its installer's questions
+// answered in the box, read against the modlist, installed, checked.
+const DROP_STAGES = [["take", "Taken in"], ["unpack", "Unpacked"], ["answers", "Answers"], ["read", "Read"], ["place", "Placed"], ["install", "Installed"], ["check", "Checked"]];
+const RUN_FILES = 10;                           // archives installed in one run; more than that is the bulk installer's work
 function dropAtPlace(ev, at) {
-  if (mo2Blocks()) return;                       // nothing is taken in for an install that could not be made
-  const files = Array.from((ev.dataTransfer && ev.dataTransfer.files) || []).filter((f) => ARCHIVE_NAME.test(f.name)).slice(0, 10);
+  const files = Array.from((ev.dataTransfer && ev.dataTransfer.files) || []).filter((f) => ARCHIVE_NAME.test(f.name));
   if (!files.length) { toast("Dropped on the list, a mod's archive (.zip, .7z or .rar) is installed at that place. This is none: nothing was done."); return; }
-  const run = state.dropRun = { files, label: files.map((f) => f.name).join(", "), before: at.before, words: at.words, ids: [], names: [],
-    stage: { take: "going", unpack: "waiting", read: "waiting", install: "waiting", check: "waiting" }, note: {}, state: "going", d: null, done: null, job: "", why: "" };
+  installRun(files, at);
+}
+function installRun(files, at) {
+  if (mo2Blocks()) return false;                 // nothing is taken in for an install that could not be made
+  if (state.dropRun) { if (state.dropRun.state === "going") { toast("An install is going: this one follows when it has ended."); return false; } dropClose(); }
+  files = files.slice(0, RUN_FILES);
+  const byHand = !at && !!(state.settings || {}).manual_placement;
+  const stage = { take: "going", unpack: "waiting", read: "waiting" };
+  if (byHand) stage.place = "waiting";
+  stage.install = "waiting"; stage.check = "waiting";
+  const run = state.dropRun = { files, label: files.map((f) => f.name).join(", "), before: at ? at.before : null, words: at ? at.words : "", byHand, ids: [], names: [], asking: [],
+    stage, note: {}, state: "going", d: null, done: null, job: "", why: "" };
   run.back = el("div", { class: "modal-back" }, el("div", { class: "modal wide dropbox", role: "dialog", "aria-modal": "true" }));
   document.body.append(run.back);
   renderDropBox();
-  dropRun(run).catch((e) => dropStop(run, "failed", e.message)).finally(() => renderDropBox());
+  dropRun(run).catch((e) => dropStop(run, "failed", e.message)).finally(() => { if (state.dropRun === run) renderDropBox(); });
+  return true;
 }
 function dropStop(run, how, why) {
   if (run.state !== "going") return;
   run.state = how;
   run.why = why || "";
-  for (const k of Object.keys(run.stage)) if (run.stage[k] === "going") run.stage[k] = how === "yours" ? "yours" : how === "stopped" ? "skipped" : "failed";
+  run.asking = [];
+  if (!run.back.isConnected) document.body.append(run.back);          // it was set aside while a place was chosen
+  for (const k of Object.keys(run.stage)) if (run.stage[k] === "going" || run.stage[k] === "yours") run.stage[k] = how === "yours" ? "yours" : how === "stopped" ? "skipped" : "failed";
+}
+// The place, chosen on the Mods tab (the owner's setting "Always place a new mod by hand"): the box steps aside, a
+// click between two mods is the place, and the run goes on from there. Esc or Cancel ends the run with nothing installed.
+function runPlace(run) {
+  return new Promise((resolve) => {
+    run.back.remove();
+    run.placed = (got) => { run.placed = null; if (!run.back.isConnected) document.body.append(run.back); resolve(got); };
+    startPlacement({ run, label: run.names.join(", ") });
+  });
 }
 async function dropRun(run) {
   const step = (k, st, note) => { run.stage[k] = st; if (note !== undefined) run.note[k] = note; renderDropBox(); };
-  const body = () => ({ mods: [], staged: run.ids.slice(), before: run.before });
+  const body = () => ({ mods: [], staged: run.ids.slice(), before: run.before || "" });
   // 1. Taken in: the archive goes to ModTrap's work folder (or is used from MO2's downloads folder, where it lies there).
   const got = await api("/api/add/resolve", { items: run.files.map((f) => ({ name: f.name })) });
   for (let i = 0; i < run.files.length; i++) {
     const it = got.items[i], file = run.files[i];
-    if ((state.staged || []).length + (state.adding || []).length >= 20) return dropStop(run, "failed", "Twenty mods at a time is the most the Installer tool holds. Take some off its list first.");
+    if ((state.staged || []).length >= 20) return dropStop(run, "failed", "Twenty archives wait on the Installer tool already. Install them or clear them first.");
     step("take", "going", run.files.length > 1 ? file.name : "");
     let rec = it.downloaded ? await api("/api/add/take", { name: it.name, size: file.size }).catch(() => sendArchive(file)) : await sendArchive(file);
     if (!(rec.already || []).length && it.mods.length)            // MO2 has a mod installed from this very file
@@ -3299,41 +3817,80 @@ async function dropRun(run) {
     run.names.push(rec.name);
     state.staged = (state.staged || []).concat(rec.id);
     state.stagedInfo = Object.assign({}, state.stagedInfo, { [rec.id]: rec });
-    state.addPlace = { ids: run.ids.slice(), before: run.before, words: run.words };        // the Installer tool knows the place too
+    if (run.before !== null) state.addPlace = { ids: run.ids.slice(), before: run.before, words: run.words };        // the Installer tool knows the place too
     renderAddPicked();
     saveUi();
   }
   step("take", "done", "in ModTrap's work folder");
-  // 2. Unpacked, 3. Read: what it needs, what it overwrites at this place, the tools that have to do with it.
+  // 2. Unpacked; the installer's questions, where it has any; 3. Read: what it needs, what it overwrites, the tools.
   step("unpack", "going");
-  let d;
-  for (let i = 0; ; i++) {
-    if (run.state !== "going") return;
-    if (i > 3600) return dropStop(run, "failed", "It took too long to get ready. The mod is on the Installer tool's list, with its place.");
-    d = await api("/api/add", body());
-    const recs = (d.staged || []).filter((r) => run.ids.includes(r.id));
-    if ((d.gone || []).some((id) => run.ids.includes(id)) || recs.length < run.ids.length) return dropStop(run, "failed", "The archive could not be unpacked.");
-    const bad = recs.find((r) => r.state === "failed");
-    if (bad) return dropStop(run, "failed", bad.note || "The archive could not be read.");
-    if (recs.some((r) => r.state === "copying" || r.state === "unpacking")) { await sleep(400); continue; }
-    if (recs.some((r) => r.state !== "ready")) {
-      step("unpack", "done");
-      step("read", "going");
-      return dropStop(run, "yours", "This mod asks which parts to install. Answer its questions on the Installer tool: “Install mod” there then puts it at the place you chose.");
+  const read = async () => {
+    for (let i = 0; ; i++) {
+      if (run.state !== "going") return null;
+      if (i > 7200) { dropStop(run, "failed", "It took too long to get ready. The mod is on the Installer tool's list."); return null; }
+      const d = await api("/api/add", body());
+      const recs = (d.staged || []).filter((r) => run.ids.includes(r.id));
+      if ((d.gone || []).some((id) => run.ids.includes(id)) || recs.length < run.ids.length) { dropStop(run, "failed", "The archive could not be unpacked."); return null; }
+      const bad = recs.find((r) => r.state === "failed");
+      if (bad) { dropStop(run, "failed", bad.note || "The archive could not be read."); return null; }
+      if (recs.some((r) => r.state === "copying" || r.state === "unpacking")) { await sleep(400); continue; }
+      const asks = recs.filter((r) => r.state === "installer");
+      if (asks.length) {
+        // An installer asks which parts to install (MT81): its questions are answered here, in the box, and the run goes on.
+        const cannot = asks.find((r) => !r.installer);
+        if (cannot) { dropStop(run, "yours", (cannot.note || "ModTrap cannot read this mod's installer.") + " It is on the Installer tool's list."); return null; }
+        const ids = asks.map((r) => r.id);
+        if (run.stage.answers !== "yours" || ids.join() !== run.asking.join()) {
+          state.stagedInfo = Object.assign({}, state.stagedInfo, Object.fromEntries(recs.map((r) => [r.id, r])));
+          if (run.stage.unpack !== "done") { run.stage.unpack = "done"; }
+          run.asking = ids;
+          const order = {};
+          for (const [k] of DROP_STAGES) if (k === "answers" || k in run.stage) order[k] = k === "answers" ? "yours" : run.stage[k];
+          run.stage = order;
+          run.note.answers = "it asks which parts to install";
+          renderDropBox();
+        }
+        await sleep(500);
+        continue;
+      }
+      if (run.stage.answers === "yours") { run.asking = []; step("answers", "done", "built from your answers"); }
+      run.names = recs.map((r) => r.name);
+      if (run.stage.unpack !== "done") step("unpack", "done", plural(recs.reduce((a, r) => a + (r.files || 0), 0), "file"));
+      if (run.stage.read !== "going") step("read", "going");
+      if (!d.looking && !d.unpacking) return d;
+      await sleep(400);
     }
-    run.names = recs.map((r) => r.name);
-    step("unpack", "done", plural(recs.reduce((a, r) => a + (r.files || 0), 0), "file"));
-    step("read", "going");
-    if (!d.looking && !d.unpacking) break;
-    await sleep(400);
-  }
+  };
+  let d = await read();
+  if (!d) return;
   if (d.failed) return dropStop(run, "failed", d.failed);
+  const lacks = (x) => { const needs = (x.steps || []).find((y) => y.key === "needs"); return needs && needs.state !== "done" ? needs.items.map((y) => y.text).slice(0, 3).join(" ") : ""; };
   run.d = d;
-  const needs = (d.steps || []).find((x) => x.key === "needs");
-  if (needs && needs.state !== "done") return dropStop(run, "yours", "Something the mod needs is not there yet: " + needs.items.map((x) => x.text).slice(0, 3).join(" ") + " It is on the Installer tool's list, with its place.");
+  if (lacks(d)) return dropStop(run, "yours", "Something the mod needs is not there yet: " + lacks(d) + " It is on the Installer tool's list" + (run.before !== null ? ", with its place." : "."));
   if (probeReason()) return dropStop(run, "failed", "Not yet: " + probeReason() + ".");
   step("read", "done", "what it needs is there");
-  // 4. Installed at the place; 5. Checked: the add job reads the lists back itself, and puts everything back if they are not as planned.
+  // The place, where the drop did not bring one.
+  if (run.before === null) {
+    if (d.update || run.updates) { run.before = ""; if (run.stage.place) step("place", "done", "the older version's place"); if (!run.words) run.words = "in the place of the older version"; }
+    else if (run.byHand) {
+      step("place", "yours", "click a place on the Mods tab");
+      const where = await runPlace(run);
+      if (run.state !== "going") return;
+      if (!where) return dropStop(run, "stopped", "No place was chosen: nothing was installed. The mod is on the Installer tool's list.");
+      run.before = where.before;
+      run.words = where.words;
+      state.addPlace = { ids: run.ids.slice(), before: run.before, words: run.words };
+      step("place", "done", where.words);
+      step("read", "going", "at this place");
+      d = await read();
+      if (!d) return;
+      if (d.failed) return dropStop(run, "failed", d.failed);
+      run.d = d;
+      if (lacks(d)) return dropStop(run, "yours", "Something the mod needs is not there yet: " + lacks(d) + " It is on the Installer tool's list, with its place.");
+      step("read", "done", "what it needs is there");
+    } else { run.before = ""; run.words = "last in MO2's list, before what the modlist's tools made"; renderDropBox(); }
+  }
+  // Installed at the place; checked: the add job reads the lists back itself, and puts everything back if they are not as planned.
   step("install", "going");
   let r;
   for (let i = 0; ; i++) {
@@ -3346,17 +3903,26 @@ async function dropRun(run) {
   }
   run.done = r.done;
   run.job = r.job;
+  run.removed = r.removed || null;
   state.addPlace = null;
-  for (const n of run.names) if (!(state.adding || []).includes(n)) state.adding.push(n);
+  state.staged = (state.staged || []).filter((id) => !run.ids.includes(id));       // installed: off the list of what is in hand
+  renderAddPicked();
   saveUi();
   const first = (r.done.mods || [])[0];
   step("install", "done", first ? "priority " + first.priority : "");
   step("check", "done", "the lists read back as planned");
   run.state = "done";
   state.addText = "";
+  state.lately = null;
   state.gen = (state.gen || 0) + 1;
   tick();
   dropEvaluate(run, first ? first.name : run.names[0]);
+}
+// What became of the older version after an update, where the owner's setting has it removed too (MT82).
+function removedWords(r) {
+  const gone = (r.mods || []).map((n) => "“" + n + "”").join(", ");
+  const kept = (r.kept || []).map((k) => "“" + k.mod + "” stays in the modlist, disabled (" + k.why + ")").join("; ");
+  return (gone ? "The older version, " + gone + ", was taken out of the modlist too (your setting). ModTrap keeps its folder; “Uninstall” puts it back." : "") + (gone && kept ? " " : "") + (kept ? "The older version " + kept + "." : "");
 }
 // The installed mod, weighed at its place (MT65), once the list has been read anew with it in.
 async function dropEvaluate(run, name) {
@@ -3382,15 +3948,20 @@ function renderDropBox() {
   if (!run) return;
   const box = run.back.firstChild;
   const WORD = { going: "going on", yours: "waits for you", done: "done", failed: "stopped", stopped: "stopped by you" };
-  const kids = [el("div", { class: "uprun-head" }, el("b", { text: "Installing “" + (run.names.length ? run.names.join(", ") : run.label) + "” " + run.words }),
+  const asked = box.querySelector(".dropask");
+  const askedAt = asked ? asked.scrollTop : 0;
+  const kids = [el("div", { class: "uprun-head" }, el("b", { text: "Installing “" + (run.names.length ? run.names.join(", ") : run.label) + "”" + (run.words ? " " + run.words : "") }),
     el("span", { class: "tag " + ({ done: "good", failed: "bad", going: "warn" }[run.state] || ""), text: WORD[run.state] }))];
-  kids.push(el("div", { class: "miniflow" }, ...DROP_STAGES.map(([k, title], i) => {
+  const shown = DROP_STAGES.filter(([k]) => k in run.stage);
+  kids.push(el("div", { class: "miniflow n" + shown.length }, ...shown.map(([k, title], i) => {
     const st = run.stage[k];
     return el("div", { class: "stage s-" + st }, el("div", { class: "stage-head" }, el("span", { class: "n", text: String(i + 1) }), el("b", { text: title }),
       el("span", { class: "ico t-" + st, "aria-hidden": "true", text: TASK_ICON[st] || "○" })),
       el("p", { class: "stage-note", text: run.note[k] || (st === "going" ? "…" : st === "waiting" ? "to come" : "") }));
   })));
   if (run.why) kids.push(el("p", { class: run.state === "failed" ? "would-needs" : "", text: run.why }));
+  if (run.state === "going" && run.asking.length)
+    kids.push(el("div", { class: "dropask" }, ...run.asking.map((id) => installerCard((state.stagedInfo || {})[id] || { id, name: run.label, state: "installer" }))));
   if (run.ask) {
     const rec = run.ask.rec, a = rec.already[0];
     const said = a.same ? "the very file it was installed from" : a.newer > 0 ? "newer" : a.newer < 0 ? "older" : rec.version && a.version ? "the same version" : "";
@@ -3412,6 +3983,7 @@ function renderDropBox() {
     const where = (run.done.mods || []).map((x) => "“" + x.name + "” is enabled at priority " + x.priority).join("; ");
     const plugs = (run.done.plugins || []).map((x) => x.name + " at place " + x.position).join(", ");
     kids.push(el("p", {}, el("b", { text: "Installed. " }), where + "." + (plugs ? " Active in the load order: " + plugs + "." : " It brings no plugin.")));
+    if (run.removed) kids.push(el("p", {}, removedWords(run.removed)));
   }
   if (run.d) {
     const tools = (run.d.steps || []).find((x) => x.key === "tools");
@@ -3439,7 +4011,7 @@ function renderDropBox() {
   const toTool = () => { dropClose(); showTab("add"); state.addText = ""; pollAdd(true); };
   if (run.ask) { /* the question's own buttons answer it */ }
   else if (run.state === "going") {
-    if (run.stage.install === "waiting") act("Stop", () => { dropStop(run, "stopped", "Stopped. Nothing of the modlist was changed. The mod is on the Installer tool's list, with its place."); renderDropBox(); }, "", "Nothing of the modlist is changed before the install itself");
+    if (run.stage.install === "waiting") act("Stop", () => { dropStop(run, "stopped", "Stopped. Nothing of the modlist was changed. The mod is on the Installer tool's list."); renderDropBox(); }, "", "Nothing of the modlist is changed before the install itself");
   } else {
     if (run.state === "done" && run.job) {
       act("Uninstall", async () => { if (await uninstallJob(run.job, run.names.map((n) => "“" + n + "”").join(", "))) dropClose(); }, "", "Puts MO2's lists back as they were and takes ModTrap's copy of the mod out again");
@@ -3452,6 +4024,8 @@ function renderDropBox() {
   box.replaceChildren(...kids.filter(Boolean));
   const details = box.querySelector(".dropdetails");
   if (details && run.scrolled) details.scrollTop = run.scrolled;
+  const asking = box.querySelector(".dropask");
+  if (asking && askedAt) asking.scrollTop = askedAt;
   const stop = box.querySelector(".actions button.primary") || box.querySelector(".actions button");
   if (stop && run.state !== "going" && !box.contains(document.activeElement)) stop.focus();
 }
@@ -4405,7 +4979,8 @@ function pluginMenu(ev, p) {
     { text: grouped && !many ? "Change its group…" : many ? "Create group of these " + names.length + "…" : "Create group…", off,
       note: "As “Create Group…” in MO2: a new group by a name you give, or one there is already. MO2 shows as one group the plugins that stand together in the load order under one name.",
       run: () => groupPlugins(names, groups.length === 1 ? groups[0] : "") },
-    ...(grouped ? [{ text: many ? "Take them out of their groups" : "Take it out of its group", off, note: "", run: () => setPluginGroup(names, "") }] : [])]);
+    ...(grouped ? [{ text: many ? "Take them out of their groups" : "Take it out of its group", off, note: "", run: () => setPluginGroup(names, "") }] : []),
+    ...(!many && p.mod && findMod(p.mod) && findMod(p.mod).kind === "mod" ? [null, { text: "Open mod folder", note: "The folder of “" + p.mod + "”, the mod this plugin is loaded from, shown in Windows' file manager", run: () => openModFolder(p.mod) }] : [])]);
 }
 // A plugin's group in MO2's plugin list (MT73)}
 // A plugin's group in MO2's plugin list (MT73): asked for by name, with the groups there are to choose from, and
@@ -4759,8 +5334,8 @@ async function renderSelection() {
   if (!state.picked.size) {
     const go = el("button", { type: "button", text: "Go to Pick mods" });
     go.addEventListener("click", () => showTab("pick"));
-    box.replaceChildren(el("div", { class: "card" }, el("h2", { text: "Nothing is ticked yet" }),
-      el("p", { class: "dim", text: "Tick the mods you want to take out on Pick mods. This tab then shows every plugin that depends on them, and from here you start the dry run. Tip: “Has dependants” there shows the mods that cannot simply be disabled." }), go));
+    box.replaceChildren(el("div", { class: "card" }, el("h2", { text: "The demaster library is empty" }),
+      el("p", { class: "dim", text: "Tick the mods you want to take out on Pick mods: that adds them to the library. This tab then shows every plugin that depends on them, and from here you start the dry run. A mod that is demastered stays in the library, and more can be added at any time. Tip: “Has dependants” there shows the mods that cannot simply be disabled." }), go));
     return;
   }
   const cards = [];
@@ -4772,8 +5347,9 @@ async function renderSelection() {
     }
     if (!state.picked.has(name)) continue;
     const card = el("div", { class: "card" });
-    const un = el("button", { text: "Untick" });
-    un.addEventListener("click", () => togglePick(name, false));
+    const stands = libDone().has(name);
+    const un = stands ? el("span", { class: "tag good", text: "demastered" }) : el("button", { text: "Untick" });
+    if (!stands) un.addEventListener("click", () => togglePick(name, false));
     card.append(el("div", { class: "card-head" }, el("h2", {}, modLink(d.name)), un));
     if (d.error) { card.append(el("p", { class: "message bad", text: d.error })); cards.push(card); continue; }
     const n = d.groups.reduce((a, g) => a + g.plugins.length, 0);
@@ -4833,7 +5409,7 @@ function cameFrom(e) {
 async function showPlan() {
   const box = $("plan");
   let p;
-  try { p = await api("/api/dryrun/plan", { mods: [...state.picked] }); } catch (e) {
+  try { p = await api("/api/dryrun/plan", { mods: libWaiting() }); } catch (e) {
     box.hidden = false;
     box.replaceChildren(el("div", { class: "card" }, el("p", { class: "message bad", text: e.message })));
     return;
@@ -4843,7 +5419,7 @@ async function showPlan() {
   cancel.addEventListener("click", () => { box.hidden = true; });
   start.addEventListener("click", async () => {
     start.disabled = true;
-    try { await api("/api/dryrun/start", { mods: [...state.picked] }); box.hidden = true; state.jobSeen = ""; showTab("job"); tick(); }
+    try { await api("/api/dryrun/start", { mods: libWaiting() }); box.hidden = true; state.jobSeen = ""; showTab("job"); tick(); }
     catch (e) { start.disabled = false; box.append(el("p", { class: "message bad", text: e.message })); }
   });
   box.hidden = false;
@@ -4882,7 +5458,21 @@ function renderJob(job) {
   if (job.stale) parts.push(el("p", { class: "message", text: "The modlist has been read again since this dry run (after a demaster, a Rescan or a change in MO2), so this is how things stood before. “Demaster Selected” runs a fresh dry run by itself; “Dry run through xEdit” on the Selection tab does one without changing anything." }));
   if (!active) parts.push(el("p", { class: "dim" }, "This run's files (the report, xEdit's own log, the copies of the dependants): ", el("span", { class: "mono", text: job.folder })));
   if (active) parts.push(el("p", { class: "dim", text: "Watch xEdit's own window and the lines on the right. Nothing is being changed." }));
-  const r = job.result;
+  const result = el("div", { class: "job-files" });
+  box.replaceChildren(...parts, result);
+  if (job.has_result) jobResult(key, result);
+}
+// The dry run's result (WHY§159): asked for once for each dry run, every dependant with its counts and without its
+// records. A dependant's records are asked for when its line is opened: the result of a large dry run is tens of
+// megabytes and more than a million elements of the page, and was sent, read and drawn whole.
+const JOB_OPEN_ALL = 25;               // "Show every record" is offered up to this many dependants
+async function jobResult(key, box) {
+  let d;
+  box.replaceChildren(el("p", { class: "dim", text: "Reading the result…" }));
+  try { d = await api("/api/job/result"); } catch (e) { if (state.jobSeen === key) { box.replaceChildren(el("p", { class: "message bad", text: e.message })); state.jobSeen = ""; } return; }
+  if (state.jobSeen !== key || !box.isConnected) return;
+  const r = d.result;
+  const parts = [];
   if (r && r.files.length) {
     const n = (k) => r.files.filter((f) => f.reading === k).length;
     const bits = [[n("can be demastered"), "can be demastered automatically", "good"], [n("patch only"), "patch only: would be switched off", "good"],
@@ -4890,13 +5480,14 @@ function renderJob(job) {
     const all = el("button", { type: "button", text: "Show every record" });
     all.addEventListener("click", () => {
       const ds = [...box.querySelectorAll("details")];
-      const open = ds.some((d) => !d.open);
-      ds.forEach((d) => { d.open = open; });
+      const open = ds.some((x) => !x.open);
+      ds.forEach((x) => { x.open = open; });
       all.textContent = open ? "Hide the records" : "Show every record";
     });
     parts.push(el("div", { class: "card summary-card" }, el("h2", { text: "Of " + plural(r.files.length, "dependant") + ":" }),
       el("div", { class: "summary" }, ...bits.map((b) => el("span", { class: "chip " + b[2], text: b[0] + " " + b[1] }))),
-      el("p", { class: "dim", text: "Nothing was changed: this is what a demaster would do. “Needs you” means ModTrap would leave that plugin alone and tell you what to look at." }), all));
+      el("p", { class: "dim", text: "Nothing was changed: this is what a demaster would do. “Needs you” means ModTrap would leave that plugin alone and tell you what to look at." }),
+      r.files.length <= JOB_OPEN_ALL ? all : el("p", { class: "dim", text: "Each plugin's records open at a click on its line below." })));
   }
   if (r) {
     if (r.not_loaded.length) parts.push(el("p", { class: "message bad", text: "xEdit did not load: " + r.not_loaded.join(", ") }));
@@ -4910,30 +5501,57 @@ function renderJob(job) {
           : "Every record in it belongs to the trapped mod: nothing of it would remain.") : hint }),
         el("p", { text: f.records + " records; " + f.needing + " need the trapped mod: " + f.own + " of its own records, " +
           plural(f.entries, "list entry", "list entries") + ", " + plural(f.parts || 0, "part") + " carried on from the mod, " +
-          f.needs_you + " that need you." }));
-      const shown = f.items.slice(0, 400);
-      const list = el("ul");
-      for (const it of shown) {
-        const [w, wc, wh] = WOULD[it.would];
-        const li = el("li", {}, el("span", { class: "mono", text: it.signature + " " + it.form + (it.editor_id ? " " + it.editor_id : "") }),
-          el("span", { class: "tag " + wc, title: wh, text: w }));
-        if (!it.own && it.elements.length) {
-          li.append(el("ul", {}, ...it.elements.slice(0, 40).map((e) => el("li", { class: "mono dim",
-            text: (e.kind === "entry" ? "entry of " + e.array + " (" + e.array_length + " long)" : "field " + e.path) + " → " + e.target_file + " " + e.target_form + cameFrom(e) }))));
-        }
-        list.append(li);
+          f.needs_you + " that need you." + (f.reading === "needs you" && (f.needs_kinds || []).length ? " What needs you: " + f.needs_kinds.map((k) => k.records + " " + k.signature + (k.part ? " in “" + k.part + "”" : "") + " (" + k.why + ")").join("; ") + "." : "") }));
+      const box = f.reading === "patch only" ? null : choiceBox(f.name, f.choices);
+      if (box) card.append(box);
+      if (f.item_count) {
+        const list = el("ul");
+        const det = el("details", {}, el("summary", { text: "Show the " + plural(f.item_count, "record") }), list);
+        det.addEventListener("toggle", () => { if (det.open && !det.dataset.read) { det.dataset.read = "1"; jobFile(f.name, det, list); } });
+        card.append(det);
       }
-      const det = el("details", {}, el("summary", { text: "Show the " + plural(f.items.length, "record") }), list);
-      if (f.items.length > shown.length) det.append(el("p", { class: "dim", text: "Showing the first " + shown.length + "; the full report is in the job's folder." }));
-      if (f.items.length) card.append(det);
       parts.push(card);
     }
   }
   box.replaceChildren(...parts);
 }
+async function jobFile(name, det, list) {
+  let d;
+  list.replaceChildren(el("li", { class: "dim", text: "Reading…" }));
+  try { d = await api("/api/job/file?name=" + encodeURIComponent(name)); } catch (e) { list.replaceChildren(el("li", { class: "would-needs", text: e.message })); delete det.dataset.read; return; }
+  const rows = [];
+  for (const it of d.items) {
+    const [w, wc, wh] = WOULD[it.would];
+    const li = el("li", {}, el("span", { class: "mono", text: it.signature + " " + it.form + (it.editor_id ? " " + it.editor_id : "") }),
+      el("span", { class: "tag " + wc, title: wh, text: w }));
+    if (!it.own && it.elements.length) {
+      li.append(el("ul", {}, ...it.elements.map((e) => el("li", { class: "mono dim",
+        text: (e.kind === "entry" ? "entry of " + e.array + " (" + e.array_length + " long)" : "field " + e.path) + " → " + e.target_file + " " + e.target_form + cameFrom(e) }))));
+    }
+    rows.push(li);
+  }
+  list.replaceChildren(...rows);
+  if (d.count > d.items.length) det.append(el("p", { class: "dim", text: "Showing the first " + d.items.length + "; the full report is in the job's folder." }));
+}
 
 async function pollJob() {
   try { const d = await api("/api/job"); state.job = d.job; renderJob(d.job); renderSteps(); demasterChain(); } catch (e) { /* next round */ }
+}
+
+// A search box with a button that empties it (MT108): Firefox draws none of its own. The box is told it changed, as
+// typing would, so whatever filters by it filters anew; the button shows only while there is something to clear.
+function clearable(input) {
+  if (!input || input.dataset.clearable) return input;
+  input.dataset.clearable = "1";
+  const x = el("button", { type: "button", class: "clearx", title: "Clear the search", "aria-label": "Clear the search", text: "×" });
+  const wrap = el("span", { class: "clearwrap" });
+  input.replaceWith(wrap);
+  wrap.append(input, x);
+  const show = () => wrap.classList.toggle("has", !!input.value);
+  input.addEventListener("input", show);
+  x.addEventListener("click", () => { input.value = ""; show(); input.dispatchEvent(new Event("input", { bubbles: true })); input.focus(); });
+  show();
+  return wrap;
 }
 
 // --- the Steps tab (DESIGN§14) --------------------------------------------------------------------------------------
@@ -5010,8 +5628,100 @@ function evidenceFold(d) {
     el("ul", {}, ...d.lines.map((l) => el("li", { class: "mono dim", text: l }))));
 }
 
+// A mod's plugins the demaster touched (MT104): each with what was done to it, its place in the load order when the
+// demaster went in place, its place now, and whether that is the same place.
+function placesTable(it) {
+  const num = (n) => (n === null || n === undefined ? "–" : String(n));
+  return el("table", { class: "places" },
+    el("thead", {}, el("tr", {}, ...["Plugin", "What the demaster did", "Place then", "Place now", "Its place"].map((h) => el("th", { text: h })))),
+    el("tbody", {}, ...it.places.map((p) => el("tr", { class: p.state === "moved" && p.role !== "taken out" ? "moved" : "" },
+      el("td", {}, pluginLink(p.plugin)),
+      el("td", { class: "dim", text: p.role + (p.role === "demastered" && p.mod_now ? ": now from “" + p.mod_now + "”" : "") }),
+      el("td", { class: "at", text: num(p.was) }), el("td", { class: "at", text: num(p.now) }),
+      el("td", {}, el("span", { class: "tag " + (p.state === "at its place" ? "good" : p.state === "moved" && p.role !== "taken out" ? "bad" : ""), text: p.state }),
+        p.words && p.words !== p.state ? el("span", { class: "dim", text: "  " + p.words.replace(/^at its place: /, "").replace(/^moved: /, "") }) : null)))));
+}
+// "Put them back at their places" (MT104): each plugin that moved since the demaster goes directly after the one it
+// stood after. By itself only while ModTrap is carrying the demaster out (`state.placesFor`), else on the owner's press.
+async function placesBack(byItself) {
+  if (state.placesBusy) return;
+  state.placesBusy = true;
+  try {
+    const r = await api("/api/demaster/places", {});
+    toast((byItself ? "The load order: " : "") + r.text);
+  } catch (e) { toast(e.message); }
+  state.placesBusy = false;
+  state.stepsText = ""; state.stepsKey = ""; state.historyText = "";
+  pollSteps(true);
+}
+function placesAuto(d) {
+  const st = (d.steps || []).find((x) => x.key === "order");
+  if (d.looking || !state.placesFor) return;
+  if (!st || st.job !== state.placesFor) { state.placesFor = ""; return; }
+  const sig = st.job + ":" + st.moves;
+  state.placesTried = state.placesTried || {};
+  if (st.moves && canChange() && !mo2Open() && !state.placesTried[sig]) { state.placesTried[sig] = true; placesBack(true); }
+  if (state.dmChain !== "tools" && !st.moves) state.placesFor = "";        // the demaster's own work is over: from here on, on the owner's press
+}
+
+// What ModTrap can take out of a settings file that names a plugin of the mod (MT91): offered on the file's own line of
+// the step, done on the owner's press, with a copy of the file kept with the demaster first.
+function settingsFixBox(it) {
+  const f = it.fix;
+  const press = async (unsure) => {
+    const what = unsure ? f.what : f.what.filter((w) => !/not something ModTrap knows/.test(w));
+    if (!await modalBox("Take this out of “" + it.file + "” (" + it.mod + ")?\n\n" + what.join("\n\n") +
+        "\n\nA copy of the file as it is now is kept with the demaster first; the demaster's Revert puts the file back, and the History has the change.", { yes: "Take it out", no: "Not now", wide: true })) return;
+    try {
+      const r = await api("/api/steps/settings/fix", { mods: [...state.picked], path: it.path, unsure: !!unsure });
+      toast("Taken out of “" + r.file + "”: " + plural(r.edits.length, "change") + ". The steps are read again.");
+    } catch (e) { toast(e.message); }
+    state.stepsText = ""; state.stepsKey = ""; state.historyText = "";
+    pollSteps(true);
+  };
+  const sure = f.sure ? el("button", { type: "button", class: "primary", text: f.unsure ? "Take out what ModTrap knows the meaning of (" + f.sure + ")" : "Take " + (f.sure === 1 ? "it" : "these") + " out of the file" }) : null;
+  if (sure) sure.addEventListener("click", () => press(false));
+  const all = f.unsure ? el("button", { type: "button", text: f.sure ? "Take out all of it, the lines ModTrap cannot judge too (" + (f.sure + f.unsure) + ")" : "Take " + (f.unsure === 1 ? "this line" : "these " + f.unsure + " lines") + " out of the file",
+    title: "ModTrap does not know what such a line is for: it is taken out whole, on your word" }) : null;
+  if (all) all.addEventListener("click", () => press(true));
+  return el("div", { class: "look fixbox" }, el("p", {}, el("b", { text: "ModTrap can do this for you: " })),
+    el("ul", {}, ...f.what.map((w) => el("li", { text: w }))), el("p", {}, sure, all ? " " : null, all));
+}
+// The owner's setting (MT91): once the demaster is in place, what ModTrap knows the meaning of is taken out by itself,
+// once for each file.
+async function settingsTidyAuto(d) {
+  if (!(state.settings || {}).settings_tidy || !state.changes || state.settingsTidying || d.looking) return;
+  const step = (d.steps || []).find((st) => st.key === "mentions");
+  state.settingsTried = state.settingsTried || {};
+  const todo = ((step && step.items) || []).filter((it) => it.fix && it.fix.sure && it.path && !state.settingsTried[it.path]);
+  if (!todo.length) return;
+  state.settingsTidying = true;
+  let n = 0;
+  try {
+    for (const it of todo) {
+      state.settingsTried[it.path] = true;
+      try { await api("/api/steps/settings/fix", { mods: [...state.picked], path: it.path, unsure: false }); n++; } catch (e) { toast("“" + it.file + "” was left as it is: " + e.message); }
+    }
+  } finally { state.settingsTidying = false; }
+  if (n) { toast("ModTrap took out of " + plural(n, "settings file") + " what was only there for the mod, as set in Settings. Revert puts it back."); state.stepsText = ""; state.stepsKey = ""; state.historyText = ""; pollSteps(true); }
+}
+
+// A settings file of a kind ModTrap does not read line by line (MT100): looked at once by the owner, and not asked
+// about again, in this demaster or a later one. The word is kept by the file's path inside its mod.
+function judgedButton(it) {
+  const b = el("button", { type: "button", text: it.judged ? "Ask me about this file again" : "Nothing to do in this file, now and in later demasters",
+    title: it.judged ? "ModTrap lists this file's lines again whenever it names a plugin of a mod you take out" : "You have looked: ModTrap does not ask about a file of this path again, in any demaster. It can be taken back here." });
+  b.addEventListener("click", async () => {
+    b.disabled = true;
+    try { await api("/api/steps/judged", { file: it.file, on: !it.judged }); toast(it.judged ? "ModTrap will ask about it again." : "Noted: not asked about again."); } catch (e) { toast(e.message); }
+    state.stepsText = ""; state.stepsKey = ""; state.processText = "";
+    pollSteps(true);
+  });
+  return el("p", { class: "judged" }, b);
+}
 function stepItem(it) {
   if (it.details) return el("li", { class: "plain" }, evidenceFold(it.details));
+  if (it.places) return el("li", {}, modLink(it.mod), el("span", { class: "dim", text: "  " + plural(it.places.length, "plugin") }), placesTable(it));
   if (it.text) return el("li", {}, it.text, ...(it.evidence || []).map(evidenceFold));
   if (it.tool) return el("li", {}, "“" + it.tool + "” in MO2's list of tools  ", toolButton(it.tool));
   if (it.file) return el("li", {}, modLink(it.mod), ": ", el("span", { class: "mono", text: it.file }),
@@ -5025,6 +5735,8 @@ function stepItem(it) {
         el("p", {}, ln.n ? el("b", { text: "Line " + ln.n + ": " }) : null, el("span", { class: ln.n ? "mono" : "", text: ln.text })),
         el("p", { class: "dim", text: "What it means: " + ln.means + "." }),
         ln.todo ? el("p", { text: "What to do: " + ln.todo }) : null))) : null,
+    it.fix ? settingsFixBox(it) : null,
+    it.can_judge || it.judged ? judgedButton(it) : null,
     it.evidence ? evidenceFold(it.evidence) : null);
   if (it.master) return el("li", {}, pluginLink(it.plugin), " needs ", el("span", { class: "mono", text: it.master }),
     el("span", { class: "tag " + (it.what === "missing" ? "bad" : "warn"), text: it.what === "missing" ? "missing" : "not active" }));
@@ -5034,6 +5746,9 @@ function stepItem(it) {
     if (it.tool_title && !it.verdict) li.append("  ", toolButton(it.tool_title));
     if (it.verdict) li.append(el("span", { class: "tag " + (it.verdict === "needs you" ? "warn" : "good"), text: it.verdict }),
       el("span", { class: "dim", text: "  " + it.own + " of the mod's own records, " + it.entries + " list entries, " + it.needs_you + " that need you" }));
+    if (it.needs_words) li.append(el("div", { class: "dim small", text: "What needs you in it: " + it.needs_words + "." }));
+    const box = choiceBox(it.plugin, it.choices);
+    if (box) li.append(box);
     return li;
   }
   const li = el("li", {}, modLink(it.mod), it.priority == null ? null : el("span", { class: "dim", text: "  priority " + it.priority }),
@@ -5122,6 +5837,12 @@ function renderSteps2(d) {
       go.title = "Shows what ModTrap would do, and asks before doing it";
       go.addEventListener("click", demasterGo);
       body.append(el("p", {}, go, el("span", { class: "dim", text: "  ModTrap does this step for you: it shows its plan first and asks before changing anything." })));
+    }
+    if (st.action === "places") {
+      const go = el("button", { type: "button", class: "primary", text: "Put " + (st.moves === 1 ? "it" : "them") + " back at " + (st.moves === 1 ? "its place" : "their places"), disabled: !canChange() });
+      go.title = canChange() ? "Each goes directly after the plugin it stood after when the demaster went in place. In the History, with its undo." : whyNot();
+      go.addEventListener("click", () => placesBack(false));
+      body.append(el("p", {}, go));
     }
     if (st.key.startsWith("tool:") && st.tool) body.append(...toolStepParts(st, d));
     if (st.manual && !st.left) {
@@ -5242,26 +5963,26 @@ function taskActions(stage, task, first, firstOpen) {
     const p = state.dmPlan;
     if (p) {
       out.push(el("span", { class: "act-note", text: plural(p.demaster.length, "plugin") + " to demaster, " + plural(p.switch_off.length, "patch", "patches") + " to switch off, " +
-        plural((p.disable_mods || []).length + (p.blocked ? 0 : p.mods.length), "mod") + " to disable" + (p.needs_you.length ? ", " + p.needs_you.length + " left to you" : "") + "." }));
-      out.push(actButton("Go ahead", planGoAhead, true), actButton("Not now", async () => planNotNow()), navButton("selection", "The whole plan, on Selection"));
+        plural((p.disable_mods || []).length + (p.blocked ? 0 : p.mods.length + (p.also_mods || []).length), "mod") + " to disable" + (p.needs_you.length ? ", " + p.needs_you.length + " left to you" : "") + "." }));
+      out.push(actButton("Go ahead", planGoAhead, true), actButton("Not now", async () => planNotNow()), navButton("selection", "The whole plan, on Library"));
     } else if (processIdle()) {
-      out.push(actButton("Show the plan", askDemasterPlan, true), navButton("selection", "Selection"));
+      out.push(actButton("Show the plan", askDemasterPlan, true), navButton("selection", "Library"));
     }
   }
   if (first && firstOpen && can && processIdle() && ["probe", "dry"].includes(stage.key) && ["waiting", "failed"].includes(stage.state) && !state.dmPlan) {
     const probe = probeReason();
     out.push(actButton(stage.state === "failed" ? "Try again: Demaster Selected" : "Demaster Selected", demasterGo, true),
       el("span", { class: "act-note", text: probe ? "Runs the probe first, then the dry run, then asks you with the plan." : "Runs the dry run, then asks you with the plan." }),
-      navButton(stage.key === "probe" ? "tools" : "selection", stage.key === "probe" ? "The probe, on Tools" : "Selection"));
+      navButton(stage.key === "probe" ? "tools" : "selection", stage.key === "probe" ? "The probe, on Tools" : "Library"));
   }
   if (task.state === "failed") {
     if (stage.key === "change" && d && d.state === "failed") out.push(actButton("Close this", () => demasterCall("/api/demaster/drop", {})));
-    out.push(navButton(stage.key === "probe" ? "tools" : stage.key === "dry" ? "job" : "selection", stage.key === "probe" ? "Tools" : stage.key === "dry" ? "Dry run" : "Selection"),
+    out.push(navButton(stage.key === "probe" ? "tools" : stage.key === "dry" ? "job" : "selection", stage.key === "probe" ? "Tools" : stage.key === "dry" ? "Dry run" : "Library"),
       navButton("log", "Log"));
   }
   if (stage.key === "install" && first && d && d.state === "verified" && state.dmChain !== "install") {
     out.push(actButton("Put them in place", putInPlace, true), actButton("Not now", () => demasterCall("/api/demaster/drop", {})),
-      navButton("selection", "What is ready, on Selection"));
+      navButton("selection", "What is ready, on Library"));
   }
   if (stage.key === "install" && task.key === "left") {
     out.push(navButton("steps", "What is left, on Steps"), navButton("job", "What it takes from the mod, on Dry run"));
@@ -5273,7 +5994,7 @@ function taskActions(stage, task, first, firstOpen) {
       out.push(el("span", { class: "act-note", text: "The tools are being started one after another. ModTrap runs and closes the ones it can; any other is yours to work, then close." }),
         actButton("Stop the row", async () => { state.dmChain = ""; state.toolsNow = ""; toast("Stopped. A tool that is open stays open; the rest are yours."); }));
     } else if (processIdle() && !toolGoing(state.tool)) {
-      out.push(actButton("Start the tools one after another", async () => startToolsRow(), true));
+      out.push(actButton("Start the tools one after another", async () => startToolsRow(null), true));
     }
   }
   if (stage.key === "after" && (task.state === "yours" || task.state === "done")) {
@@ -5349,6 +6070,8 @@ async function pollSteps(force) {
     state.stepsLooking = d.looking;
     const text = JSON.stringify(d);
     if (text !== state.stepsText) { state.stepsText = text; state.stepsData = d; renderSteps2(d); renderProcess(); }
+    settingsTidyAuto(d);
+    placesAuto(d);
   } catch (e) { /* the next round tries again */ }
 }
 
@@ -5594,6 +6317,16 @@ async function bulkSettled() {
     await sleep(300);
   }
 }
+// A change asked for while ModTrap is still reading something of its own is refused (WHY§92). Between the wait above
+// and the asking, the page's own look at the steps can begin such a reading: so the refusal is waited out and the
+// change asked for again, rather than the whole run stopped by it (WHY§163).
+async function settledApi(path, body) {
+  for (let i = 0; ; i++) {
+    await bulkSettled();
+    try { return await api(path, body); }
+    catch (e) { if (i >= 120 || !BEING_READ.test(e.message)) throw e; await sleep(500); }
+  }
+}
 async function bulkLot(ids, before) {
   const body = { mods: [], staged: ids, before };
   await bulkSettled();
@@ -5607,7 +6340,7 @@ async function bulkLot(ids, before) {
   if (d.failed) throw new Error(d.failed);
   const needs = (d.steps || []).find((s) => s.key === "needs");
   if (needs && needs.state !== "done") throw new Error("something it needs is not there: " + needs.items.map((i) => i.text).slice(0, 2).join(" "));
-  await api("/api/add/run", body);
+  await settledApi("/api/add/run", body);
   await bulkSettled();
 }
 async function bulkRun(before) {
@@ -5806,7 +6539,20 @@ function sendArchive(file, updates) {
 
 async function dropMods(drops) {
   showTab("add");
+  // More archives than one run takes are the bulk installer's work (MT78): they go there, with nothing lost.
+  const many = drops.filter((x) => x.file && ARCHIVE_NAME.test(x.name));
+  if (many.length > RUN_FILES) {
+    showTab("bulk");
+    bulkAdd(many.map((x) => x.file));
+    toast(plural(many.length, "archive") + " at once: they are on the Bulk install list.");
+    drops = drops.filter((x) => !many.includes(x));
+    if (!drops.length) return;
+  }
   drops = drops.slice(0, 50);
+  // An archive is installed in one run, as on the Modlist page (MT81): ModTrap is started to change things, MO2 is
+  // closed, and the setting "Install a dropped mod by itself" is on. Else it is taken in and read, for "Install mod".
+  const runs = !!state.changes && !!(state.settings || {}).install_on_drop && !mo2Open() && !(state.dropRun && state.dropRun.state === "going");
+  const mine = [];
   try {
     const d = await api("/api/add/resolve", { items: drops.map((x) => ({ name: x.name })) });
     const notes = [];
@@ -5814,6 +6560,7 @@ async function dropMods(drops) {
     for (let i = 0; i < d.items.length; i++) {
       const it = d.items[i];
       const file = drops[i] && drops[i].file;
+      if (runs && file && ARCHIVE_NAME.test(it.name)) { mine.push(file); continue; }       // the run itself says where the modlist has the mod already
       if (it.mods.length) {
         for (const m of it.mods) if (addCandidate(m)) added++;
         if (!it.sure) notes.push({ name: it.name, text: "Taken to be the mod “" + it.mods[0] + "”, because " + it.how + ". Take it off the list if that is not the one." });
@@ -5825,7 +6572,7 @@ async function dropMods(drops) {
           "MO2 has no mod of this name. Drop the mod's archive (.zip, .7z or .rar) instead of a folder." });
         continue;
       }
-      if ((state.staged || []).length + (state.adding || []).length >= 20) { notes.push({ name: it.name, bad: true, text: "Twenty mods at a time is the most ModTrap analyses." }); continue; }
+      if ((state.staged || []).length + (state.adding || []).length >= 20) { notes.push({ name: it.name, bad: true, text: "Twenty mods wait on this page already. Install them or clear them first." }); continue; }
       try {
         const rec = await askName(it.downloaded ? await api("/api/add/take", { name: it.name, size: file.size }).catch(() => sendArchive(file)) : await sendArchive(file));
         state.staged = (state.staged || []).concat(rec.id);
@@ -5839,6 +6586,7 @@ async function dropMods(drops) {
     }
     state.addNotes = notes;
     state.addText = "";
+    if (mine.length) { installRun(mine, null); pollAdd(true); return; }
     if (added) toast(state.autoInstall && (state.settings || {}).install_on_drop && state.changes
       ? ((state.settings || {}).manual_placement ? "Taken in. ModTrap unpacks it, then takes you to the Mods tab to choose its place." : "Taken in. ModTrap unpacks it and installs it by itself.")
       : plural(added, "mod") + " put on the list."); else if (!notes.length) toast("Already on the list.");
@@ -5909,6 +6657,56 @@ function addModCard(x, place, built) {
     !x.wins.length && !x.loses.length ? el("p", { class: "dim", text: "It shares no loose file with any enabled mod." }) : null);
 }
 
+// The picture an installer shows for an option (MT86): asked of ModTrap, which reads it from its unpacked copy of the
+// archive, when the option comes into sight; kept, so that a card drawn anew has it at once. A click shows it large.
+const fomodPics = new Map();
+const fomodSeen = typeof IntersectionObserver === "function" ? new IntersectionObserver((entries) => {
+  for (const e of entries) if (e.isIntersecting) { fomodSeen.unobserve(e.target); fomodPicLoad(e.target); }
+}, { rootMargin: "300px" }) : null;
+function fomodPicShow(box, got, name) {
+  if (!got || !got.data) { box.hidden = true; return; }
+  const img = el("img", { alt: "The installer's picture for “" + name + "”", loading: "lazy" });
+  img.setAttribute("src", "data:" + got.type + ";base64," + got.data);
+  box.replaceChildren(img);
+  box.title = "Show this picture large";
+  box.classList.add("has");
+}
+async function fomodPicLoad(box) {
+  const key = box.dataset.pic;
+  if (!fomodPics.has(key)) {
+    const [id, option] = key.split("|");
+    fomodPics.set(key, api("/api/add/installer/image", { id, option }).catch(() => null));
+  }
+  const got = await fomodPics.get(key);
+  if (box.isConnected) fomodPicShow(box, got, box.dataset.name);
+}
+function fomodPic(id, key, name) {
+  const box = el("button", { type: "button", class: "ipic", "aria-label": "The installer's picture for " + name });
+  box.dataset.pic = id + "|" + key;
+  box.dataset.name = name;
+  box.addEventListener("click", async (ev) => {
+    ev.preventDefault(); ev.stopPropagation();
+    const got = await fomodPics.get(box.dataset.pic);
+    if (!got || !got.data) return;
+    const img = el("img", { alt: "The installer's picture for “" + name + "”" });
+    img.setAttribute("src", "data:" + got.type + ";base64," + got.data);
+    const close = el("button", { type: "button", class: "primary", text: "Close" });
+    const back = el("div", { class: "modal-back picback" }, el("div", { class: "modal picbox", role: "dialog", "aria-modal": "true" }, el("p", {}, el("b", { text: name })), img, el("div", { class: "actions" }, close)));
+    const done = () => { document.removeEventListener("keydown", onKey, true); back.remove(); };
+    const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(); } };
+    close.addEventListener("click", done);
+    back.addEventListener("click", (e) => { if (e.target === back) done(); });
+    document.addEventListener("keydown", onKey, true);
+    document.body.append(back);
+    close.focus();
+  });
+  const kept = fomodPics.get(box.dataset.pic);
+  if (kept) kept.then((got) => fomodPicShow(box, got, name));
+  else if (fomodSeen) fomodSeen.observe(box);
+  else fomodPicLoad(box);
+  return box;
+}
+
 // An installer's questions (DESIGN§16.1): every step that shows for the answers so far, on one card.
 const OPTION_WORDS = { Required: ["required", "good"], Recommended: ["recommended", "good"], NotUsable: ["not usable here", "bad"], CouldBeUsable: ["may not suit your modlist", "warn"] };
 
@@ -5922,6 +6720,8 @@ async function loadInstaller(id) {
   state.addText = "";
   pollAdd(true);
   bulkRefresh();
+  if (state.dropRun) renderDropBox();
+  renderUpdater();
 }
 
 function installerCard(info) {
@@ -5939,13 +6739,30 @@ function installerCard(info) {
         else set(g.options.filter((x) => (x.n === o.n ? box.checked : x.chosen)).map((x) => x.n));
       });
       const [word, cls] = OPTION_WORDS[o.type] || ["", ""];
-      return el("label", { class: "iopt" + (o.locked && !o.chosen ? " off" : "") }, box, el("span", {}, el("strong", { text: o.name }),
-        word ? el("span", { class: "tag " + cls, text: word }) : null, o.description ? el("span", { class: "dim idesc", text: o.description }) : null));
+      // What the option goes with (MT81): the plugins its own conditions name, and the masters of the plugins it installs.
+      const gw = o.goes_with;
+      const lacking = gw && !gw.there ? gw.lack.map((x) => x.name + (x.state === "inactive" ? " (in the modlist, not active)" : x.state === "disabled" ? " (in a disabled mod)" : " (not in the modlist)")) : [];
+      const there = gw && !gw.there && gw.lack.every((x) => x.state !== "missing");            // in the modlist, only not switched on
+      const mark = !gw ? null : gw.there ? el("span", { class: "tag good goes", title: "Active in your load order: " + gw.have.join(", "), text: "✅ in your modlist" })
+        : el("span", { class: "tag goes" + (there ? " warn" : ""), title: (gw.have.length ? "Active in your load order: " + gw.have.join(", ") + ". " : "") + "Not active in your load order: " + lacking.join(", "),
+          text: (there ? "in your modlist, not active: " : "not in your modlist: ") + (there ? gw.lack : gw.lack.filter((x) => x.state === "missing")).slice(0, 2).map((x) => x.name).join(", ") + (gw.lack.length > 2 ? " and more" : "") });
+      // What the older version was installed with (MT84): by the answers noted at its install, or by its files.
+      const was = !o.before || !v.before ? null : el("span", { class: "tag was", text: o.before === "record" ? "chosen before" : "in the older version",
+        title: o.before === "record" ? "“" + v.before.mod + "” was installed with this option" : "Every file this option installs is in “" + v.before.mod + "”: it was, as far as its files tell, installed with it" });
+      // What the option says of the game, against the game's own version (MT106): the one that fits is suggested.
+      const fit = o.fits === true ? el("span", { class: "tag good", title: "It " + o.fits_why.replace(/^it /, "") + ".", text: o.suggested ? "fits your game: suggested" : "fits your game" })
+        : o.fits === false ? el("span", { class: "tag", title: "It " + o.fits_why.replace(/^it /, "") + ".", text: "for another game version" }) : null;
+      return el("label", { class: "iopt" + (o.locked && !o.chosen ? " off" : "") + (o.before ? " before" : "") }, box, el("span", { class: "iwords" }, el("strong", { text: o.name }),
+        word ? el("span", { class: "tag " + cls, text: word }) : null, fit, mark, was, o.fits !== null && o.fits !== undefined && o.fits_why ? el("span", { class: "dim small idesc", text: o.fits_why.charAt(0).toUpperCase() + o.fits_why.slice(1) + "." }) : null, o.description ? el("span", { class: "dim idesc", text: o.description }) : null),
+        o.image ? fomodPic(info.id, g.key + "." + o.n, o.name) : null);
     });
     if (g.none_allowed) {
       const none = el("input", { type: "radio", name: name, checked: !g.options.some((o) => o.chosen) });
       none.addEventListener("change", () => set([]));
-      rows.push(el("label", { class: "iopt" }, none, el("span", {}, el("strong", { text: "None" }))));
+      // The older version was installed with none of this group (MT86): said on "None", as on an option.
+      const wasNone = !g.none_before || !v.before ? null : el("span", { class: "tag was", text: g.none_before === "record" ? "chosen before" : "in the older version",
+        title: g.none_before === "record" ? "“" + v.before.mod + "” was installed with none of these" : "“" + v.before.mod + "” has no file of any of these options: it was, as far as its files tell, installed with none of them" });
+      rows.push(el("label", { class: "iopt" + (g.none_before ? " before" : "") }, none, el("span", {}, el("strong", { text: "None" }), wasNone)));
     }
     const rule = { SelectExactlyOne: "choose one", SelectAtMostOne: "choose one or none", SelectAtLeastOne: "choose at least one", SelectAny: "choose any", SelectAll: "all of these are installed" }[g.type] || "";
     return el("fieldset", { class: "igroup" }, el("legend", {}, g.name || "Options", el("span", { class: "dim", text: "  " + rule })), ...rows);
@@ -5953,14 +6770,20 @@ function installerCard(info) {
   const go = el("button", { type: "button", class: "primary", text: info.state === "ready" ? "Build it again with these answers" : "Use these answers", disabled: v.problems.length > 0 });
   go.addEventListener("click", async () => {
     go.disabled = true;
-    try { await api("/api/add/choose", { id: info.id, picks: cur.picks }); cur.open = false; if (state.bulk) state.bulk.open[info.id] = false; toast("Built “" + info.name + "” from your answers."); }
+    const here = ((state.updater || {}).runs || []).some((r) => r.asks && r.staged === info.id);          // answered on the Updater tool: the update goes on by itself
+    try { await api("/api/add/choose", { id: info.id, picks: cur.picks }); cur.open = false; if (state.bulk) state.bulk.open[info.id] = false; if (!state.dropRun) toast(here ? "The update goes on with your answers." : "Built “" + info.name + "” from your answers."); }
     catch (e) { cur.error = e.message; }
     state.addText = "";
     pollAdd(true);
     pollBulk(true);
+    if (state.dropRun) renderDropBox();
+    pollUpdater(true);
   });
   return el("div", { class: "card installer" }, el("h2", {}, v.name || info.name, el("span", { class: "tag warn", text: "asks which parts to install" })),
-    el("p", { class: "dim", text: "These are the mod's own installer questions. What is recommended is already chosen; options that do not suit your load order are marked. Nothing is installed into MO2 by answering: ModTrap builds the mod in its own folder and analyses it." }),
+    el("p", { class: "dim", text: "These are the mod's own installer questions. What is recommended is already chosen; options that do not suit your load order are marked. ✅ marks an option whose plugins are active in your load order: the ones the installer itself asks about, and the masters of the plugins the option installs. Nothing is installed into MO2 by answering: ModTrap builds the mod in its own folder first." }),
+    v.before ? el("p", { class: "wasnote" }, el("span", { class: "tag was", text: v.before.by === "record" ? "chosen before" : "in the older version" }),
+      v.before.by === "record" ? " Highlighted: what “" + v.before.mod + "”, the version you have, was installed with. Those options are chosen to begin with; change what you like."
+        : " Highlighted: the options whose files are in “" + v.before.mod + "”, the version you have. ModTrap has no note of the answers given then, so this is told by the files, and what is chosen to begin with is the installer's own suggestion.") : null,
     ...steps, ...v.problems.map((t) => el("p", { class: "would-needs", text: t })),
     v.steps.length ? null : el("p", { class: "dim", text: "It asks nothing: everything it installs is fixed." }),
     el("div", { class: "actions" }, go, el("span", { class: "dim", text: plural(v.files, "file entry", "file entries") + " would be installed" })));
@@ -5981,7 +6804,7 @@ async function askAddPlan() {
 // It waits while an installer's questions are open, and gives up, saying why, where something the mod needs is missing.
 function autoInstallStep(d) {
   const a = state.autoInstall;
-  if (!a || state.addBusy || state.placing) return;
+  if (!a || state.addBusy || state.placing || (state.dropRun && state.dropRun.state === "going")) return;
   const stop = (why) => { state.autoInstall = null; if (why) toast("Not installed by itself: " + why + ". “Install mod”, at the top, installs it once that is settled."); };
   if (!(state.settings || {}).install_on_drop || !state.changes) return stop("");
   if (Date.now() - a.since > 30 * 60 * 1000) return stop("it took too long to get ready");
@@ -6011,12 +6834,14 @@ async function installNow(before) {
   state.addText = "";
   pollAdd(true);
   try {
-    await api("/api/add/run", body);
-    const names = Object.values(state.stagedInfo || {}).filter((r) => (state.staged || []).includes(r.id) && r.state === "ready").map((r) => r.name);
-    toast("Installed. ModTrap is reading the modlist again.");
+    const ran = await settledApi("/api/add/run", body);
+    const done = Object.values(state.stagedInfo || {}).filter((r) => (state.staged || []).includes(r.id) && r.state === "ready");
+    toast("Installed" + (done.length === 1 ? ": “" + done[0].name + "”" : "") + ". ModTrap is reading the modlist again; it is under “Installed lately” below." + (ran.removed ? " " + removedWords(ran.removed) : ""));
     state.addPlace = null;
-    for (const n of names) if (!(state.adding || []).includes(n)) state.adding.push(n);
+    state.staged = (state.staged || []).filter((id) => !done.some((r) => r.id === id));       // installed: no longer in hand (MT81)
+    state.lately = null;
     state.addPlanError = "";
+    renderAddPicked();
     saveUi();
   } catch (e) { state.addPlanError = e.message; }
   state.addBusy = false;
@@ -6070,12 +6895,6 @@ function addActionCard(d) {
     forget.addEventListener("click", () => { state.addPlace = null; state.addText = ""; pollAdd(true); });
     kids.push(el("p", {}, el("span", { class: "tag good", text: "place chosen" }), " You dropped it on the Modlist page " + chosen.words + ": “Install mod” puts it there.  ", forget));
   }
-  for (const j of (d.added || []).filter((x) => x.state === "added").slice(0, 12)) {
-    const undo = el("button", { type: "button", text: "Uninstall" });
-    undo.addEventListener("click", () => uninstallJob(j.job, j.mods.map((n) => "“" + n + "”").join(", ")));
-    kids.push(el("p", {}, el("span", { class: "tag good", text: "installed by ModTrap" }),
-      " " + j.when.replace("T", " ") + ": " + j.mods.join(", ") + (j.plugins.length ? "  (" + j.plugins.join(", ") + ")" : "") + "  ", state.changes ? undo : null));
-  }
   return el("div", { class: "card" }, ...kids.filter(Boolean));
 }
 
@@ -6084,8 +6903,9 @@ function addActionCard(d) {
 // is the place. ModTrap then says what the mod overwrites there and what overwrites it, and installs it there on OK.
 function startPlacement(opts) {
   const many = opts && opts.bulk === true ? opts : null;                    // the bulk list (MT78); else the Installer tool's mods
+  const run = opts && opts.run ? opts.run : null;                           // an install that is going (MT81): the click is the place, and it goes on
   const names = Object.values(state.stagedInfo || {}).filter((r) => (state.staged || []).includes(r.id)).map((r) => r.name).concat(state.adding || []);
-  state.placing = many ? { bulk: true, label: many.label, back: "bulk" } : { body: addBody(), label: names.join(", ") || "the mod", back: "add" };
+  state.placing = many ? { bulk: true, label: many.label, back: "bulk" } : run ? { run, label: opts.label || "the mod", back: "add" } : { body: addBody(), label: names.join(", ") || "the mod", back: "add" };
   $("mods-order").value = "mo2";
   $("mods-search").value = "";
   for (const id of ["f-enabled", "f-plugins", "f-deps"]) $(id).checked = false;
@@ -6099,12 +6919,15 @@ function startPlacement(opts) {
   const banner = $("place-banner");
   banner.replaceChildren(el("b", { text: many ? "Placing " + many.label + ". " : "Placing “" + state.placing.label + "”. " }),
     el("span", { text: many ? "Move the pointer over the list: the line shows where the first mod would go, and the others follow it in the order of the bulk list. Click to choose that place; ModTrap asks before installing. Esc cancels.  "
+      : run ? "Move the pointer over the list: the line shows where the mod would go. Click to choose that place: ModTrap installs it there at once, and tells you what it overwrites. Esc cancels, and nothing is installed.  "
       : "Move the pointer over the list: the line shows where the mod would go. Click to choose that place; ModTrap then tells you what it overwrites there, and asks before installing. Esc cancels.  " }), last, " ", cancel);
   banner.hidden = false;
   document.body.classList.add("placing");
 }
 function endPlacement() {
+  const was = state.placing;
   state.placing = null;
+  if (was && was.run && was.run.placed) was.run.placed(null);               // left without a click: the run ends, nothing installed
   $("place-banner").hidden = true;
   document.body.classList.remove("placing");
   placeLine(null);
@@ -6149,6 +6972,7 @@ async function placementChosen(before, words) {
   const p = state.placing;
   if (!p || p.asking) return;
   if (p.bulk) { bulkPlaceChosen(before, words); return; }
+  if (p.run) { const go = p.run.placed; p.run.placed = null; endPlacement(); if (go) { go({ before, words }); } return; }
   p.asking = true;
   const body = Object.assign({}, p.body, { before });
   let d;
@@ -6209,9 +7033,10 @@ async function loadInstalled() {
   const up = new Map(((state.updates || {}).rows || []).map((r) => [r.mod, r]));
   $("installed-head").replaceChildren(el("div", { class: "card" }, el("h3", { text: "Installed mods" }),
     el("p", { class: "dim", text: "The mods ModTrap installed into this modlist that still stand, by priority (click a column's title to sort by it): new mods, and newer versions put in by the Updater. “Uninstall” puts MO2's lists back as they were before that install and takes ModTrap's copy of the mod out again; for a newer version, the older one is enabled as before." })));
+  if ((d.total || 0) > d.rows.length) $("installed-head").firstChild.append(el("p", { class: "dim", text: "Shown are the newest " + d.rows.length + " of " + d.total + " installs. The older ones are in the History, each with its Revert." }));
   if (!d.rows.length) { $("installed-list").replaceChildren(el("div", { class: "card" }, el("p", { class: "dim", text: "ModTrap has installed nothing into this modlist yet. Drop a mod's archive on the Installer tool, or update a mod on the Updater list." }))); return; }
   const isort = state.instSort || { key: "priority", desc: false };
-  const rank = { update: 0, maybe: 1, replaced: 2, current: 3, "not asked": 4, none: 5, gone: 6 };
+  const rank = { update: 0, maybe: 1, replaced: 2, current: 3, "not asked": 4, none: 5, gone: 6, disabled: 7 };
   const of = (x) => up.get(x.mod) || {};
   const iby = { priority: (a, b) => (a.priority === null ? 1e9 : a.priority) - (b.priority === null ? 1e9 : b.priority), mod: (a, b) => naturally(a.mod, b.mod),
     from: (a, b) => naturally((of(a).host || "~") + " " + String(of(a).id || ""), (of(b).host || "~") + " " + String(of(b).id || "")),
@@ -6285,7 +7110,9 @@ function recordsBlock(d) {
   return el("div", {}, ...kids.filter(Boolean));
 }
 
-function addStepCard(st, d) {
+// One step, as a row of its part of the page (MT81): its title, whose it is and how it stands; why it is there is
+// behind "Why", open only where the step is the owner's and still to do.
+function addStepCard(st, d, n) {
   const done = state.stepsDone || {};
   const ticked = st.manual && !!done[addKey(st.key)];
   const isDone = ticked || st.state === "done" || st.state === "not needed";
@@ -6293,10 +7120,10 @@ function addStepCard(st, d) {
   // What ModTrap does itself is never shown as something "to do": it is ModTrap's, done when the mod is installed.
   const auto = !isDone && st.who === "ModTrap" && !!state.changes && !st.manual;
   const [word, cls] = ticked ? ["ticked off by you", "good"] : auto ? [state.addBusy ? "ModTrap is doing this…" : "ModTrap does this", state.addBusy ? "warn" : ""] : STEP_STATE[st.state] || [st.state, ""];
+  const yours = !isDone && !auto && !waiting;
   const body = el("div", {},
     el("h3", {}, st.title, whoTag(st.who),
       el("span", { class: "tag " + cls, text: word })),
-    el("p", { class: "dim", text: st.why }),
     st.note ? el("p", { text: st.note }) : null,
     st.items.length ? el("ul", {}, ...st.items.map((it) => el("li", {}, it.text,
       it.tag ? el("span", { class: "tag " + (it.cls || ""), text: it.tag }) : null,
@@ -6305,7 +7132,8 @@ function addStepCard(st, d) {
         const b = el("button", { type: "button", class: "linkish", text: "  add it too" });
         b.addEventListener("click", () => addCandidate(it.add));
         return b;
-      })() : null))) : null);
+      })() : null))) : null,
+    el("details", { class: "stepwhy", open: yours }, el("summary", { text: "Why" }), el("p", { class: "dim", text: st.why })));
   if (st.key === "records") body.append(recordsBlock(d));
   if (st.manual) {
     const box = el("input", { type: "checkbox", checked: ticked });
@@ -6317,7 +7145,82 @@ function addStepCard(st, d) {
     });
     body.append(el("label", { class: "tickoff" }, box, "I have done this"));
   }
-  return [isDone, el("div", { class: "step " + (isDone ? "done" : waiting ? "waiting" : "todo") }, el("div", { class: "num", text: isDone ? "✓" : st.n }), body)];
+  return [isDone, yours, el("div", { class: "step row " + (isDone ? "done" : waiting ? "waiting" : "todo") }, el("div", { class: "num", text: isDone ? "✓" : n }), body)];
+}
+// The steps in the parts they belong to, in the order things happen: what must be there first, the install itself
+// (ModTrap's, in one go), what the mod changes at its place, and the tools afterwards.
+const STEP_PARTS = [
+  ["What the mod needs first", ["needs"], "Nothing is installed while something here is missing."],
+  ["The install itself", ["install", "update", "enable", "activate", "health"], "ModTrap does these in this order, in one go, and reads the lists back."],
+  ["What it changes at its place", ["files", "differs", "records"], "For you to know. Nothing here has to be done for the install."],
+  ["Afterwards: the modlist's tools", ["tools"], "A tool's output is as the modlist was when the tool last ran."],
+];
+function stepParts(d) {
+  const placed = new Set(STEP_PARTS.flatMap((x) => x[1]));
+  const parts = STEP_PARTS.map(([title, keys, about]) => [title, d.steps.filter((st) => keys.includes(st.key)).sort((a, b) => keys.indexOf(a.key) - keys.indexOf(b.key)), about]);
+  const rest = d.steps.filter((st) => !placed.has(st.key));
+  if (rest.length) parts.push(["Also", rest, ""]);
+  let open = 0, n = 0;
+  const cards = [];
+  for (const [title, steps, about] of parts) {
+    if (!steps.length) continue;
+    n++;
+    let left = 0, mine = 0;
+    const rows = steps.map((st, i) => { const [isDone, yours, row] = addStepCard(st, d, i + 1); if (!isDone) { left++; open++; } if (yours) mine++; return row; });
+    const [word, cls] = !left ? ["done", "good"] : mine ? [plural(mine, "thing") + " for you", "warn"] : state.changes ? ["ModTrap does this", ""] : [plural(left, "step") + " to go", ""];
+    cards.push(el("section", { class: "card steppart" + (left ? "" : " done") },
+      el("div", { class: "steppart-head" }, el("span", { class: "partnum", text: String(n) }), el("h2", { text: title }), el("span", { class: "tag " + cls, text: word }),
+        about ? el("span", { class: "dim small", text: about }) : null),
+      ...rows));
+  }
+  return [open, cards];
+}
+
+// What ModTrap installed lately (MT81): the newest fifty, newest first. A mod installed leaves the list of what is in
+// hand and stands here; "Look at it" brings its full report back. The older ones are on the Installed tab.
+const LATELY = 50;
+async function loadLately() {
+  try {
+    const d = await api("/api/installed");
+    state.lately = d;
+    state.latelyFor = state.loaded;
+    if (state.toolUi !== 2) {
+      // Once: an older ModTrap kept every mod it installed on the list of what is in hand, where twenty was the most.
+      const done = new Set(d.rows.map((x) => fold(x.mod)));
+      state.adding = (state.adding || []).filter((name) => !done.has(fold(name)));
+      state.toolUi = 2;
+      renderAddPicked();
+      saveUi();
+    }
+  } catch (e) { state.lately = state.lately || { rows: [], total: 0, changes: false }; state.latelyFor = state.loaded; }
+}
+function latelyCard() {
+  const d = state.lately;
+  if (!d || !d.rows.length) return null;
+  const rows = d.rows.slice(0, LATELY);
+  const hand = new Set((state.adding || []).map(fold));
+  const table = el("table", { class: "grid lately" },
+    el("thead", {}, el("tr", {}, ...["Installed", "Mod", "Priority", ""].map((h) => el("th", { text: h })))),
+    el("tbody", {}, ...rows.map((x) => {
+      const look = el("button", { type: "button", text: "Look at it", disabled: !x.there || hand.has(fold(x.mod)), title: !x.there ? "It is no longer in the modlist" : "Its full report on this page: what it overwrites, the tools that have to do with it, every step" });
+      look.addEventListener("click", () => { addCandidate(x.mod); window.scrollTo(0, 0); });
+      const un = el("button", { type: "button", text: "Uninstall", disabled: !d.changes, title: x.with.length ? "Installed together with " + x.with.join(", ") + ": they are uninstalled together" : "Puts the modlist back as it was before this install" });
+      un.addEventListener("click", async () => { if (await uninstallJob(x.job, "“" + x.mod + "”" + (x.with.length ? " and " + x.with.map((n) => "“" + n + "”").join(", ") : ""))) { state.lately = null; pollAdd(true); } });
+      return el("tr", {},
+        el("td", { class: "small", text: x.when.replace("T", " ") }),
+        el("td", { class: "modname" }, x.there ? modLink(x.mod) : el("span", { text: x.mod }),
+          x.there ? (x.enabled ? null : el("span", { class: "tag", text: "disabled" })) : el("span", { class: "tag warn", text: "no longer in the modlist" }),
+          x.updates ? el("div", { class: "dim small", text: "a newer version of “" + x.updates + "”" }) : null,
+          x.plugins.length ? el("div", { class: "dim small mono", text: x.plugins.slice(0, 4).join(", ") + (x.plugins.length > 4 ? " …" : "") }) : null),
+        el("td", { class: "num", text: x.priority === null ? "" : String(x.priority) }),
+        el("td", { class: "acts" }, look, " ", un));
+    })));
+  const more = (d.total || d.rows.length) - rows.length;
+  const all = el("button", { type: "button", class: "linkish", text: "the Installed tab" });
+  all.addEventListener("click", () => showTab("installed"));
+  return el("div", { class: "card" }, el("div", { class: "card-head" }, el("h2", { text: "Installed lately" })),
+    el("p", { class: "dim" }, "The mods ModTrap installed last, newest first" + (more > 0 ? "; " + plural(more, "older one") + " and every column are on " : ". All of them, with their sources and updates, are on "), all, "."),
+    table);
 }
 
 function renderAdd(d) {
@@ -6328,23 +7231,26 @@ function renderAdd(d) {
     el("ul", {}, ...notes.map((n) => el("li", {}, el("span", { class: "mono", text: n.name }), ": " + n.text)))) : null;
   if (!(state.adding || []).length && !(state.staged || []).length && !(state.uploads || []).length) {
     $("add-summary").textContent = "";
-    box.replaceChildren(...[noteCard, el("div", { class: "card" }, el("h2", { text: "Add a mod to this modlist, safely" }),
-      el("p", { text: "Drop the mod's archive (.zip, .7z or .rar) anywhere on this page. ModTrap unpacks it in its own work folder, not in your modlist, reads it against the whole modlist and tells you:" }),
-      el("ul", {},
-        el("li", { text: "what it needs: masters that are missing, switched off or in a disabled mod, and whether the load order has room;" }),
-        el("li", { text: "where it should go, among the mods and in the load order, and why: after everything made by hand, before what the modlist's tools made;" }),
-        el("li", { text: "which files of which mods it would replace there, and which it would lose, with the kinds that go wrong quietly pointed out;" }),
-        el("li", { text: "which of the modlist's tools must run again, and every step in order." })),
-      el("p", { class: "dim", text: "A mod MO2 has already installed can be found by name in the box above instead. A mod whose installer asks which parts you want is installed in MO2 first, for now." }),
-      el("p", { class: "dim", text: "Nothing in MO2 changes yet. Putting the mod into MO2 and in its place for you, with a safe folder and Revert, is the part that is still switched off." }))].filter(Boolean));
+    $("add-go").hidden = true;
+    const runs = !!state.changes && !!(state.settings || {}).install_on_drop;
+    box.replaceChildren(...[noteCard, el("div", { class: "card" }, el("h2", { text: "Install a mod into this modlist" }),
+      el("p", { text: "Drop the mod's archive (.zip, .7z or .rar) anywhere on this page" + (runs ? ". ModTrap then goes through the whole install by itself and shows each stage in a box:" : ". ModTrap takes it in and reads it; “Install mod” then does the rest:") }),
+      el("ol", { class: "howto" },
+        el("li", { text: "it unpacks the archive in its own work folder, not in your modlist;" }),
+        el("li", { text: "where the mod has an installer, it asks the installer's questions, marking the options whose mods are in your load order;" }),
+        el("li", { text: "it reads the mod against the whole modlist: what it needs, what it overwrites, which tools have to do with it;" }),
+        el("li", { text: (state.settings || {}).manual_placement ? "you click its place on the Mods tab (your setting “Always place a new mod by hand”);" : "it puts the mod last, before what the modlist's tools made;" }),
+        el("li", { text: "it copies the mod in, enables it, activates its plugins in their place, and reads the lists back." })),
+      el("p", { class: "dim", text: "It stops only for what is yours to say: the mod's name, an installer's questions, a place chosen by hand, and something the mod needs that is not there. Every install can be taken out again with “Uninstall”. More than ten archives at once go to Bulk install. A mod MO2 has installed already can be found by name in the box above, for a look at it." }))
+      , latelyCard()].filter(Boolean));
     return;
   }
-  const asking = (d.staged || []).filter((r) => r.installer && (r.state === "installer" || ((state.installers || {})[r.id] || {}).open));
+  const asking = (d.staged || []).filter((r) => r.installer && (r.state === "installer" || ((state.installers || {})[r.id] || {}).open) && !(state.dropRun && state.dropRun.asking.includes(r.id)));
   const askCards = asking.map(installerCard);
   if (!d.looking && !(d.mods || []).length && !d.failed) {
     $("add-summary").textContent = d.unpacking || (state.uploads || []).length ? "Unpacking…" : asking.length ? "Waiting for your answers" : "";
     box.replaceChildren(...[noteCard, ...askCards, d.unpacking || (state.uploads || []).length ? el("div", { class: "card" }, el("h2", {}, el("span", { class: "spinner", "aria-hidden": "true" }), " Taking the archive in…"),
-      el("p", { class: "dim", text: "It is copied into ModTrap's own work folder and unpacked there. A large mod takes a while; nothing in your modlist is being changed." })) : null].filter(Boolean));
+      el("p", { class: "dim", text: "It is copied into ModTrap's own work folder and unpacked there. A large mod takes a while; nothing in your modlist is being changed." })) : null, latelyCard()].filter(Boolean));
     return;
   }
   if (d.looking) {
@@ -6354,8 +7260,7 @@ function renderAdd(d) {
     return;
   }
   if (d.failed) { $("add-summary").textContent = ""; box.replaceChildren(el("div", { class: "card" }, el("p", { class: "would-needs", text: d.failed }))); return; }
-  let open = 0;
-  const cards = d.steps.map((st) => { const [isDone, card] = addStepCard(st, d); if (!isDone) open++; return card; });
+  const [open, cards] = stepParts(d);
   const mine = d.steps.filter((st) => st.who !== "ModTrap" && !["done", "not needed"].includes(st.state)).length;       // what is the owner's
   const ready = ["install", "enable", "activate", "update"].some((k) => d.steps.some((x) => x.key === k && x.state !== "done"));
   $("add-summary").textContent = state.addBusy ? "Installing…" : state.autoInstall ? "Installing by itself…" : mine ? plural(mine, "thing") + " for you to settle first"
@@ -6368,15 +7273,22 @@ function renderAdd(d) {
   const room = el("p", { class: s.full.after > s.full.limit || s.light.after > s.light.limit ? "would-needs" : "dim",
     text: "Room in the load order: full plugins " + s.full.now + (s.full.after !== s.full.now ? " → " + s.full.after : "") + " of " + s.full.limit +
       ", light plugins " + s.light.now + (s.light.after !== s.light.now ? " → " + s.light.after : "") + " of " + s.light.limit + "." });
+  const head = (text) => el("h2", { class: "pagepart", text });
+  const tool = toolCard(), lately = latelyCard();
   box.replaceChildren(...[noteCard,
+    ready ? head("Install") : null,
+    ready ? addActionCard(d) : null,
+    ...askCards,
+    head((d.mods || []).length > 1 ? "The mods" : "The mod"),
     el("div", { class: "card" }, el("p", { text: d.update ? "An update: a newer version of a mod you have. It takes the older one's place and nothing else of the modlist is judged anew; a new mod gets the full list of steps."
       : "What ModTrap can tell from the files; what is inside the plugins' records is read through xEdit in its own step. ModTrap checks every step against the modlist's files each time the modlist is read." }), room,
       d.cut ? el("p", { class: "would-needs", text: "The search for shared files was cut short: there may be more than is listed." }) : null,
       d.unknown && d.unknown.length ? el("p", { class: "would-needs", text: "No longer in MO2: " + d.unknown.join(", ") }) : null),
-    toolCard(), addActionCard(d),
-    ...askCards,
     ...d.mods.map((x) => addModCard(x, d.place, (d.staged || []).find((r) => r.installer && r.state === "ready" && r.name === x.name))),
-    el("h2", { text: ready && state.changes ? "What ModTrap does when it installs the mod, in order" : "What was done, in order" }), ...cards].filter(Boolean));
+    head(ready && state.changes ? "The steps, in the order things happen" : "The steps, as they stand"), ...cards,
+    tool ? head("A tool that is running") : null, tool,
+    ready ? null : (state.addPlanError ? el("p", { class: "would-needs", text: state.addPlanError }) : null),
+    lately].filter(Boolean));
 }
 
 async function autoAddStep(d) {
@@ -6400,11 +7312,13 @@ async function autoAddStep(d) {
   try {
     const p = await api("/api/add/plan", addBody());
     if (p.nothing) { stop("there is nothing to add"); return; }
-    await api("/api/add/run", addBody());
+    const ran = await api("/api/add/run", addBody());
     state.autoAdd = null;
     state.addPlan = null;
-    toast("“" + rec.name + "” is added as the newer version of “" + a.mod + "”" + (x.updates_enabled ? ", and “" + a.mod + "” is disabled" : "") + ". Revert, on the Install mods tab, undoes it.");
-    if (!(state.adding || []).includes(rec.name)) state.adding.push(rec.name);
+    toast("“" + rec.name + "” is added as the newer version of “" + a.mod + "”" + (ran.removed && (ran.removed.mods || []).length ? ". " + removedWords(ran.removed) : (x.updates_enabled ? ", and “" + a.mod + "” is disabled" : "") + ". “Uninstall”, on the Installer tool, undoes it."));
+    state.staged = (state.staged || []).filter((id) => id !== rec.id);
+    state.lately = null;
+    renderAddPicked();
     saveUi();
     state.addText = ""; state.upSig = "";
     state.gen = (state.gen || 0) + 1;
@@ -6420,6 +7334,7 @@ async function pollAdd(force) {
   const key = mods.join("|") + "#" + staged.join("|") + "#" + state.loaded;
   if (!force && key === state.addKeySeen && !state.addLooking && !state.recGoing && !state.autoAdd) return;
   try {
+    if (!state.lately || state.latelyFor !== state.loaded) await loadLately();
     const d = mods.length || staged.length ? await api("/api/add", { mods: mods, staged: staged }) : { looking: false, mods: [], steps: [] };
     state.addKeySeen = key;
     state.addLooking = d.looking || d.unpacking;
@@ -6432,13 +7347,13 @@ async function pollAdd(force) {
     if (d.gone && d.gone.length) { state.staged = state.staged.filter((id) => !d.gone.includes(id)); saveUi(); }
     for (const r of d.staged || []) {
       if (r.state !== "installed") continue;
-      state.staged = state.staged.filter((id) => id !== r.id);
-      if (findMod(r.name) && !(state.adding || []).includes(r.name)) state.adding.push(r.name);
+      state.staged = state.staged.filter((id) => id !== r.id);                  // installed: it is under "Installed lately" (MT81)
+      state.lately = null;
       saveUi();
     }
     if (infoText !== JSON.stringify(state.stagedInfo || {}) || (d.gone && d.gone.length)) { state.stagedInfo = info; renderAddPicked(); }
     const text = JSON.stringify(d) + JSON.stringify(state.addNotes || []) + (state.uploads || []).length + JSON.stringify(state.installers || {})
-      + JSON.stringify(state.addPlan || 0) + (state.addPlanError || "") + state.changes + probeReason() + JSON.stringify(chosenPlace() || 0);
+      + JSON.stringify(state.addPlan || 0) + (state.addPlanError || "") + state.changes + probeReason() + JSON.stringify(chosenPlace() || 0) + JSON.stringify(state.lately || 0);
     if (text !== state.addText) { state.addText = text; renderAdd(d); }
   } catch (e) { /* the next round tries again */ }
 }
@@ -6515,8 +7430,9 @@ function showTab(name) {
   saveUi();
   if (name === "history") { state.historyText = ""; pollHistory(); }
   if (name === "updates") loadUpdates();
-  if (name === "updater") pollUpdater(true);
+  if (name === "updater") { renderUpdater(); pollUpdater(true); }
   if (name === "installed") loadInstalled();
+  if (name === "transfer") { if (!xfer.run) xfer.leftFor = null; renderXfer(); }        // shown again: what is there now, asked anew
   if (name !== "mods" && state.placing) endPlacement();
   if (pane !== "mods" && !split) dragEnd();
   if (name === "downloads") loadDownloads();
@@ -6602,6 +7518,7 @@ async function tick() {
     return;
   }
   const was = state.status;
+  slow.at = "state";
   state.status = s.status;
   state.changes = !!s.changes;
   state.mo2 = s.mo2 || null;
@@ -6626,6 +7543,8 @@ async function tick() {
   state.probe = s.probe || null;
   ticksOfThisDemaster();
   demasterChain();
+  libraryKeep();
+  if (state.tab === "transfer") renderXfer();
   state.save = s.save || null;
   renderSave();
   const toolText = JSON.stringify(s.tool || null);
@@ -6641,25 +7560,96 @@ async function tick() {
   }
   const key = s.status === "ready" ? (s.session ? s.session.id : "") + "|" + s.folder + "|" + s.profile + "|" + s.mods + "|" + s.plugins + "|" + s.issue_count + "|" + (state.gen || 0) : "";
   if (s.status === "ready" && (key !== state.loaded || was !== "ready")) {
+    slow.at = "lists";
     try { await loadLists(key, s); } catch (e) { showMessage(e.message, true); }
   }
+  slow.at = "job";
   updateDryButton();
   await pollJob();
+  slow.at = "steps";
   await pollSteps(false);
+  slow.at = "add";
   await pollAdd(false);
   await pollBulk(false);
+  slow.at = "demaster";
   renderDemaster(false);
   updateDemasterButton();
   renderProbe();
+  slow.at = "history";
   await pollHistory();
+  slow.at = "log";
   await pollLog();
+  slow.at = "";
 }
 
-function loop() {
-  if (state.quit) return;
-  const busy = state.status === "reading" || state.addLooking || state.recGoing || (state.save && state.save.state === "packing") || (state.demaster && state.demaster.state === "working") || (state.probe && state.probe.state === "working") || (state.tool && (state.tool.state === "starting" || state.tool.state === "running")) || (state.job && !["done", "failed", "stopped"].includes(state.job.state));
-  tick().finally(() => setTimeout(loop, busy ? 800 : 2500));
+// Is something going that the page follows step by step? Then the round is made by the clock.
+const roundGoing = () => !!(state.status === "reading" || state.addLooking || state.recGoing || (state.save && state.save.state === "packing") || (state.demaster && state.demaster.state === "working") || (state.probe && state.probe.state === "working") || (state.tool && (state.tool.state === "starting" || state.tool.state === "running")) || (state.job && !["done", "failed", "stopped"].includes(state.job.state)));
+// Something the page itself carries out from one round to the next: the demaster's chain and its waits, the tools
+// in a row, an install or an update that goes by itself, a transfer; and ModTrap's own reading and scanning, which
+// these wait for. They are moved on by the round, so the round is then made by the clock.
+const roundOwn = () => !!(state.dmChain || state.dmGoing || state.dmWait || state.toolsBusy || state.toolsNow || state.autoInstall || state.autoAdd || state.addBusy
+  || state.settingsTidying || (state.dropRun && state.dropRun.state === "going") || xfer.run || (state.status === "ready" && !settled()));
+// The shown tab's own regular questions, which the waiting question covers too; null when something is under way
+// that only the clock serves.
+function roundAlso() {
+  if (state.status !== "ready") return [];
+  const b = bulk();
+  if (roundOwn() || state.stepsLooking || CHECK_GOING((state.stepsData || {}).toolcheck) || b.run || b.items.some((x) => BULK_BUSY.has(x.state) || x.reject)) return null;
+  const also = [];
+  if (state.tab === "steps") also.push(["/api/steps", { mods: [...state.picked] }]);
+  if (state.tab === "history") also.push(["/api/history", null]);
+  if (state.tab === "updater") also.push(["/api/updater", null]);
+  const ids = b.items.filter((x) => x.id).map((x) => x.id);
+  if (state.tab === "bulk" && ids.length) also.push(["/api/add/status", { staged: ids }]);
+  return also;
 }
+// The waiting question: its answer when something has changed or its time is up, { nudged } when the page itself
+// ended it, null when ModTrap did not answer it.
+async function roundWait(also) {
+  const stop = new AbortController();
+  round.stop = stop;
+  try {
+    const r = await fetch("/api/wait", { method: "POST", signal: stop.signal, headers: { "X-ModTrap-Token": TOKEN, "X-ModTrap-Page": PAGE_MARK, "Content-Type": "application/json" },
+      body: JSON.stringify({ mark: round.mark, also: also, page: PAGE_MARK }) });
+    const d = r.ok ? await r.json() : null;
+    return d && typeof d.mark === "string" ? d : null;
+  } catch (e) {
+    return stop.signal.aborted ? { nudged: true } : null;
+  } finally { if (round.stop === stop) round.stop = null; }
+}
+async function loop() {
+  if (state.quit) return;
+  if (round.nudged) round.calm = 0;
+  round.nudged = false;
+  try { await tick(); } catch (e) { /* the next round */ }
+  slow.rounds++;
+  round.last = performance.now();
+  if (state.tab === "updater" && state.updater && !state.updater.going) pollUpdater();
+  if (roundGoing()) { round.calm = 0; setTimeout(loop, 800); return; }
+  const also = state.unanswered ? null : roundAlso();
+  if (!also) { round.calm = 0; setTimeout(loop, 2500); return; }
+  // After something changed or was done, one more round by the clock before the page waits: what a round sets
+  // going on the page is taken up by the next.
+  if (++round.calm < 2 && !round.nudged) { setTimeout(loop, 2500); return; }
+  for (;;) {
+    const began = performance.now();
+    const d = round.nudged ? { nudged: true } : await roundWait(roundAlso() || also);       // the tab shown now
+    if (state.quit) return;
+    if (!d) { setTimeout(loop, 2500); return; }               // ModTrap did not answer it: by the clock, as before
+    if (d.nudged) break;
+    round.mark = d.mark;
+    // Answered at once twice running: something changes with every look. The clock then, no faster than before.
+    round.quick = d.changed && performance.now() - began < 300 ? round.quick + 1 : 0;
+    if (d.changed) break;
+  }
+  round.calm = 0;
+  // After something done on the page: soon, and not right on the heels of the round before.
+  setTimeout(loop, round.nudged ? Math.max(300, 1500 - (performance.now() - round.last)) : round.quick >= 2 ? 2500 : 0);
+}
+// What is done on the page: a press, a tick, a drop, Enter. And a page that is shown again.
+for (const what of ["click", "change", "drop"]) document.addEventListener(what, roundNudge, { capture: true, passive: true });
+document.addEventListener("keydown", (ev) => { if (ev.key === "Enter") roundNudge(); }, { capture: true, passive: true });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) roundNudge(); });
 
 async function openFolder(folder, profile) {
   state.sticky = "";
@@ -6723,7 +7713,8 @@ function pickerList() {
   $("picker-list").replaceChildren(...(rows.length ? rows : [el("p", { class: "empty", text: d.folders.length ? "No folder matches." : "No folders in here." })]));
 }
 
-function pickerOpen() {
+function pickerOpen(then) {
+  picker.then = typeof then === "function" ? then : null;       // what the chosen folder is for: the modlist to open, or another use's own
   $("picker").hidden = false;
   const start = state.session ? state.session.folder.replace(/[\\/][^\\/]*$/, "") : "";
   pickerGo(start || "").then(() => { if (!picker.data) pickerGo(""); $("picker-filter").focus(); });
@@ -6731,16 +7722,411 @@ function pickerOpen() {
 
 function pickerClose() { $("picker").hidden = true; $("browse").focus(); }
 
-$("browse").addEventListener("click", pickerOpen);
+$("browse").addEventListener("click", () => pickerOpen());
 $("picker-close").addEventListener("click", pickerClose);
 $("picker").addEventListener("click", (ev) => { if (ev.target === $("picker")) pickerClose(); });
 $("picker-filter").addEventListener("input", pickerList);
 $("picker-open").addEventListener("click", () => {
-  const path = picker.path;
+  const path = picker.path, then = picker.then;
   pickerClose();
+  if (then) { picker.then = null; then(path); return; }
   $("folder").value = path;
   openFolder(path, null);
 });
+
+// --- Transfer mods (MT89, DESIGN§47): mods of another modlist, copied into the open one --------------------------------
+// Left: the other modlist, only read. Right: the open modlist. Mods are picked on the left (click, Ctrl-click,
+// Shift-click; a separator picks itself and the mods under it) and dragged to a row on the right, or sent there with
+// the button once a row on the right is chosen. They go in above that row, in the other modlist's order.
+const xfer = { data: null, rows: [], sel: new Set(), last: -1, place: null, run: null, notes: [], dragging: false, rightKey: "", leftKey: "", timer: 0, aim: null };
+const XFER_LOT = 8;                    // enabled mods installed as one job, as the bulk installer does (DESIGN§36)
+const XFER_END = "*last*";             // the end of MO2's list: the highest priority
+
+function xferBlock(i) {
+  const out = [i];
+  if (xfer.rows[i].kind !== "separator") return out;
+  for (let k = i + 1; k < xfer.rows.length && xfer.rows[k].kind !== "separator"; k++) out.push(k);
+  return out;
+}
+function xferCan(r) { return r.kind === "separator" || !r.there; }       // a mod the open modlist has by that name stays where it is
+function xferPicked() { return xfer.rows.filter((r) => xfer.sel.has(r.name) && !r.there); }
+function xferPaintSel() {
+  for (const row of $("transfer-left").children) row.classList.toggle("sel", xfer.sel.has(row.dataset.name));
+  xferHead();
+}
+function xferHead() {
+  const d = xfer.data, run = xfer.run;
+  const picked = xferPicked();
+  const mods = picked.filter((r) => r.kind === "mod").length, seps = picked.length - mods;
+  $("transfer-stop").hidden = !run;
+  const show = $("transfer-show");
+  show.hidden = !xfer.prog || xfer.prog.shown;
+  show.textContent = run ? "Show the progress" : "Show the last transfer";
+  const go = $("transfer-go");
+  go.disabled = !!run || !picked.length || xfer.place === null;
+  go.title = run ? "A transfer is going" : !picked.length ? "Pick mods on the left first" : xfer.place === null ? "Click a row on the right to choose the place, or drag the picked mods there" : "";
+  $("transfer-said").textContent = run ? "Transferring " + Math.min(run.done + 1, run.total) + " of " + run.total + (run.now ? ": " + run.now : "") + "…"
+    : !d || d.state === "none" ? "Mods of another modlist, copied into this one at a place you choose. The other modlist is only read."
+    : d.state === "reading" ? "Reading the other modlist…" : d.state === "error" ? "That modlist could not be read: " + d.error
+    : picked.length ? plural(mods, "mod") + (seps ? " and " + plural(seps, "separator") : "") + " picked. Drag them to their place on the right, or click a row there and press the button."
+    : "Pick mods on the left: click, Ctrl-click, Shift-click. A separator picks itself and the mods under it.";
+  $("transfer-from-said").textContent = d && d.state === "ready" ? plural(xfer.rows.filter((r) => r.kind === "mod").length, "mod") + ", " + xfer.rows.filter((r) => r.kind === "mod" && r.there).length + " of them in the open modlist already" : "";
+  const notes = $("transfer-notes");
+  notes.hidden = !xfer.notes.length;
+  if (xfer.notes.length) {
+    const clear = el("button", { type: "button", text: "Clear" });
+    clear.addEventListener("click", () => { xfer.notes = []; xferHead(); });
+    notes.replaceChildren(el("div", { class: "card" }, el("div", { class: "card-head" }, el("h2", { text: "What was left out" }), clear),
+      el("ul", { class: "xnotes" }, ...xfer.notes.slice(0, 200).map(([name, why, bad]) => el("li", { class: bad ? "bad" : "" }, el("b", { text: name }), " " + why))),
+      xfer.notes.length > 200 ? el("p", { class: "dim", text: "… and " + (xfer.notes.length - 200) + " more." }) : null));
+  }
+}
+function xferRow(r, i, left) {
+  const sep = r.kind === "separator";
+  const row = el("div", { class: "xrow" + (sep ? " sep" : "") + (!sep && !r.enabled ? " off" : "") + (left && r.there ? " there" : ""), "data-name": r.name, "data-i": String(i) },
+    el("span", { class: "xnum", text: sep ? "" : String(r.priority) }), el("span", { class: "xname", text: sep ? bare(r.name) : r.name }),
+    !sep && !r.enabled ? el("span", { class: "tag", text: "disabled" }) : null,
+    left && r.there ? el("span", { class: "tag", text: sep ? "separator is there" : "already there", title: "The open modlist's mods folder holds a " + (sep ? "separator" : "mod") + " of this name right now" }) : null,
+    left && r.link ? el("span", { class: "tag good", text: "source link", title: "ModTrap holds a source link for this mod: it goes with the mod" }) : null);
+  if (left && xferCan(r)) row.draggable = true;
+  return row;
+}
+function xferFilter(box, text) {
+  const q = fold(text.trim());
+  for (const row of box.children) row.hidden = !!q && !fold(row.dataset.name || "").includes(q);
+}
+function xferLeft(keep) {
+  const box = $("transfer-left"), d = xfer.data, at = box.scrollTop, had = box.querySelector(".xrow") !== null;
+  if (!d || d.state !== "ready") {
+    box.replaceChildren(el("p", { class: "empty", text: !d || d.state === "none" ? "Choose the modlist to transfer from above: one ModTrap has opened before, or Browse… for its folder." : d.state === "reading" ? "Reading…" : d.error }));
+    return;
+  }
+  box.replaceChildren(...xfer.rows.map((r, i) => xferRow(r, i, true)));
+  xferFilter(box, $("transfer-find-from").value);
+  xferPaintSel();
+  if (keep && had) box.scrollTop = at;                  // the same modlist, asked again: it stays where it was scrolled
+  else box.scrollTop = box.scrollHeight;                // a list begins at its bottom, where the newest mods are (MT79)
+}
+function xferRight() {
+  const box = $("transfer-right");
+  const key = state.loaded + "|" + (state.mods || []).length;
+  if (key === xfer.rightKey && box.children.length) return;
+  const fresh = !box.children.length || xfer.rightFor !== (state.session && state.session.id);
+  const at = box.scrollTop;
+  xfer.rightKey = key; xfer.rightFor = state.session && state.session.id;
+  const rows = (state.mods || []).filter((m) => m.kind === "mod" || m.kind === "separator" || m.kind === "foreign").slice().sort((a, b) => a.priority - b.priority);
+  if (xfer.place !== null && xfer.place !== XFER_END && !rows.some((m) => m.name === xfer.place)) xfer.place = null;
+  box.replaceChildren(...rows.map((m, i) => xferRow(m, i, false)),
+    el("div", { class: "xrow xend", "data-name": XFER_END }, el("span", { class: "xnum", text: "" }), el("span", { class: "xname", text: "The end of the list: the highest priority" })));
+  for (const row of box.children) row.classList.toggle("place", xfer.place !== null && row.dataset.name === xfer.place);
+  xferFilter(box, $("transfer-find-into").value);
+  $("transfer-into-name").textContent = state.session ? state.session.name : "";
+  $("transfer-into-said").textContent = plural(rows.filter((m) => m.kind === "mod").length, "mod");
+  if (fresh) box.scrollTop = box.scrollHeight; else box.scrollTop = at;
+}
+function xferKnown() {
+  const d = xfer.data, sel = $("transfer-known");
+  const known = (d && d.known) || [];
+  const opts = [el("option", { value: "", text: known.length ? "Choose a modlist…" : "No other modlist opened yet: Browse…" })];
+  for (const k of known) opts.push(el("option", { value: k.folder, text: k.name }));
+  if (d && d.folder && !known.some((k) => k.folder === d.folder)) opts.push(el("option", { value: d.folder, text: d.name || d.folder }));
+  sel.replaceChildren(...opts);
+  sel.value = d && d.folder ? d.folder : "";
+  const prof = $("transfer-profile");
+  const profiles = (d && d.profiles) || [];
+  prof.hidden = profiles.length < 2;
+  prof.replaceChildren(...profiles.map((p) => el("option", { value: p, text: "profile " + p })));
+  if (d) prof.value = d.profile || "";
+}
+// What the server holds of the other modlist: asked without its rows while it is being read, with them once.
+async function xferLoad(rows) {
+  clearTimeout(xfer.timer);
+  let d;
+  try { d = await api("/api/transfer", { rows: !!rows }); } catch (e) { return; }
+  const had = xfer.data;
+  if (d.state === "ready" && !d.rows && (!had || had.gen !== d.gen || had.state !== "ready")) { xferLoad(true); return; }
+  if (d.rows) { xfer.rows = d.rows; xfer.sel = new Set([...xfer.sel].filter((n) => d.rows.some((r) => r.name === n && !r.there))); xfer.leftFor = state.loaded; }
+  else if (d.state !== "ready") { xfer.rows = []; xfer.sel = new Set(); }
+  const same = !!had && had.state === "ready" && d.state === "ready" && had.gen === d.gen && had.folder === d.folder;
+  xfer.data = d;
+  xferKnown();
+  if (d.rows || d.state !== "ready") xferLeft(same);
+  xferHead();
+  if (d.state === "reading") xfer.timer = setTimeout(() => xferLoad(false), 700);
+  // The open modlist's mods folder no longer holds what ModTrap read of it (a mod deleted or added in MO2 or in
+  // Windows): it is read again, once, and the rows come anew when that is done (MT93).
+  if (d.rows && !d.stale) xfer.staleN = 0;
+  if (d.stale && !xfer.run && state.status === "ready" && xfer.staleFor !== state.loaded && (xfer.staleN || 0) < 3 && Date.now() - (xfer.staleAt || 0) > 60000) {
+    xfer.staleFor = state.loaded; xfer.staleAt = Date.now(); xfer.staleN = (xfer.staleN || 0) + 1;      // never a round of readings without end
+    try { state.gen = (state.gen || 0) + 1; await api("/api/rescan", {}); state.status = "reading"; } catch (e) { /* a dry run is going: the Rescan button is there */ }
+  }
+}
+// Both modlists read again from their files (MT93): the open one, and the one to transfer from.
+async function xferRescan() {
+  if (xfer.run) { toast("A transfer is going."); return; }
+  const d = xfer.data;
+  try { state.gen = (state.gen || 0) + 1; await api("/api/rescan", {}); state.status = "reading"; } catch (e) { toast(e.message); return; }
+  xfer.leftFor = null;
+  if (d && d.folder && d.state !== "reading") { try { await api("/api/transfer/open", { folder: d.folder, profile: d.profile || "" }); } catch (e) { toast(e.message); } }
+  xferLoad(false);
+  toast("Reading both modlists again…");
+}
+async function xferOpen(folder, profile) {
+  if (!folder) return;
+  if (xfer.run) { toast("A transfer is going."); return; }
+  try { await api("/api/transfer/open", { folder, profile: profile || "" }); } catch (e) { toast(e.message); xferKnown(); return; }
+  xfer.sel = new Set(); xfer.last = -1;
+  xferLoad(false);
+}
+function renderXfer() {
+  if (state.status !== "ready") return;
+  xferRight();
+  if (!xfer.data) xferLoad(false);
+  // The open modlist was read again (a change, a Revert, a Rescan): which mods are there is asked anew.
+  else if (xfer.data.state === "ready" && !xfer.run && xfer.leftFor !== state.loaded) { xfer.leftFor = state.loaded; xferLoad(true); }
+  else xferHead();
+}
+// A click on the left picks; with Ctrl it adds or takes away, with Shift it picks from the last click to this one.
+function xferClick(ev) {
+  const row = ev.target.closest(".xrow");
+  if (!row || xfer.run) return;
+  const i = Number(row.dataset.i), r = xfer.rows[i];
+  if (!r) return;
+  if (!xferCan(r)) { toast("“" + r.name + "” is in the open modlist already, by that name: it stays as it is there."); return; }
+  const names = xferBlock(i).map((k) => xfer.rows[k]).filter(xferCan).map((x) => x.name);
+  if (ev.shiftKey && xfer.last >= 0) {
+    const [a, b] = [Math.min(xfer.last, i), Math.max(xfer.last, i)];
+    for (let k = a; k <= b; k++) if (xferCan(xfer.rows[k])) xfer.sel.add(xfer.rows[k].name);
+    for (const n of names) xfer.sel.add(n);
+  } else if (ev.ctrlKey || ev.metaKey) {
+    const on = !xfer.sel.has(r.name);
+    for (const n of names) { if (on) xfer.sel.add(n); else xfer.sel.delete(n); }
+  } else xfer.sel = new Set(names);
+  xfer.last = i;
+  xferPaintSel();
+}
+function xferPlaceClick(ev) {
+  const row = ev.target.closest(".xrow");
+  if (!row || xfer.run) return;
+  xfer.place = xfer.place === row.dataset.name ? null : row.dataset.name;
+  for (const x of $("transfer-right").children) x.classList.toggle("place", xfer.place !== null && x.dataset.name === xfer.place);
+  xferHead();
+}
+// The drag: what is picked goes; a row that is not picked is picked by being dragged (a separator with its mods).
+function xferDragStart(ev) {
+  const row = ev.target.closest ? ev.target.closest(".xrow") : null;
+  if (!row || xfer.run) { ev.preventDefault(); return; }
+  const i = Number(row.dataset.i), r = xfer.rows[i];
+  if (!r || !xferCan(r)) { ev.preventDefault(); return; }
+  if (!xfer.sel.has(r.name)) { xfer.sel = new Set(xferBlock(i).map((k) => xfer.rows[k]).filter(xferCan).map((x) => x.name)); xfer.last = i; xferPaintSel(); }
+  xfer.dragging = true;
+  ev.dataTransfer.effectAllowed = "copy";
+  ev.dataTransfer.setData("application/x-modtrap-transfer", String(xferPicked().length));     // never text: a text dropped on the page is taken for a modlist's folder
+}
+function xferAimClear() {
+  if (xfer.aim) xfer.aim.classList.remove("aim");
+  xfer.aim = null;
+}
+// The place a drop would go: above the row under the pointer's upper half, above the next one under its lower half.
+function xferAim(ev) {
+  const box = $("transfer-right");
+  const edge = box.getBoundingClientRect();
+  if (ev.clientY < edge.top + 36) box.scrollTop -= 18; else if (ev.clientY > edge.bottom - 36) box.scrollTop += 18;
+  let row = document.elementFromPoint(ev.clientX, ev.clientY);
+  row = row && row.closest ? row.closest("#transfer-right .xrow") : null;
+  if (!row) row = box.lastElementChild;
+  else {
+    const r = row.getBoundingClientRect();
+    if (ev.clientY > r.top + r.height / 2) { let nxt = row.nextElementSibling; while (nxt && nxt.hidden) nxt = nxt.nextElementSibling; if (nxt) row = nxt; }
+  }
+  if (row !== xfer.aim) { xferAimClear(); xfer.aim = row; if (row) row.classList.add("aim"); }
+  return row;
+}
+function xferDragOver(ev) {
+  if (!xfer.dragging) return;
+  ev.preventDefault();
+  ev.dataTransfer.dropEffect = "copy";
+  xferAim(ev);
+}
+function xferDrop(ev) {
+  if (!xfer.dragging) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  const row = xferAim(ev);
+  xfer.dragging = false;
+  xferAimClear();
+  if (row) xferAsk(row.dataset.name);
+}
+async function xferAsk(before) {
+  if (xfer.run) return;
+  if (!state.changes) { toast(NO_CHANGES); return; }
+  if (mo2Blocks()) return;
+  if (!settled()) { toast("ModTrap is still reading or scanning the modlist; try again in a moment."); return; }
+  const items = xferPicked();
+  if (!items.length) { toast("Pick mods on the left first."); return; }
+  const on = items.filter((r) => r.kind === "mod" && r.enabled).length, offs = items.filter((r) => r.kind === "mod" && !r.enabled).length, seps = items.length - on - offs;
+  const what = [on ? plural(on, "enabled mod") : "", offs ? plural(offs, "disabled mod") : "", seps ? plural(seps, "separator") : ""].filter(Boolean).join(", ");
+  const where = before === XFER_END ? "at the end of the list (the highest priority)" : "above “" + bare(before) + "”";
+  const ok = await modalBox("Transfer " + what + " from “" + xfer.data.name + "” into “" + (state.session ? state.session.name : "the open modlist") + "”, " + where + "?\n\n" +
+    "They are copied, in the order they have there: nothing of “" + xfer.data.name + "” is changed. A mod enabled there is installed here like any mod: it is enabled, its plugins are placed and made active, and it is refused if a master it needs is not here. " +
+    "A mod disabled there is copied and stays disabled; a separator comes with its colour. MO2's own record of each mod, and the source link and installer answers ModTrap holds for it, go with it.\n\n" +
+    "Each lot is one change in the History, with its Revert.", { yes: "Transfer", no: "Not now", wide: true });
+  if (ok) xferRun(items, before);
+}
+// The transfer as it goes (MT89): a box over the page with one line for each picked mod, in the order they go, each
+// saying where it stands: to come, going (and at what), transferred, to be tried once more, or left out and why.
+// It can be hidden while the transfer goes on, and stays up at the end until it is closed.
+const XFER_WORDS = { wait: ["to come", ""], going: ["now", "warn"], done: ["transferred", "good"], again: ["once more, at the end", "warn"], out: ["left out", "bad"] };
+function xferBox() {
+  const pr = xfer.prog;
+  if (!pr || !pr.shown) { if (xfer.boxEl) { xfer.boxEl.remove(); xfer.boxEl = null; } return; }
+  const done = pr.items.filter((x) => x.state === "done").length, out = pr.items.filter((x) => x.state === "out").length;
+  const list = el("ul", { class: "xprog" }, ...pr.items.map((x) => {
+    const [word, cls] = XFER_WORDS[x.state];
+    return el("li", { class: "xp-" + x.state }, el("span", { class: "tag " + cls, text: word }), el("span", { class: "xp-name", text: bare(x.name) }),
+      el("span", { class: "xp-what dim", text: x.kind === "separator" ? "separator" : x.enabled ? "" : "disabled there" }),
+      x.note ? el("span", { class: "xp-note" + (x.state === "out" ? " bad" : ""), text: x.note }) : null);
+  }));
+  const bar = el("div", { class: "xbar" }, el("div", { class: "xbar-in w" + Math.round(100 * (done + out) / Math.max(1, pr.items.length)) }));
+  const stop = el("button", { type: "button", text: "Stop the transfer", hidden: pr.over });
+  stop.addEventListener("click", () => { if (xfer.run) { xfer.run.stop = true; pr.phase = "stopping after the lot that is going"; xferBox(); } });
+  const hide = el("button", { type: "button", class: pr.over ? "primary" : "", text: pr.over ? "Close" : "Hide", title: pr.over ? "" : "The transfer goes on; “Show the progress” at the top brings this back" });
+  hide.addEventListener("click", () => { pr.shown = false; xferBox(); xferHead(); });
+  const box = el("div", { class: "modal xferbox", role: "dialog", "aria-modal": "true", "aria-label": "The transfer as it goes" },
+    el("h2", { text: pr.over ? "The transfer has ended" : "Transferring mods" }),
+    el("p", { class: "dim", text: "From “" + pr.from + "” into “" + pr.into + "”, " + pr.where + ". The other modlist is only read." }),
+    bar,
+    el("p", { class: "xp-said", role: "status", text: (done + out) + " of " + pr.items.length + ": " + done + " transferred" + (out ? ", " + out + " left out" : "") + (pr.over ? "." : pr.phase ? ". Now: " + pr.phase + "." : ".") }),
+    list, pr.over && pr.said ? el("p", { text: pr.said }) : null, el("div", { class: "actions" }, stop, hide));
+  const back = el("div", { class: "modal-back xferback" }, box);
+  const at = xfer.boxEl ? xfer.boxEl.querySelector(".xprog").scrollTop : -1;
+  if (xfer.boxEl) xfer.boxEl.replaceWith(back); else document.body.append(back);
+  xfer.boxEl = back;
+  const now = list.querySelector(".xp-going");
+  if (now && !pr.over) now.scrollIntoView({ block: "center" }); else if (at >= 0) list.scrollTop = at;
+}
+// One lot of enabled mods through the add (DESIGN§36), saying each part of it as it is begun.
+async function xferLot(ids, before, say) {
+  const body = { mods: [], staged: ids, before };
+  say("waiting until the modlist is read");
+  await bulkSettled();
+  say("checking what they need, and where their plugins go");
+  let d = null;
+  for (let i = 0; i < 1500; i++) {
+    d = await api("/api/add", body);
+    if (!d.looking && !d.unpacking) break;
+    await sleep(400);
+  }
+  if (!d || d.looking || d.unpacking) throw new Error("reading the mods against the modlist took too long");
+  if (d.failed) throw new Error(d.failed);
+  const needs = (d.steps || []).find((st) => st.key === "needs");
+  if (needs && needs.state !== "done") throw new Error("something it needs is not there: " + needs.items.map((i) => i.text).slice(0, 2).join(" "));
+  say("copying into MO2's mods folder, and writing MO2's lists");
+  await settledApi("/api/add/run", body);
+  say("reading the modlist again");
+  await bulkSettled();
+}
+async function xferRun(items, before) {
+  const run = xfer.run = { total: items.length, done: 0, now: "", stop: false };
+  const pr = xfer.prog = { items: items.map((x) => ({ name: x.name, kind: x.kind, enabled: x.enabled, state: "wait", note: "" })), phase: "", over: false, shown: true, said: "",
+    from: xfer.data.name, into: state.session ? state.session.name : "the open modlist", where: before === XFER_END ? "at the end of the list" : "above “" + bare(before) + "”" };
+  const line = new Map(pr.items.map((x) => [x.name, x]));
+  const mark = (lot, st, note) => { for (const x of lot) { const l = line.get(x.name || x.mod || x); if (l) { l.state = st; l.note = note || ""; } } };
+  const notes = [], ok = new Set(), failed = [];
+  const fatal = (e) => /MO2 is open|MO2 must be closed|MO2 is still open|probe|no modlist is open|was started again|read the modlist to transfer from/.test(e.message);
+  const quiet = (r) => r.kind === "separator" || !r.enabled;
+  const tidy = (why) => why.replace(/[.\s]+$/, "");
+  const said = (lot, phase) => {
+    run.now = lot.slice(0, 2).map((x) => bare(x.name)).join(", ") + (lot.length > 2 ? " and " + (lot.length - 2) + " more" : "");
+    pr.phase = phase + " (" + run.now + ")";
+    xferHead(); xferBox();
+  };
+  const leftOut = (name, why, bad) => { notes.push([name, "Not transferred: " + tidy(why) + ".", bad]); mark([name], "out", tidy(why)); };
+  // Separators and disabled mods: copied and listed as they are, in one job.
+  const place = async (lot) => {
+    mark(lot, "going");
+    said(lot, "copying into MO2's mods folder, and writing MO2's list");
+    const got = await settledApi("/api/transfer/place", { items: lot.map((x) => x.name), before });
+    said(lot, "reading the modlist again");
+    await bulkSettled();
+    for (const n of got.placed) { ok.add(n); const l = line.get(n); mark([n], "done", l && l.kind === "separator" ? "added as a separator" : "copied; disabled, as it was there"); }
+    for (const x of got.skipped) leftOut(x.mod, x.why);
+    for (const x of lot) if (line.get(x.name).state === "going") leftOut(x.name, "it was not placed");
+    run.done += lot.length;
+  };
+  // Enabled mods: taken in where they lie and installed as one job, at the place.
+  const install = async (lot, at) => {
+    mark(lot, "going");
+    said(lot, "taking them in where they lie");
+    const got = await api("/api/transfer/take", { mods: lot.map((x) => x.name) });
+    const ids = got.items.filter((x) => x.id);
+    for (const x of got.items) if (!x.id) { leftOut(x.mod, x.why); run.done++; }
+    if (!ids.length) return;
+    try { await xferLot(ids.map((x) => x.id), at, (phase) => said(lot, phase)); }
+    catch (e) { for (const x of ids) await api("/api/add/forget", { id: x.id }).catch(() => {}); mark(ids, "wait"); throw e; }
+    for (const x of ids) { ok.add(x.mod); mark([x.mod], "done", "installed and enabled; its plugins are active"); }
+    run.done += ids.length;
+  };
+  try {
+    for (let i = 0; i < items.length && !run.stop;) {
+      const q = quiet(items[i]);
+      let j = i;
+      while (j < items.length && quiet(items[j]) === q && j - i < (q ? 100 : XFER_LOT)) j++;
+      const lot = items.slice(i, j);
+      i = j;
+      if (q) { await place(lot); continue; }
+      try { await install(lot, before); }
+      catch (e) {
+        if (fatal(e)) throw e;
+        if (lot.length === 1) { failed.push([lot[0], e.message]); mark(lot, "again", tidy(e.message)); continue; }
+        for (const x of lot) {                                  // which of the lot it was: each by itself
+          if (run.stop) break;
+          try { await install([x], before); } catch (e2) { if (fatal(e2)) throw e2; failed.push([x, e2.message]); mark([x], "again", tidy(e2.message)); }
+        }
+      }
+    }
+    // What was refused may have needed a mod that went in after it: once more, each right before the next of the
+    // picked mods that is in, so that the order stays the other modlist's.
+    for (const [x, why] of failed.splice(0)) {
+      if (run.stop) { failed.push([x, why]); continue; }
+      const next = items.slice(items.indexOf(x) + 1).find((y) => ok.has(y.name));
+      try { await install([x], next ? next.name : before); } catch (e) { if (fatal(e)) throw e; failed.push([x, e.message]); mark([x], "again", tidy(e.message)); }
+    }
+  } catch (e) {
+    notes.push(["The transfer", "stopped: " + e.message + " What was transferred before that stays, and is in the History.", true]);
+    pr.said = "Stopped: " + e.message + " What was transferred before that stays, and is in the History.";
+  }
+  for (const [x, why] of failed) leftOut(x.name, why, true);
+  if (run.stop) { notes.push(["The transfer", "was stopped by you. What was transferred before that stays, and is in the History."]); pr.said = pr.said || "Stopped by you. What was transferred before that stays, and is in the History."; }
+  for (const l of pr.items) if (l.state === "wait" || l.state === "going") { l.state = "out"; l.note = "the transfer ended before its turn"; }
+  pr.over = true; pr.phase = "";
+  pr.said = pr.said || (ok.size === items.length ? "Everything went over. Each lot is in the History, with its Revert." : "What was left out stays listed at the top of the tab. Each lot that went over is in the History, with its Revert.");
+  xfer.run = null;
+  xfer.notes = notes.concat(xfer.notes);
+  xfer.sel = new Set();
+  xferBox();
+  toast(ok.size === items.length ? plural(ok.size, "mod or separator", "mods and separators") + " transferred." : ok.size + " of " + items.length + " transferred. What was left out is said at the top.");
+  state.addText = ""; state.historyText = "";
+  state.gen = (state.gen || 0) + 1;
+  await xferLoad(true);
+  tick();
+}
+$("transfer-rescan").addEventListener("click", xferRescan);
+$("transfer-left").addEventListener("click", xferClick);
+$("transfer-left").addEventListener("dragstart", xferDragStart);
+$("transfer-left").addEventListener("dragend", () => { xfer.dragging = false; xferAimClear(); });
+$("transfer-right").addEventListener("click", xferPlaceClick);
+$("transfer-right").addEventListener("dragover", xferDragOver);
+$("transfer-right").addEventListener("dragleave", (ev) => { if (!$("transfer-right").contains(ev.relatedTarget)) xferAimClear(); });
+$("transfer-right").addEventListener("drop", xferDrop);
+$("transfer-go").addEventListener("click", () => { if (xfer.place !== null) xferAsk(xfer.place); });
+$("transfer-stop").addEventListener("click", () => { if (xfer.run) { xfer.run.stop = true; toast("Stopping after the lot that is going."); } });
+$("transfer-show").addEventListener("click", () => { if (xfer.prog) { xfer.prog.shown = true; xferBox(); xferHead(); } });
+$("transfer-known").addEventListener("change", () => xferOpen($("transfer-known").value, ""));
+$("transfer-profile").addEventListener("change", () => xferOpen(xfer.data && xfer.data.folder, $("transfer-profile").value));
+$("transfer-browse").addEventListener("click", () => pickerOpen((path) => xferOpen(path, "")));
+$("transfer-find-from").addEventListener("input", () => xferFilter($("transfer-left"), $("transfer-find-from").value));
+$("transfer-find-into").addEventListener("input", () => xferFilter($("transfer-right"), $("transfer-find-into").value));
 
 // --- dropping the modlist folder (WHY§30) ---------------------------------------------------------------------------
 
@@ -6792,20 +8178,35 @@ function dropped(ev) {
   problem("That could not be used. Drop the modlist's folder, or paste its path into the box.");
 }
 
+// A drop zone glows while a dragged file is over it (MT81): where it would land is seen before letting go.
+const ZONES = ".drop, .bigdrop, .upzone, .selfdrop:not(.off), .bulkdrop";
+let glowing = null;
+function zoneGlow(target) {
+  const zone = target && target.closest ? target.closest(ZONES) : null;
+  if (zone === glowing) return;
+  if (glowing) glowing.classList.remove("glow");
+  glowing = zone;
+  if (zone) zone.classList.add("glow");
+}
 let dragDepth = 0;
 const dragOn = (yes) => {
+  if (!yes) zoneGlow(null);
   document.body.classList.toggle("dragging", yes);
   $("drop-words").textContent = state.status === "ready" ? (state.tab === "bulk" ? "Drop the mods here: archives, or folders of them" : "Drop a mod's archive here to add it, or another modlist's folder to open that") : "Drop your modlist folder here";
 };
-document.addEventListener("dragenter", (e) => { e.preventDefault(); dragDepth++; dragOn(true); });
+// A drag of the page's own (mods on the Transfer tab, MT89) is no file from outside: the page's drop zones stay out of it.
+document.addEventListener("dragenter", (e) => { if (xfer.dragging) return; e.preventDefault(); dragDepth++; dragOn(true); });
 document.addEventListener("dragover", (e) => {
+  if (xfer.dragging) return;
   e.preventDefault();
   if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+  zoneGlow(e.target);
   fileOver(e);                                             // over the Modlist page's rows: the line of the place
 });
-document.addEventListener("dragleave", () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) { dragOn(false); fileOver(null); } });
+document.addEventListener("dragleave", () => { if (xfer.dragging) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) { dragOn(false); fileOver(null); } });
 document.addEventListener("drop", (e) => {
   e.preventDefault();
+  if (xfer.dragging || xfer.dropped) { xfer.dropped = false; return; }      // dropped beside the list it was for: nothing is done
   if (state.selfBox) {                                     // the box for ModTrap's own update is open: the file is for it
     dragDepth = 0; dragOn(false);
     const f = Array.from((e.dataTransfer && e.dataTransfer.files) || [])[0];
@@ -6885,7 +8286,7 @@ $("expand-all").addEventListener("click", () => { state.collapsed.clear(); filte
 $("mods-clear").addEventListener("click", clearModFilters);
 $("plugins-clear").addEventListener("click", clearPluginFilters);
 $("tray-review").addEventListener("click", () => showTab("selection"));
-$("tray-clear").addEventListener("click", () => { for (const n of [...state.picked]) togglePick(n, false); });
+$("tray-clear").addEventListener("click", () => { for (const n of libWaiting()) togglePick(n, false); });
 $("s-health").addEventListener("click", () => showTab("health"));
 $("s-mo2").addEventListener("click", toggleMo2);
 $("s-tools").addEventListener("click", () => showTab("tools"));
@@ -6904,11 +8305,100 @@ document.addEventListener("keydown", (ev) => {
 });
 const later = (fn) => { let timer; return () => { clearTimeout(timer); timer = setTimeout(fn, 120); }; };      // each box its own wait: the split view shows two
 $("mods-search").addEventListener("input", later(filterMods));
+$("dm-purge").addEventListener("click", purgeDemasters);
+$("probe-reset").addEventListener("click", resetProbe);
 $("plugins-search").addEventListener("input", later(filterPlugins));
+for (const id of ["mods-search", "plugins-search", "add-search", "transfer-find-from", "transfer-find-into"]) clearable($(id));
 // Enter in a search box goes to its star-number again, after the list was scrolled away from it.
 $("mods-search").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { (state.jumped || {}).mods = ""; filterMods(); } });
 $("plugins-search").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { (state.jumped || {}).plugins = ""; filterPlugins(); } });
 for (const id of ["f-enabled", "f-plugins", "f-deps"]) $(id).addEventListener("change", filterMods);
 for (const id of ["p-problems", "p-deps"]) $(id).addEventListener("change", filterPlugins);
 paneWatch("log"); paneWatch("job-log");
+// The page's own stalls, said to ModTrap's log (WHY§159). A page that stands still for a moment cannot be seen from
+// ModTrap's side; the browser can tell it: each frame that took long, with the function it spent longest in, and
+// each answer of more than half a megabyte. Once a minute, what there was is sent, in numbers and ModTrap's own
+// names only, and the session's log then holds it for whoever is asked why the page stutters.
+const slow = { frames: 0, total: 0, worst: 0, by: {}, big: {}, at: "", how: "", said: false, rounds: 0, small: [], when: { idle: 0, scroll: 0, press: 0, round: 0 }, pressed: 0, scrolled: 0 };
+// Which browser shows the page, by family and main version only: what its makers' own advice turns on.
+function browserName() {
+  const ua = navigator.userAgent || "";
+  for (const [name, re] of [["Firefox", /Firefox\/(\d+)/], ["Edge", /Edg\/(\d+)/], ["Opera", /OPR\/(\d+)/], ["Chrome", /Chrome\/(\d+)/], ["Safari", /Version\/(\d+)[^ ]* Safari/]]) {
+    const m = re.exec(ua);
+    if (m) return name + " " + m[1];
+  }
+  return "another browser";
+}
+// A stall told by a heartbeat (WHY§164): a timer due every 100 ms that comes late by 400 ms or more says the page's
+// own thread stood still for that long. Every browser has it; the browser's own telling of long frames, used
+// before, is only in some, and a browser without it said nothing at all. `slow.at` is what the round was at.
+// A beat that comes 60 ms to 400 ms late is a short stall (WHY§170): too short for the count above, long enough to
+// be seen as a stutter. Each is kept with its time, and with what went on then: the page's round, a press of the
+// owner's just before, a scroll, or nothing at all, which is then the browser's own work.
+function slowBeat(long) {
+  let last = performance.now();
+  document.addEventListener("visibilitychange", () => { last = performance.now(); });
+  for (const what of ["click", "change", "drop", "keydown", "input", "contextmenu"]) document.addEventListener(what, () => { slow.pressed = performance.now(); }, { capture: true, passive: true });
+  for (const what of ["wheel", "scroll"]) document.addEventListener(what, () => { slow.scrolled = performance.now(); }, { capture: true, passive: true });
+  setInterval(() => {
+    const now = performance.now(), late = now - last - 100;
+    last = now;
+    if (late < 60 || document.hidden) return;
+    if (late < 400) {
+      if (slow.small.length < 600) slow.small.push([Math.round(now), Math.round(late)]);
+      slow.when[slow.at || now - round.last < 300 ? "round" : now - slow.pressed < 700 ? "press" : now - slow.scrolled < 400 ? "scroll" : "idle"]++;
+      return;
+    }
+    if (!long) return;
+    slow.frames++; slow.total += late; slow.worst = Math.max(slow.worst, late);
+    const who = slow.at ? "its round: " + slow.at : "outside its round";
+    slow.by[who] = (slow.by[who] || 0) + Math.round(late);
+  }, 100);
+}
+function slowWatch() {
+  const kinds = typeof PerformanceObserver === "function" && PerformanceObserver.supportedEntryTypes || [];
+  slow.how = kinds.includes("long-animation-frame") ? "frames" : "beats";
+  slowBeat(slow.how === "beats");
+  setTimeout(() => { if (!slow.said && !state.quit) call("/api/page/slow", { hello: true, browser: browserName(), how: slow.how }).catch(() => {}); }, 90000);
+  if (typeof PerformanceObserver !== "function") return;
+  const frame = (e) => {
+    if (e.duration < 250) return;
+    slow.frames++; slow.total += e.duration; slow.worst = Math.max(slow.worst, e.duration);
+    const sc = (e.scripts || []).slice().sort((a, b) => b.duration - a.duration)[0];
+    const who = sc ? String(sc.sourceFunctionName || sc.invoker || "a script").slice(0, 48) : "no script";
+    slow.by[who] = (slow.by[who] || 0) + Math.round(e.duration);
+  };
+  if (slow.how === "frames") { try { new PerformanceObserver((l) => l.getEntries().forEach(frame)).observe({ type: "long-animation-frame" }); } catch (e) { slow.how = "beats"; slowBeat(true); } }
+  try {
+    new PerformanceObserver((l) => {
+      for (const e of l.getEntries()) {
+        const kb = Math.round((e.decodedBodySize || e.encodedBodySize || 0) / 1024);
+        if (kb < 512) continue;
+        let path = "";
+        try { path = new URL(e.name).pathname; } catch (e2) { continue; }
+        if (path.startsWith("/api/")) slow.big[path] = Math.max(slow.big[path] || 0, kb);
+      }
+      performance.clearResourceTimings();
+    }).observe({ type: "resource" });
+  } catch (e) { /* not told by this browser */ }
+  setInterval(() => {
+    const small = slow.small, when = slow.when, rounds = slow.rounds;
+    slow.small = []; slow.when = { idle: 0, scroll: 0, press: 0, round: 0 }; slow.rounds = 0;
+    if ((!slow.frames && small.length < 4) || state.quit || document.hidden) return;
+    const top = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => [k, v]);
+    const body = { frames: slow.frames, total: Math.round(slow.total), worst: Math.round(slow.worst), by: top(slow.by), big: top(slow.big), tab: state.tab || "",
+      nodes: document.getElementsByTagName("*").length, browser: browserName(), how: slow.how };
+    if (small.length) {
+      // The short stalls of this minute: how many, how long, how far apart (the middle one of the gaps), and
+      // when they came: with nothing done on the page, while it was scrolled, after a press, or in its round.
+      const gaps = small.slice(1).map((x, i) => x[0] - small[i][0]).sort((a, b) => a - b);
+      body.small = { n: small.length, total: small.reduce((t, x) => t + x[1], 0), worst: Math.max(...small.map((x) => x[1])), every: gaps.length ? gaps[gaps.length >> 1] : 0, idle: when.idle, scroll: when.scroll, press: when.press, round: when.round, rounds: rounds };
+    }
+    slow.said = true;
+    slow.frames = 0; slow.total = 0; slow.worst = 0; slow.by = {}; slow.big = {};
+    call("/api/page/slow", body).catch(() => {});
+  }, 60000);
+}
+slowWatch();
+
 loop();

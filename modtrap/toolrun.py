@@ -25,6 +25,7 @@ from .instance import Instance, fold
 log = logbook.get("tool")
 TIME_LIMIT = 8 * 60 * 60
 WATCH_FILES = 60_000
+MESSAGE_GRACE = 1              # seconds the tool must be gone before a message MO2 stops at is closed: it is closed as it shows (WHY§163)
 MO2_STAYS = 30                 # seconds a MO2 whose message was closed may take to go, before the run counts as ended
 PRESS_AFTER = 8.0              # seconds a tool's window is given before ModTrap looks for its run button
 PRESS_EVERY = 4.0              # and between two looks
@@ -42,8 +43,10 @@ def press_button(image: str, automation_id: str) -> dict:
     import sys
     helper = Path(__file__).with_name("uia.py")
     try:
+        # Without a window of its own (WHY§164): started every few seconds while a tool gets ready, a console
+        # flashing up for each start takes the keyboard and the mouse's hover from whatever the owner is at.
         got = subprocess.run([sys.executable, "-I", str(helper), "press", image, automation_id], capture_output=True,
-                             timeout=HELPER_SECONDS, stdin=subprocess.DEVNULL)
+                             timeout=HELPER_SECONDS, stdin=subprocess.DEVNULL, **dryrun._no_window())
         line = got.stdout.decode("utf-8", "replace").strip().splitlines()[-1] if got.stdout.strip() else ""
         data = json.loads(line) if line else {}
         if isinstance(data, dict) and "pressed" in data:
@@ -307,7 +310,7 @@ class ToolJob:
                 # such a message is closed, as a click on its X does; a MO2 that waits for something else is
                 # waited for as before.
                 gone_since = gone_since or time.time()
-                if time.time() - gone_since > self._grace:
+                if time.time() - gone_since >= min(self._grace, MESSAGE_GRACE):
                     try:
                         hit = self._dismiss(dryrun.MO2_EXE)
                     except Exception:

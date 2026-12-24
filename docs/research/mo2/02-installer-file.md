@@ -67,6 +67,20 @@ from the facts below, not from this code.
   "could be usable", else the first of all (`:1603-1620`). "At least one" with nothing chosen keeps the owner from
   going on (`:1452-1485`).
 
+## 8. Conditions on a version: the game's, the script extender's, the installer program's (2026-12-20)
+
+Read in the same installer source as §1, at `7c39956`.
+
+- **FACT (`src/fomodinstallerdialog.cpp:1181-1192`).** `gameDependency`, `fommDependency` and `foseDependency` in a
+  condition each become a condition on a version, with the version the file asks for.
+- **FACT (`src/fomodinstallerdialog.cpp:475-517`).** Such a condition holds where the version asked for is at most
+  the one there: for the game, the version MO2's game plugin gives; for the script extender, the extender's own
+  version (or "not installed", which fails); for the installer program, always "0.13.21", whatever MO2's own version.
+- **FACT (`src/fomodinstallerdialog.cpp:444-466`).** Two versions are compared as four numbers each, read one after
+  another with one character skipped between them; a missing number is 0.
+- LIKELY (not read in the game plugin's source): MO2's game plugin gives the version the game's program file
+  carries in its resources, in the game folder its settings name. ModTrap reads that file the same way (MT106).
+
 ## 7. Open points
 
 - **METHOD.** Not read: `moduleDependencies`' effect on whether the installer runs at all, images, and the older

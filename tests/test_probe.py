@@ -12,7 +12,7 @@ import time
 import unittest
 from pathlib import Path
 
-from modtrap import api, changes, logbook, probe, probejob
+from modtrap import history, api, changes, logbook, probe, probejob
 from modtrap.server import Bad
 
 from . import _fixtures as fx
@@ -78,6 +78,39 @@ class Probing(unittest.TestCase):
         self.assertEqual(p["xedit"], "67175680")
         self.assertEqual(snapshot(self.root), self.before)
         self.assertEqual(p["reason"], "")                          # real work is now allowed
+
+    def test_the_probe_is_reset_on_the_owners_word_and_made_again(self) -> None:
+        """MT108, the owner: "also add button to reset probe, so it can be done again"."""
+        p = self.run_probe()
+        self.assertEqual((p["state"], p["reason"]), ("passed", ""))
+        sdir = self.api.store.dir(self.api.session.id)
+        kept = (sdir / "probe.json").read_bytes()
+        got = self.api.post("/api/probe/reset", {})[1]
+        self.assertEqual(got["state"], "")
+        self.assertIn("has not been run", got["reason"])                 # no real job until it has passed again
+        self.assertFalse((sdir / "probe.json").exists())
+        aside = sorted(sdir.glob("probe-reset-*.json"))
+        self.assertEqual([x.read_bytes() for x in aside], [kept])        # the old result is kept, not deleted
+        self.assertEqual(snapshot(self.root), self.before)                # nothing in the modlist changes
+        self.assertIn("probe reset", [e["kind"] for e in history.History(sdir).all()])
+        self.assertEqual(self.run_probe()["state"], "passed")             # and it can be made again
+        self.assertEqual(self.api.state()["probe"]["reason"], "")
+
+    def test_a_modlist_at_the_games_limit_of_plugins_does_not_stop_the_probe(self) -> None:
+        """MT97: the limit is the game's, and the game is never started with the probe's test mods. A modlist that
+        has no room left for four more plugins still gets its probe, and so its demaster; the step says so."""
+        from modtrap import adding
+        kept = adding.FULL_SLOTS
+        adding.FULL_SLOTS = 3                                      # fewer than the list has: the test mods go over it
+        try:
+            p = self.run_probe()
+        finally:
+            adding.FULL_SLOTS = kept
+        self.assertEqual(p["state"], "passed", p)
+        self.assertEqual(set(self.results(p).values()), {"passed"})
+        self.assertIn("at the game's limit", next(s for s in p["steps"] if s["key"] == "write")["detail"])
+        self.assertIn("the probe goes on", "\n".join(x["text"] for x in logbook.lines_after(0)[0]))
+        self.assertEqual(snapshot(self.root), self.before)
 
     def test_real_work_waits_for_the_probe(self) -> None:
         data = zipped(NEW_MOD)
@@ -152,6 +185,27 @@ class Probing(unittest.TestCase):
         plugins = (self.root / "profiles" / "Default" / "plugins.txt").read_bytes()
         self.assertNotIn(b"ModTrap Probe", plugins)
         self.assertEqual(plugins.split(b"\r\n")[1], b"*Generated.esp")          # "MO2's" own reordering is kept
+
+    def test_a_mo2_left_at_its_message_after_a_run_is_closed_by_modtrap_not_left_to_the_owner(self) -> None:
+        """MT90, the owner: "this error keeps coming up and I have to close it several times". The MO2 the probe's
+        own run started stops at a message of one of the modlist's MO2 plugins (MO01§9); after a dry run or a tool
+        ModTrap closes it, and the probe waited for the owner instead."""
+        asked: list[float] = []
+
+        def stays_open() -> None:                      # "MO2" is still there once xEdit has gone, at its message
+            self.mo2_running = True
+            self.after_xedit = None
+        self.after_xedit = stays_open
+
+        def settle(*a, **k) -> bool:                   # ModTrap closes the message; MO2 then goes
+            asked.append(time.time())
+            self.mo2_running = False
+            return True
+        self.api.wait_mo2_gone = settle
+        p = self.run_probe()
+        self.assertEqual(p["state"], "passed", p)
+        self.assertGreaterEqual(len(asked), 1)
+        self.assertNotIn("waiting for MO2 to be closed", " ".join(ln["text"] for ln in logbook.lines_after(0)[0]))
 
     def test_mo2_open_the_probe_does_not_begin(self) -> None:
         for running in (True, None):

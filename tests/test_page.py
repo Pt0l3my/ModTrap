@@ -66,7 +66,7 @@ class PageTests(unittest.TestCase):
         drop = re.search(r'document\.addEventListener\("drop", \(e\) => \{(.+?)\n\}\);', self.js, re.S).group(1)
         self.assertLess(drop.index("const at = fileOver(e)"), drop.rindex("dragOn(false)"))
         self.assertIn("if (at) dropAtPlace(e, at);", drop)
-        self.assertIn('const body = () => ({ mods: [], staged: run.ids.slice(), before: run.before });', self.js)
+        self.assertIn('const body = () => ({ mods: [], staged: run.ids.slice(), before: run.before || "" });', self.js)
         self.assertIn('api("/api/add/run", body())', self.js)
         self.assertIn("if (chosenPlace()) installNow(chosenPlace().before);", self.js)
         self.assertIn("scrollTops.set(t, t.scrollTop);", self.js)
@@ -206,7 +206,7 @@ class PageTests(unittest.TestCase):
     def test_the_bulk_installer_has_its_tab_its_drop_zone_and_its_one_button(self):
         """MT78."""
         tabs = re.findall(r'<button data-group="add" data-tab="(\w+)"', self.html)
-        self.assertEqual(tabs, ["add", "bulk", "installed"])                        # the second of the section's three
+        self.assertEqual(tabs, ["add", "bulk", "installed", "transfer"])            # the second of the section's four
         for needle in ('id="bulk-drop" class="bulkdrop"', 'id="bulk-files"', 'id="bulk-folder"', 'id="bulk-pick-files" type="file" multiple', 'id="bulk-pick-folder" type="file" webkitdirectory',
                        'id="bulk-go" type="button" class="primary" disabled', 'id="bulk-warn"', 'id="bulk-clear"'):
             self.assertIn(needle, self.html)
@@ -355,7 +355,32 @@ class PageTests(unittest.TestCase):
         self.assertIn('const done = await api("/api/list/uninstall", { mods: [name], sure: true });', self.js)
         self.assertIn('el("h2", { text: "Changes of the mod list" })', self.js)
         self.assertIn('const r = await api("/api/list/undo", { job: j.job });', self.js)
-        for kind in ("mod renamed", "mod uninstalled", "mod put back", "mod moved", "separator renamed"):
+        # MT100: a settings file of a kind ModTrap does not read is judged once, by a button on its own line.
+        self.assertIn('it.can_judge || it.judged ? judgedButton(it) : null,', self.js)
+        self.assertIn('await api("/api/steps/judged", { file: it.file, on: !it.judged });', self.js)
+        # MT99: the owner's standing word is a setting, and what it took out is said without a button.
+        self.assertIn('["conditions_out", "Take conditions that test the mod out",', self.js)
+        self.assertIn('if (choices.every((c) => c.standing)) return el("div", { class: "look fixbox" },', self.js)
+        # MT96: a kind of condition left to the owner has one button where the plugin is named; after an install that
+        # leaves a plugin to the owner the row of tools starts nothing and MO2 is not opened (MT95, WHY§165).
+        self.assertIn('const got = await api("/api/dryrun/decide", { plugin, key: c.key, take: !c.taken });', self.js)
+        self.assertIn('const box = choiceBox(it.plugin, it.choices);', self.js)
+        self.assertIn('const box = f.reading === "patch only" ? null : choiceBox(f.name, f.choices);', self.js)
+        self.assertIn('state.stepsText = ""; state.stepsKey = "";              // the steps are worked out anew before any tool is taken from them', self.js)
+        self.assertIn('if (!queue && state.demaster && state.demaster.state === "installed" && ((state.demaster.check || {}).needs_you || []).length) {', self.js)
+        self.assertIn('if ((state.settings || {}).open_mo2_after && !held) call("/api/mo2/open", {})', self.js)
+        self.assertIn('if ((p.can_decide || []).length) {', self.js)
+        # MT94: "Update all" for a separator of the Updater list and for the picked mods: the Updater's queue.
+        self.assertIn('{ text: "Update all under it" + (out.length ? " (" + out.length + ")" : ""), off: !out.length || !canChange(),', self.js)
+        self.assertIn('const got = await api("/api/updater/queue", { mods: names });', self.js)
+        self.assertIn('if (g) upSepMenu(ev, g.sep.name, g.rows);', self.js)
+        self.assertIn('run: () => updateAll(ups, "") } : undefined,', self.js)
+        self.assertIn('await api("/api/updater/queue/clear", {});', self.js)
+        self.assertIn('id="updater-queue"', self.html)
+        # MT93: a separator has its own item, asked once, and goes the same way.
+        self.assertIn('{ text: "Delete separator…", off: off || !g.sep.listed,', self.js)
+        self.assertIn('if (!await modalBox(text, { yes: "Delete separator", no: "Keep it" })) return false;', self.js)
+        for kind in ("mod renamed", "mod uninstalled", "mod put back", "mod moved", "separator renamed", "separator deleted", "separator put back"):
             self.assertIn('"%s": "' % kind, self.js)
 
     def test_a_name_is_asked_at_every_install_and_update_and_a_side_of_the_web_opens_whole(self):
@@ -405,7 +430,7 @@ class PageTests(unittest.TestCase):
         for word in ("Install mod$", "Uninstall", "Revert$", "Enable$", "Disable$"):
             self.assertIn(word, re.search(r"const MO2_GATED = /\^\((.*?)\)/;", self.js).group(1))
         self.assertNotIn("off: !state.changes", self.js)
-        self.assertIn("if (mo2Blocks()) return;                       // nothing is taken in", self.js)
+        self.assertIn("if (mo2Blocks()) return false;                 // nothing is taken in", self.js)
         self.assertIn('id="mo2-note"', self.html)
         # The same modlist read anew: nothing is hidden, a bar says so.
         self.assertIn('const refreshing = s.status === "reading" && !!state.everReady && state.everReady === s.folder;', self.js)
@@ -414,6 +439,269 @@ class PageTests(unittest.TestCase):
         # MT71: each separator's name heads the plugins' list once.
         self.assertIn("group = byName.get(gname);", self.js)
         self.assertNotIn('" #" + n', self.js)
+
+    def test_one_installer_for_both_places_and_the_tool_in_parts(self):
+        """MT81."""
+        # A drop on the Installer tool is the same run as a drop on the list, without a place of its own.
+        self.assertIn("if (mine.length) { installRun(mine, null); pollAdd(true); return; }", self.js)
+        self.assertIn("function dropAtPlace(ev, at) {", self.js)
+        self.assertIn("  installRun(files, at);", self.js)
+        self.assertIn('const byHand = !at && !!(state.settings || {}).manual_placement;', self.js)
+        # An installer's questions are answered in the run's box, and the run goes on; so is a place chosen by hand.
+        self.assertIn('kids.push(el("div", { class: "dropask" }, ...run.asking.map(', self.js)
+        self.assertIn("const where = await runPlace(run);", self.js)
+        self.assertIn("if (p.run) { const go = p.run.placed; p.run.placed = null; endPlacement(); if (go) { go({ before, words }); } return; }", self.js)
+        self.assertIn("if (was && was.run && was.run.placed) was.run.placed(null);", self.js)
+        # More archives than one run takes go to the bulk installer; what is installed leaves the list of what is in hand.
+        self.assertIn("if (many.length > RUN_FILES) {", self.js)
+        self.assertNotIn("state.adding.push(n)", self.js)
+        self.assertNotIn("state.adding.push(rec.name)", self.js)
+        self.assertNotIn("Twenty mods at a time is the most the Installer tool holds", self.js)
+        self.assertIn("const LATELY = 50;", self.js)
+        self.assertIn('el("h2", { text: "Installed lately" })', self.js)
+        # The steps stand in the parts they belong to, in the order things happen.
+        parts = re.search(r"const STEP_PARTS = \[(.*?)\n\];", self.js, re.S).group(1)
+        self.assertEqual(re.findall(r'^  \["([^"]+)"', parts, re.M), ["What the mod needs first", "The install itself", "What it changes at its place", "Afterwards: the modlist's tools"])
+        for key in ("needs", "install", "update", "enable", "activate", "health", "files", "differs", "records", "tools"):
+            self.assertIn('"%s"' % key, parts)
+        # An installer's option says whether what it goes with is in the load order.
+        self.assertIn('text: "✅ in your modlist" })', self.js)
+        # A drop zone glows while a file is over it, each of them.
+        self.assertIn('const ZONES = ".drop, .bigdrop, .upzone, .selfdrop:not(.off), .bulkdrop";', self.js)
+        self.assertIn("  zoneGlow(e.target);", self.js)
+        self.assertRegex(self.css, r"\.glow, \.upzone\.over, \.bulkdrop\.over \{[^}]*box-shadow")
+
+    def test_the_setting_for_removing_the_older_version_says_what_removed_means(self):
+        """MT82."""
+        text = re.search(r'\["update_removes_old", "Also remove the old version after an update", "([^\n]*)"\],', self.js).group(1)
+        for said in ("its folder is moved, whole, into ModTrap's own folder", "Nothing is deleted", "puts the older version back", "another profile has enabled is left"):
+            self.assertIn(said, text)
+        self.assertIn("if (run.removed) kids.push(el(\"p\", {}, removedWords(run.removed)));", self.js)
+
+    def test_an_installers_questions_are_drawn_inside_the_update_that_waits_for_them(self):
+        """MT83."""
+        self.assertIn('const asking = d.runs.filter((r) => r.asks && r.state === "yours" && r.staged);', self.js)
+        self.assertIn('asking.includes(r) ? el("div", { class: "uprun-ask" }, r.asks_why ? el("p", { class: "askwhy", text: "Asked again: " + r.asks_why }) : null, installerCard(', self.js)
+        self.assertIn('if (r.state === "yours" && r.handed && r.staged) act("Go to Install mods"', self.js)
+        self.assertIn("Where the newer version has an installer, its questions are asked here", self.html)
+
+    def test_what_the_older_version_was_installed_with_is_highlighted_in_the_installers_card(self):
+        """MT84."""
+        self.assertIn('(o.before ? " before" : "")', self.js)
+        self.assertIn('text: o.before === "record" ? "chosen before" : "in the older version"', self.js)
+        self.assertIn("Those options are chosen to begin with; change what you like.", self.js)
+        self.assertIn("this is told by the files, and what is chosen to begin with is the installer's own suggestion", self.js)
+        self.assertRegex(self.css, r"\.iopt\.before \{[^}]*box-shadow")
+
+    def test_scan_for_updates_is_in_the_updater_lists_own_header(self):
+        """MT85: the list opens at its bottom (MT79); a button at the list's top is then out of sight."""
+        head = re.search(r'<section id="tab-updates".*?<div class="scroll">', self.html, re.S).group(0)
+        for wanted in ('id="updates-scan"', ">Scan for updates</button>", 'id="updates-stop"', 'id="updates-scan-said"'):
+            self.assertIn(wanted, head)
+        self.assertIn('$("updates-scan").addEventListener("click", scanUpdates);', self.js)
+        self.assertIn("  updatesBar();", self.js)
+        self.assertIn(">Health scan</button>", self.html)                    # the top bar's two buttons say what each is
+        self.assertIn("It does not look for updates", self.html)
+
+    def test_a_list_that_is_not_looked_at_is_not_drawn_and_a_download_does_not_redraw_the_rows(self):
+        """WHY§155, the owner's report: "Every few seconds the UI stutters (any page)"."""
+        self.assertIn('if (state.tab !== "updater") return;', self.js)
+        self.assertRegex(self.js, r'if \(state\.tab !== "updates"\) \{')
+        self.assertIn('l = await api("/api/updates/live");', self.js)                # the two-second question has no rows in it
+        self.assertIn("state.updatesTimer = setTimeout(pollUpdatesLive, 2000);", self.js)
+        self.assertNotIn("setTimeout(loadUpdates, 2000)", self.js)
+        self.assertIn("state.wrongNumbersMemo = { mods: state.mods, out };", self.js)
+
+    def test_an_installers_pictures_are_shown_and_a_run_that_did_not_go_through_can_be_answered_again(self):
+        """MT86."""
+        self.assertIn('o.image ? fomodPic(info.id, g.key + "." + o.n, o.name) : null', self.js)
+        self.assertIn('api("/api/add/installer/image", { id, option })', self.js)
+        self.assertIn('img.setAttribute("src", "data:" + got.type + ";base64," + got.data);', self.js)
+        self.assertIn('api("/api/updater/start", { mod: r.mod, staged: r.staged })', self.js)
+        self.assertIn("Change the installer's answers", self.js)
+        self.assertIn("g.none_before", self.js)
+        self.assertRegex(self.css, r"\.ipic \{")
+
+    def test_long_words_stay_inside_a_stages_box(self):
+        """The owner: "Sometimes text ends up outside the step brackets." A file's name has no place to break."""
+        self.assertRegex(self.css, r"\.tasks li \{[^}]*minmax\(0, 1fr\)[^}]*overflow-wrap: anywhere")
+        self.assertRegex(self.css, r"\.stage \{[^}]*min-width: 0")
+        self.assertRegex(self.css, r"\.stage-note \{[^}]*overflow-wrap: anywhere")
+
+    def test_the_demaster_library_keeps_what_is_demastered_and_runs_the_tools_alone(self):
+        """MT87."""
+        self.assertIn('>Library <span id="sel-count" class="count">0</span></button>', self.html)
+        pane = re.search(r'<div class="scroll" id="library-pane">.*?</section>', self.html, re.S).group(0)
+        self.assertLess(pane.index('id="library"'), pane.index('id="demaster-box"'))          # the library's card stands first
+        self.assertIn("function libDone() { return new Set(libStanding().filter((x) => x.there && !x.enabled).map((x) => x.mod)); }", self.js)
+        # The dry run and the demaster are for what was added; what is demastered cannot be unticked.
+        self.assertEqual(self.js.count("sameMods(job.plan.trapped_mods, libWaiting())"), 2)
+        self.assertEqual(self.js.count('api("/api/dryrun/start", { mods: libWaiting() })'), 2)
+        self.assertNotIn("mods: [...state.picked] })", self.js.split("async function showPlan")[1].split("\n}\n")[0])
+        self.assertIn("if (!on && libDone().has(name)) {", self.js)
+        self.assertIn("stays in the library while its demaster is in place", self.js)
+        # The tools alone: the owner's own choice of them, started as the row after a demaster starts them.
+        self.assertIn('text: "Run the tools again…"', self.js)
+        self.assertIn("Only the tools run: no dry run and no demaster is made, and the library stays as it is.", self.js)
+        self.assertIn("startToolsRow(list);", self.js)
+        self.assertIn('const queued = queue ? queue.find((x) => !state.toolsTried["again:" + x]) : "";', self.js)
+        self.assertRegex(self.js, r"const GATED = /\^\(Run the tools again\|")
+
+    def test_mods_are_transferred_from_another_modlist_by_a_pick_and_a_drag(self):
+        """MT89."""
+        self.assertIn('data-group="add" data-tab="transfer"', self.html)
+        side = re.search(r'<section id="tab-transfer".*?</section>', self.html, re.S).group(0)
+        for wanted in ('id="transfer-known"', 'id="transfer-browse"', 'id="transfer-left"', 'id="transfer-right"', 'id="transfer-go"', 'id="transfer-stop"'):
+            self.assertIn(wanted, side)
+        self.assertLess(side.index('id="transfer-left"'), side.index('id="transfer-right"'))          # from on the left, into on the right
+        # A separator picks itself and the mods under it; a mod the open modlist has by that name is not picked.
+        self.assertIn('for (let k = i + 1; k < xfer.rows.length && xfer.rows[k].kind !== "separator"; k++) out.push(k);', self.js)
+        self.assertIn('function xferCan(r) { return r.kind === "separator" || !r.there; }', self.js)
+        # The drag is the page's own: never a text (a text dropped on the page is taken for a modlist's folder),
+        # and the page's file-drop zones stay out of it.
+        self.assertIn('ev.dataTransfer.setData("application/x-modtrap-transfer"', self.js)
+        self.assertNotIn('setData("text/plain"', self.js.split("function xferDragStart")[1].split("\n}\n")[0])
+        self.assertEqual(self.js.count("if (xfer.dragging) return;"), 3)
+        self.assertIn("if (xfer.dragging || xfer.dropped) { xfer.dropped = false; return; }", self.js)
+        # The run: separators and disabled mods are placed, enabled ones installed in lots, the refused once more.
+        self.assertIn('await settledApi("/api/transfer/place", { items: lot.map((x) => x.name), before });', self.js)
+        # WHY§164: a round that finds nothing changed writes nothing: a text set to itself is left, a place built
+        # from the server's word is built only for a new word; and the page tells its stalls in every browser.
+        self.assertIn('Object.defineProperty(Node.prototype, "textContent", { configurable: true, enumerable: d.enumerable, get: d.get,', self.js)
+        self.assertIn('if (kids.length === 0 ? text === "" : kids.length === 1 && kids[0].nodeType === 3 && kids[0].data === text) return;', self.js)
+        self.assertIn('if (fresh(notes, s.notes.join("\\n"))) notes.replaceChildren(', self.js)
+        self.assertIn('slow.how = kinds.includes("long-animation-frame") ? "frames" : "beats";', self.js)
+        self.assertIn('if (late < 60 || document.hidden) return;', self.js)
+        self.assertIn('if (!long) return;', self.js)                  # the long ones are the browser's own count where it has one
+        # MT93, WHY§163: a refusal for ModTrap's own reading is waited out, in the transfer and in a row of installs.
+        self.assertIn('catch (e) { if (i >= 120 || !BEING_READ.test(e.message)) throw e; await sleep(500); }', self.js)
+        self.assertEqual(self.js.count('await settledApi("/api/add/run", body);'), 3)     # a transfer's lot, a row's lot, one install
+        self.assertNotIn('await api("/api/add/run", body);', self.js)
+        # What is there is asked anew: on the tab's Rescan, when the tab is shown, and when the open modlist was read again.
+        self.assertIn('id="transfer-rescan"', self.html)
+        self.assertIn('$("transfer-rescan").addEventListener("click", xferRescan);', self.js)
+        self.assertIn('else if (xfer.data.state === "ready" && !xfer.run && xfer.leftFor !== state.loaded) { xfer.leftFor = state.loaded; xferLoad(true); }', self.js)
+        self.assertIn('if (name === "transfer") { if (!xfer.run) xfer.leftFor = null; renderXfer(); }', self.js)
+        self.assertIn('if (d.stale && !xfer.run && state.status === "ready" && xfer.staleFor !== state.loaded && (xfer.staleN || 0) < 3 && Date.now() - (xfer.staleAt || 0) > 60000) {', self.js)
+        self.assertIn('const got = await api("/api/transfer/take", { mods: lot.map((x) => x.name) });', self.js)
+        self.assertIn("await xferLot(ids.map((x) => x.id), at, (phase) => said(lot, phase));", self.js)
+        self.assertIn('"/api/transfer/place"]);', self.js)                           # not begun while MO2 is open (MT71)
+        self.assertIn("nothing of “\" + xfer.data.name + \"” is changed", self.js)
+
+    def test_the_page_asks_nothing_by_the_clock_while_nothing_is_going_on(self):
+        """MT101, the owner: "still getting micro stutters every 4-5 sec, what does modtrap needs to do every 4-5
+        sec?" Nothing, now: one question waits at ModTrap until a round would be told something new."""
+        self.assertIn('const r = await fetch("/api/wait", { method: "POST", signal: stop.signal,', self.js)
+        self.assertIn('body: JSON.stringify({ mark: round.mark, also: also, page: PAGE_MARK }) });', self.js)
+        self.assertIn('if (roundGoing()) { round.calm = 0; setTimeout(loop, 800); return; }', self.js)     # what goes is followed by the clock
+        self.assertIn('if (!d) { setTimeout(loop, 2500); return; }', self.js)                     # no answer: by the clock, as before
+        self.assertNotIn("tick().finally(", self.js)
+        self.assertNotIn("4000);\n}\nfunction renderUpdater", self.js)
+        self.assertIn('if (d.going) state.updaterTimer = setTimeout(pollUpdater, 800);', self.js)   # the Updater's own clock only while it goes
+        self.assertIn('if (state.tab === "updater") also.push(["/api/updater", null]);', self.js)
+        self.assertIn('if (state.tab === "steps") also.push(["/api/steps", { mods: [...state.picked] }]);', self.js)
+        # What the page itself carries out from round to round is moved on by the clock; and after a change, one
+        # more round by the clock before the page waits.
+        self.assertIn('const roundOwn = () => !!(state.dmChain || state.dmGoing || state.dmWait || state.toolsBusy || state.toolsNow || state.autoInstall || state.autoAdd || state.addBusy', self.js)
+        self.assertIn('if (roundOwn() || state.stepsLooking || CHECK_GOING((state.stepsData || {}).toolcheck) || b.run', self.js)
+        self.assertIn('if (++round.calm < 2 && !round.nudged) { setTimeout(loop, 2500); return; }', self.js)
+        # Something done on the page makes a round too: a write that is not the round's own, a press, a tick, Enter.
+        self.assertIn('if (body !== undefined && !ROUND_OWN.has(path)) roundNudge();', self.js)
+        self.assertIn('for (const what of ["click", "change", "drop"]) document.addEventListener(what, roundNudge, { capture: true, passive: true });', self.js)
+        # Something that changes with every look falls back to the clock, no faster than before.
+        self.assertIn('round.nudged ? Math.max(300, 1500 - (performance.now() - round.last)) : round.quick >= 2 ? 2500 : 0', self.js)
+        # WHY§170: the short stalls, with when they came.
+        self.assertIn('slow.when[slow.at || now - round.last < 300 ? "round" : now - slow.pressed < 700 ? "press" : now - slow.scrolled < 400 ? "scroll" : "idle"]++;', self.js)
+
+    def test_the_places_in_the_load_order_are_listed_mod_by_mod_and_put_back_on_a_press(self):
+        """MT104, the owner: "also show this on steps and process page of demaster, as a list of mods and their
+        plugin files and the plugin files' priority on plugin order"."""
+        self.assertIn('if (it.places) return el("li", {}, modLink(it.mod), el("span", { class: "dim", text: "  " + plural(it.places.length, "plugin") }), placesTable(it));', self.js)
+        self.assertIn('...["Plugin", "What the demaster did", "Place then", "Place now", "Its place"].map((h) => el("th", { text: h }))', self.js)
+        self.assertIn('if (st.action === "places") {', self.js)
+        self.assertIn('const r = await api("/api/demaster/places", {});', self.js)
+        self.assertIn('const NEEDS_MO2_FREE = new Set(["/api/demaster/places", ', self.js)          # never while MO2 is open (MT71)
+        # By itself only while ModTrap is carrying the demaster out; afterwards on the owner's press.
+        self.assertIn('if (st.moves && canChange() && !mo2Open() && !state.placesTried[sig]) { state.placesTried[sig] = true; placesBack(true); }', self.js)
+        self.assertIn('if (state.dmChain !== "tools" && !st.moves) state.placesFor = "";', self.js)
+        self.assertRegex(self.css, r"table\.places \{[^}]*table-layout: fixed")
+
+    def test_search_boxes_clear_with_a_press_and_the_updates_bar_stays_in_sight(self):
+        """MT108, the owner: "add clear button to modlist and update page search bar", and "make search bar and
+        header to scroll with page on update page (like it does on modlist page)"."""
+        self.assertIn('for (const id of ["mods-search", "plugins-search", "add-search", "transfer-find-from", "transfer-find-into"]) clearable($(id));', self.js)
+        self.assertIn('el("div", { class: "chips" }, clearable(search),', self.js)
+        self.assertIn('x.addEventListener("click", () => { input.value = ""; show(); input.dispatchEvent(new Event("input", { bubbles: true })); input.focus(); });', self.js)
+        self.assertIn('box.replaceChildren(el("div", { class: "card" }, upbar, shown || seps.length ? table', self.js)
+        self.assertRegex(self.css, r"#updates-list \.upbar \{ position: sticky; top: 0;")
+        self.assertIn("#updates-list table.updates thead th { top: var(--upbar, 0px); }", self.css)
+
+    def test_the_library_bar_purges_the_demasters_and_resets_the_probe_each_asking_first(self):
+        """MT108, the owner: "add a button to purge demaster to the header (with confirmation pop up …) and also a
+        remove demaster pack", "also add button to reset probe, so it can be done again"."""
+        for id_ in ("dm-purge", "probe-reset"):
+            self.assertIn('id="%s"' % id_, self.html)
+        self.assertIn('const r = await settledApi("/api/demaster/purge", {});', self.js)
+        self.assertIn('try { await api("/api/demaster/forget", { job: j.job });', self.js)
+        self.assertIn('try { state.probe = await api("/api/probe/reset", {});', self.js)
+        for fn in ("purgeDemasters", "forgetDemaster", "resetProbe"):
+            body = self.js[self.js.index("async function %s(" % fn):]
+            body = body[:body.index("\n}\n")]
+            self.assertIn("await modalBox(", body)                       # each asks first
+        self.assertIn('/api/demaster/purge', self.js[self.js.index("const NEEDS_MO2_CLOSED"):self.js.index("const NEEDS_MO2_FREE")])
+
+    def test_the_games_version_disabled_mods_and_an_options_fit_are_shown(self):
+        """MT105, MT106: the game chip names the game's version; a disabled mod has no update state and no button;
+        an installer's option says whether it fits the game, and why."""
+        self.assertIn('$("s-game").textContent = (s.game || "Game unknown") + (gv.version ? " " + gv.version : "") + " · profile " + s.profile;', self.js)
+        self.assertIn('disabled: ["Disabled", ""] };', self.js)
+        self.assertIn('if (!r.get || r.state === "disabled") return null;', self.js)
+        self.assertIn('text: o.suggested ? "fits your game: suggested" : "fits your game" })', self.js)
+        self.assertIn('["mo2_plugin_off", "Switch off the MO2 plugin that raises “Failed to run”, for ModTrap\'s runs only",', self.js)
+
+    def test_a_transfer_is_shown_as_it_goes_one_line_for_each_mod(self):
+        """MT89, the owner: "So the users can see how each mod gets transferred on that page?" """
+        self.assertIn('id="transfer-show"', self.html)
+        self.assertIn('const XFER_WORDS = { wait: ["to come", ""], going: ["now", "warn"], done: ["transferred", "good"], again: ["once more, at the end", "warn"], out: ["left out", "bad"] };', self.js)
+        for phase in ("checking what they need, and where their plugins go", "copying into MO2's mods folder, and writing MO2's lists", "reading the modlist again"):
+            self.assertIn('say("%s");' % phase, self.js)
+        self.assertIn('text: pr.over ? "Close" : "Hide"', self.js)                     # it can be hidden while the transfer goes on
+        self.assertIn('show.textContent = run ? "Show the progress" : "Show the last transfer";', self.js)
+        self.assertIn('if (l.state === "wait" || l.state === "going") { l.state = "out"; l.note = "the transfer ended before its turn"; }', self.js)
+        self.assertRegex(self.css, r"\.xbar-in\.w100 \{ width: 100%; \}")           # no inline style: the bar's width is a class
+
+    def test_a_dry_runs_result_is_asked_for_once_and_its_records_when_they_are_looked_at(self):
+        """WHY§159, the owner: "every few seconds there is a stutter". The last dry run's whole result came with
+        every round and was drawn whole."""
+        self.assertIn('if (job.has_result) jobResult(key, result);', self.js)
+        self.assertIn('try { d = await api("/api/job/result"); }', self.js)
+        self.assertIn('det.addEventListener("toggle", () => { if (det.open && !det.dataset.read) { det.dataset.read = "1"; jobFile(f.name, det, list); } });', self.js)
+        self.assertIn('d = await api("/api/job/file?name=" + encodeURIComponent(name));', self.js)
+        self.assertNotIn("job.result", self.js)
+        self.assertIn("r.files.length <= JOB_OPEN_ALL ? all :", self.js)
+
+    def test_tidying_mo2s_plugin_lists_is_a_setting_and_a_line_of_the_history(self):
+        """MT90."""
+        self.assertIn('["tidy_lists", "Before a tool is started, take plugins without a file off MO2\'s plugin lists",', self.js)
+        self.assertIn('"plugin off the lists": "Plugin taken off the lists"', self.js)
+        self.assertIn('"plugins tidy": "plugin lists tidied"', self.js)
+
+    def test_what_modtrap_can_take_out_of_a_settings_file_is_offered_on_the_files_own_line(self):
+        """MT91."""
+        self.assertIn("it.fix ? settingsFixBox(it) : null,", self.js)
+        self.assertIn('await api("/api/steps/settings/fix", { mods: [...state.picked], path: it.path, unsure: !!unsure });', self.js)
+        self.assertIn("A copy of the file as it is now is kept with the demaster first; the demaster's Revert puts the file back", self.js)
+        self.assertIn('["settings_tidy", "After a demaster, take out of other mods\' settings files what was only there for the mod",', self.js)
+        # By itself only what ModTrap knows the meaning of, once for each file.
+        self.assertIn("filter((it) => it.fix && it.fix.sure && it.path && !state.settingsTried[it.path])", self.js)
+        self.assertIn('path: it.path, unsure: false })', self.js)
+        self.assertIn('"settings file changed": "Settings file changed"', self.js)
+
+    def test_a_mods_folder_is_opened_from_the_right_click_menus(self):
+        """MT88."""
+        self.assertEqual(self.js.count('{ text: "Open mod folder",'), 2)                # a mod's menu, and a plugin's for its mod
+        self.assertIn('{ text: "Open separator\'s folder",', self.js)
+        self.assertIn('await api("/api/mod/folder", { mod });', self.js)
 
     def test_what_says_modtrap_is_at_work_keeps_moving_where_the_pc_asks_for_less_motion(self):
         """MT72: a spinner that stands still reads as stuck. Only what is for show stands still."""

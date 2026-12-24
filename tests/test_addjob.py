@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import inspect
 import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -123,6 +124,46 @@ class Adding(unittest.TestCase):
         self.assertEqual(events[1]["archive"], "Heather-1-0.zip")
         self.assertIsInstance(events[2]["position"], int)
 
+    def test_a_plugin_the_load_order_already_names_keeps_its_place_whoever_brings_it(self) -> None:
+        """MT104, the owner: "I always end up with plugin files just showed into the bottom which won't work." A
+        mod was brought in whose plugins another mod of the modlist already gave; each was taken from its place and
+        put last, as a new plugin is. The load order names the file, not the mod: the name keeps its place."""
+        write(self.heather / "Quill.esp", b((SKY,)))
+        order_before = [n for n, _a in instance.load(self.root).load_order]
+        j = self.job([])
+        self.assertEqual([x["name"] for x in j.plan.plugins], ["Heather.esp"])           # Quill.esp is not placed anew
+        rep = adding.analyse(model.build(instance.load(self.root)), [], staged=[adding.staged_mod("Heather", self.heather)])
+        quill = next(q for q in rep["mods"][0]["plugins"] if q["name"] == "Quill.esp")
+        self.assertEqual((quill["keeps"]["position"], quill["keeps"]["active"], quill["keeps"]["of"]), (order_before.index("Quill.esp"), True, "Quill"))
+        said = [i["text"] for i in next(st for st in rep["steps"] if st["key"] == "activate")["items"]]
+        self.assertIn("Quill.esp: keeps the place it has (“Quill” gives a plugin of this name now) in the load order, position %d" % order_before.index("Quill.esp"), said)
+        j.run()
+        inst = instance.load(self.root)
+        m = model.build(inst)
+        order = [n for n, _a in inst.load_order]
+        self.assertEqual([n for n in order if n != "Heather.esp"], order_before)           # nobody moved
+        self.assertEqual((m.row("Quill.esp").source, m.row("Quill.esp").active), ("Heather", True))
+        self.assertEqual(m.issues, [])
+
+    def test_a_name_the_lists_hold_with_no_mod_behind_it_is_activated_where_it_stands(self) -> None:
+        """MT104: the lists still name a plugin whose mod is disabled. A mod that brings that file has it
+        activated at the place the name has, not at the end."""
+        profile.set_mods(self.root / "profiles" / "Default", {"Quill": False})
+        pl = self.root / "profiles" / "Default" / "plugins.txt"
+        pl.write_bytes(pl.read_bytes().replace(b"*Quill.esp", b"Quill.esp"))
+        order_before = [n for n, _a in instance.load(self.root).load_order]
+        self.assertIn("Quill.esp", order_before)
+        shutil.rmtree(self.heather)
+        write(self.heather / "Quill.esp", b((SKY,)))
+        j = self.job([])
+        at = order_before.index("Quill.esp")
+        self.assertEqual([(x["name"], x["before"]) for x in j.plan.plugins], [("Quill.esp", order_before[at + 1])])
+        j.run()
+        inst = instance.load(self.root)
+        self.assertEqual([n for n, _a in inst.load_order], order_before)
+        self.assertEqual(dict(inst.load_order)["Quill.esp"], True)
+        self.assertEqual(model.build(inst).row("Quill.esp").source, "Heather")
+
     def newer(self, files: dict) -> addjob.AddJob:
         """A newer version of Quill, unpacked: planned as an update of it (MT40)."""
         root = Path(self.tmp.name) / "unpacked" / "Quill (1.4)"
@@ -134,6 +175,52 @@ class Adding(unittest.TestCase):
         p = addjob.plan(m, rep, {"Quill (1.4)": {"root": str(root), "archive": "Quill-4321-1-4.7z",
                                                  "meta": {"game": "SkyrimSE", "mod_id": 4321, "file_id": 113, "version": "1.4"}}})
         return addjob.AddJob(inst, m, p, self.work / "jobs" / "add-2", self.work, lambda: self.closed)
+
+    def newer_with(self, files: dict, kept: dict | None = None) -> tuple[addjob.AddJob, dict]:
+        root = Path(self.tmp.name) / "unpacked" / "Quill (1.4)"
+        for rel, data in files.items():
+            write(root / rel, data)
+        inst = instance.load(self.root)
+        m = model.build(inst)
+        rep = adding.analyse(m, [], staged=[adding.staged_mod("Quill (1.4)", root)], updates={"Quill (1.4)": "Quill"}, seen_places=kept)
+        p = addjob.plan(m, rep, {"Quill (1.4)": {"root": str(root), "archive": "Quill-4321-1-4.7z"}})
+        return addjob.AddJob(inst, m, p, self.work / "jobs" / "add-2", self.work, lambda: self.closed), rep
+
+    def test_an_updated_plugin_goes_where_the_older_one_stood_when_mo2_had_dropped_it(self) -> None:
+        """MT107, the owner: "When updating mods the plugin files need to placed exactly where the older version's
+        esp/esm priority number was." The older version was disabled before, and MO2 took its plugin off its lists."""
+        from modtrap import seen
+        order_before = [n for n, _a in instance.load(self.root).load_order]
+        at = order_before.index("Quill.esp")
+        kept = seen.note(self.work, order_before)                                # what ModTrap saw at a reading
+        self.assertEqual(seen.load(self.work)["plugins"]["quill.esp"], ["Quill.esp", order_before[at - 1], order_before[at + 1]])
+        pdir = self.root / "profiles" / "Default"
+        profile.set_mods(pdir, {"Quill": False})
+        for n in ("plugins.txt", "loadorder.txt"):                               # MO2 drops the disabled mod's plugin
+            f = pdir / n
+            f.write_bytes(b"".join(ln for ln in f.read_bytes().splitlines(keepends=True) if b"Quill.esp" not in ln))
+        self.assertNotIn("Quill.esp", [n for n, _a in instance.load(self.root).load_order])
+        j, rep = self.newer_with({"Quill.esp": b((SKY,))}, kept)
+        q = next(p for x in rep["mods"] for p in x["plugins"] if p["name"] == "Quill.esp")
+        self.assertEqual((q["proposed"]["before"], q["proposed"]["why"]), (order_before[at + 1], "where it last stood in the load order: directly after %s" % order_before[at - 1]))
+        j.run()
+        self.assertEqual([n for n, _a in instance.load(self.root).load_order], order_before)      # exactly where it stood
+        # Without what ModTrap saw, it would have gone where a new plugin goes.
+        self.assertIsNone(seen.place({}, "Quill.esp", order_before))
+
+    def test_a_plugin_the_newer_version_names_otherwise_takes_the_older_ones_place(self) -> None:
+        """MT107: the older version's Quill.esp, the newer version's QuillReworked.esp in its place."""
+        order_before = [n for n, _a in instance.load(self.root).load_order]
+        at = order_before.index("Quill.esp")
+        root = Path(self.tmp.name) / "unpacked" / "Quill (1.4)"
+        write(root / "QuillReworked.esp", b((SKY,)))
+        m = model.build(instance.load(self.root))
+        rep = adding.analyse(m, [], staged=[adding.staged_mod("Quill (1.4)", root)], updates={"Quill (1.4)": "Quill"})
+        q = next(p for x in rep["mods"] for p in x["plugins"] if p["name"] == "QuillReworked.esp")
+        self.assertEqual((q["proposed"]["before"], q["takes_place_of"]), (order_before[at + 1], "Quill.esp"))     # directly after Quill.esp
+        self.assertIn("where the older version's Quill.esp stood", q["proposed"]["why"])
+        steps = {st["key"]: st for st in rep["steps"]}
+        self.assertTrue(any("Quill.esp" in i["text"] for i in steps["needs"]["items"]))     # a plugin that needed Quill.esp is said, as before
 
     def test_a_newer_version_goes_right_above_the_old_one_which_is_disabled(self) -> None:
         j = self.newer({"Quill.esp": b((SKY,)), "textures/quill/only.dds": b"newer"})
@@ -153,6 +240,11 @@ class Adding(unittest.TestCase):
         record = (self.root / "mods" / "Quill (1.4)" / "meta.ini").read_bytes()
         for line in (b"installationFile=Quill-4321-1-4.7z", b"gameName=SkyrimSE", b"modid=4321", b"1\\fileid=113"):
             self.assertIn(line, record)
+        # Its version too, by the record or by the name the mod got (WHY§147): MO2 shows it, and the Updater compares it.
+        self.assertIn(b'version="1.4"', record)
+        self.assertEqual(addjob._with_version({"meta": {}, "archive": "Reed-v0.3.1.zip"}, "Reed"), {"version": "0.3.1"})
+        self.assertEqual(addjob._with_version({"meta": {"version": "9"}, "archive": "Reed-v0.3.1.zip"}, "Reed 0.3.1"), {"version": "9"})
+        self.assertEqual(addjob._with_version({"archive": "Reed.zip"}, "Reed"), {})
         kinds = [(e["kind"], e.get("mod")) for e in history.History(self.work).all()]
         self.assertEqual(kinds[:2], [("mod added", "Quill (1.4)"), ("mod disabled", "Quill")])
         # Revert: file for file as before, the old version enabled again, the new one gone.
@@ -214,14 +306,15 @@ class Adding(unittest.TestCase):
         # The add's own record says which mod it was a newer version of.
         self.assertEqual(addjob.AddJob.summary(self.work / "jobs" / "add-2")["updates"], {"Quill (1.4)": "Quill"})
 
-    def test_a_newer_version_that_lacks_a_plugin_others_need_is_put_back(self) -> None:
-        """The newer file no longer brings Quill.esp, which a plugin of the modlist needs: the check after the add
-        finds the missing master, and everything is as it was."""
-        j = self.newer({"QuillRenamed.esp": b((SKY,)), "textures/quill/only.dds": b"newer"})
-        with self.assertRaisesRegex(addjob.Refused, "put back"):
-            j.run()
+    def test_a_newer_version_that_lacks_a_plugin_others_need_is_refused_before_anything_is_copied(self) -> None:
+        """MT86: the newer file no longer brings Quill.esp, which a plugin of the modlist needs. That is told by the
+        analysis, as something the mod needs, and no plan is made: nothing is copied in to be put back."""
+        with self.assertRaisesRegex(addjob.Refused, r"does not bring Quill\.esp, which “Quill”, the older version, has and Generated\.esp needs"):
+            self.newer({"QuillRenamed.esp": b((SKY,)), "textures/quill/only.dds": b"newer"})
         self.assertEqual(snapshot(self.root), self.before)
         self.assertTrue(instance.load(self.root).mod("Quill").enabled)
+        # The job's own check after an add stands as it did (a plan made before the lists changed, a plugin lost in between).
+        self.assertIn('raise Refused("the modlist does not read back as planned: "', inspect.getsource(addjob.AddJob.run))
 
     def test_a_newer_version_is_undone_by_line_when_the_lists_changed_since(self) -> None:
         j = self.newer({"Quill.esp": b((SKY,))})

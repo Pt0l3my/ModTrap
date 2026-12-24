@@ -59,6 +59,11 @@ class ServerTests(unittest.TestCase):
             time.sleep(0.05)
         self.fail("the instance was never read")
 
+    def test_an_answer_goes_out_as_it_is_written(self):
+        """WHY§170: an answer's head and body are two writes; the second must not wait for the browser's word on
+        the first, which costs a fifth of a second on Windows for every small answer."""
+        self.assertTrue(server.Handler.disable_nagle_algorithm)
+
     def test_page_and_its_headers(self):
         r, raw = self.call("GET", "/", token=False)
         self.assertEqual(r.status, 200)

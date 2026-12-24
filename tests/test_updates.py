@@ -251,11 +251,98 @@ class GivenByHand(Sources):
         with self.assertRaises(updating.Bad):
             u.take_list("another modlist", "x.wabbajack", 1, 1, 8, 0, io.BytesIO(b""))
 
+    def test_any_page_of_a_mod_or_a_repository_names_it(self):
+        """WHY§147: the owner copies whatever the browser shows, a tab of the page as soon as its front."""
+        for url in ("https://www.nexusmods.com/skyrimspecialedition/mods/555", "https://www.nexusmods.com/skyrimspecialedition/mods/555?tab=files",
+                    "https://www.nexusmods.com/skyrimspecialedition/mods/555?tab=posts", "https://www.nexusmods.com/skyrimspecialedition/mods/555/",
+                    "https://nexusmods.com/skyrimspecialedition/mods/555#description", "http://www.nexusmods.com/SkyrimSpecialEdition/mods/555?tab=images",
+                    "https://www.nexusmods.com/games/skyrimspecialedition/mods/555", "https://next.nexusmods.com/skyrimspecialedition/mods/555",
+                    "www.nexusmods.com/skyrimspecialedition/mods/555?tab=files", "  https://www.nexusmods.com/skyrimspecialedition/mods/555?tab=bugs  ",
+                    "nxm://skyrimspecialedition/mods/555", "<https://www.nexusmods.com/skyrimspecialedition/mods/555>"):
+            got = sources.parse_link(url)
+            self.assertEqual((got["host"], got["game"], got["mod_id"], got["file_id"]), ("nexus", "skyrimspecialedition", 555, 0), url)
+            self.assertTrue(got["url"].startswith(("https://", "http://")), url)
+        self.assertEqual(sources.parse_link("nxm://skyrimspecialedition/mods/555/files/77?key=x")["file_id"], 77)
+        self.assertEqual(sources.parse_link("https://www.nexusmods.com/skyrimspecialedition/mods/5556")["mod_id"], 5556)
+        for url in ("https://github.com/invented-owner/R.E.E.D", "https://github.com/invented-owner/R.E.E.D/", "https://github.com/invented-owner/R.E.E.D/releases",
+                    "https://github.com/invented-owner/R.E.E.D/releases/latest", "https://github.com/invented-owner/R.E.E.D/tree/main/docs", "https://github.com/invented-owner/R.E.E.D/issues/4",
+                    "https://github.com/invented-owner/R.E.E.D?tab=readme-ov-file", "https://github.com/invented-owner/R.E.E.D#readme", "https://github.com/invented-owner/R.E.E.D.git",
+                    "https://www.github.com/invented-owner/R.E.E.D/wiki", "github.com/invented-owner/R.E.E.D/releases", "https://github.com/invented-owner/R.E.E.D/blob/main/README.md",
+                    "https://raw.githubusercontent.com/invented-owner/R.E.E.D/main/README.md", "https://api.github.com/repos/invented-owner/R.E.E.D/releases",
+                    "https://codeload.github.com/invented-owner/R.E.E.D/zip/refs/heads/main", "https://github.com/invented-owner/R.E.E.D/archive/refs/heads/main.zip"):
+            got = sources.parse_link(url)
+            self.assertEqual((got["host"], got["repo"], got["tag"]), ("github", "invented-owner/R.E.E.D", ""), url)
+        # The page of one release, or a file of it, also says which release is installed.
+        for url, tag in (("https://github.com/invented-owner/reed/releases/tag/v1.2.0", "v1.2.0"), ("https://github.com/invented-owner/reed/releases/download/v1.2.0/Reed.zip", "v1.2.0"),
+                         ("https://github.com/invented-owner/reed/releases/tag/1.2.0-rc1?x=1", "1.2.0-rc1"), ("https://github.com/invented-owner/reed/archive/refs/tags/v1.2.0.zip", "v1.2.0"),
+                         ("https://github.com/invented-owner/reed/releases/expanded_assets/v1.2.0", "v1.2.0"), ("https://github.com/invented-owner/reed/releases/tag/reed%2Fv1", "reed/v1")):
+            self.assertEqual(sources.parse_link(url)["tag"], tag, url)
+        # GitHub's own pages and an account's page are no repository: kept as a plain address.
+        for url in ("https://github.com/invented-owner", "https://github.com/orgs/invented-owner/repositories", "https://github.com/settings/profile",
+                    "https://gist.github.com/invented-owner/0123456789abcdef", "https://github.community/t/x/1"):
+            self.assertEqual(sources.parse_link(url)["host"], "url", url)
+
+    def test_a_mod_without_a_recorded_version_has_the_one_its_name_ends_with(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        fx.make_instance(root, [("+", "Reed 1.3.0", {"a.txt": b"x"}), ("+", "Heather", {"a.txt": b"x", "meta.ini": meta(version="2.0", installationFile="Heather-v9.9.zip").encode()}),
+                                ("+", "Thistle", {"a.txt": b"x", "meta.ini": meta(installationFile="Thistle-v0.4.1.zip").encode()}), ("+", "Moss", {"a.txt": b"x"})], load_order=[])
+        rows = {r["mod"]: r for r in sources.gather(instance.load(root), given={"links": {"reed 1.3.0": "https://github.com/invented-owner/reed/releases"}})}
+        self.assertEqual([(n, rows[n]["version"], rows[n]["version_by"]) for n in ("Reed 1.3.0", "Heather", "Thistle", "Moss")],
+                         [("Reed 1.3.0", "1.3.0", "name"), ("Heather", "2.0", ""), ("Thistle", "0.4.1", "name"), ("Moss", "", "")])
+        self.assertEqual((rows["Reed 1.3.0"]["host"], rows["Reed 1.3.0"]["repo"]), ("github", "invented-owner/reed"))
+
+    def test_a_version_is_found_in_a_name_as_a_whole(self):
+        yes = (("v1.2.0", "Thing.1.2.0"), ("1.2.0", "Thing-v1.2.0.zip"), ("v0.7.0-rc1", "Things-0.7.0-rc1"), ("V4.9.2", "Thing-4.9.2-FOMOD 4.9.2"), ("7.5.2a", "Thing (7.5.2a)"))
+        no = (("1.2.0", "Thing 11.2.0"), ("1.2.0", "Thing 1.2.01"), ("1.2", "Thing 1.2.0"), ("v2", "Thing 2"), ("", "Thing"), ("latest", "Thing latest"), ("1.2.0", "Thing 0.1.2.0"))
+        for version, name in yes:
+            self.assertTrue(sources.names_version(version, "", name), (version, name))
+        for version, name in no:
+            self.assertFalse(sources.names_version(version, name), (version, name))
+
+    def test_a_link_just_given_is_asked_about_at_once(self):
+        """WHY§147: "not asked yet" beside a link just given reads as a link that was not understood."""
+        a = api.Api()
+        a.updating.net = net = FakeNet({"/repos/invented-owner/old-lantern/releases?": (200, {}, [{"tag_name": "v1.5", "published_at": "2026-11-20T10:00:00Z"}])})
+        a.open(str(self.root), wait=True)
+        for _ in range(500):
+            if a.updating.work["state"] != "going":
+                break
+            time.sleep(0.01)
+        net.asked.clear()
+        # MT105: a disabled mod is not looked at for updates, even with a link just given; enabled, it is asked at once.
+        got = a.post("/api/updates/link", {"mod": "Old Lantern", "url": "github.com/invented-owner/old-lantern/releases"})[1]
+        self.assertEqual((got["kind"], got["asking"]), ("github", ""))
+        time.sleep(0.2)
+        self.assertEqual(net.asked, [])
+        ml = self.root / "profiles" / "Default" / "modlist.txt"
+        ml.write_bytes(ml.read_bytes().replace(b"-Old Lantern\r\n", b"+Old Lantern\r\n"))
+        a.open(str(self.root), wait=True)
+        got = a.post("/api/updates/link", {"mod": "Old Lantern", "url": "github.com/invented-owner/old-lantern/releases"})[1]
+        self.assertEqual((got["kind"], got["what"], got["asking"]), ("github", "the GitHub repository invented-owner/old-lantern", "now"))
+        for _ in range(500):
+            if a.updating.work["state"] != "going" and net.asked:
+                break
+            time.sleep(0.01)
+        self.assertEqual([u for u, _h in net.asked], ["https://api.github.com/repos/invented-owner/old-lantern/releases?per_page=10"])
+        row = next(r for r in a.get("/api/updates", {})[1]["rows"] if r["mod"] == "Old Lantern")
+        self.assertEqual((row["given"], row["host"], row["id"], row["newest"]), ("https://github.com/invented-owner/old-lantern/releases", "github", "invented-owner/old-lantern", "v1.5"))
+        self.assertNotEqual(row["state"], "not asked")
+        # A plain address is kept and nobody is asked; a link given while a scan is going is asked about after it.
+        net.asked.clear()
+        self.assertNotIn("asking", a.post("/api/updates/link", {"mod": "Old Lantern", "url": "https://example.invalid/x"})[1])
+        a.updating.work = {"state": "going", "text": "", "started": 1.0, "error": ""}
+        self.assertEqual(a.post("/api/updates/link", {"mod": "Old Lantern", "url": "https://github.com/invented-owner/old-lantern"})[1]["asking"], "after")
+        self.assertEqual((a.updating._after, net.asked), ({"Old Lantern"}, []))
+        a.updating.work = {"state": "idle", "text": "", "started": 0.0, "error": ""}
+
     def test_through_the_page_a_link_is_for_a_mod_of_this_modlist_only(self):
         a = api.Api()
         a.updating.net = FakeNet({})
         a.open(str(self.root), wait=True)
-        self.assertEqual(a.post("/api/updates/link", {"mod": "Old Lantern", "url": "https://example.invalid/x"})[1], {"kept": True, "kind": "url"})
+        self.assertEqual(a.post("/api/updates/link", {"mod": "Old Lantern", "url": "https://example.invalid/x"})[1],
+                         {"kept": True, "kind": "url", "what": "a page ModTrap cannot ask about updates: it is kept for you to open"})
         row = next(r for r in a.get("/api/updates", {})[1]["rows"] if r["mod"] == "Old Lantern")
         self.assertEqual((row["given"], row["page"], row["host"]), ("https://example.invalid/x", "https://example.invalid/x", "url"))
         self.assertEqual(a.get("/api/updates", {})[1]["given"]["links"], 1)
@@ -331,7 +418,7 @@ class TheListAsTheModlist(Sources):
         v = updates.nexus_verdict(row, {"asked": 1, "files": [list(f) for f in files], "chain": [[111, 113, "a.7z", "b.7z"]]})
         self.assertEqual(v["file_id"], 113)
         self.assertEqual(updates.get_of(row, v), "https://www.nexusmods.com/skyrimspecialedition/mods/4321?tab=files&file_id=113")
-        unsure = updates.nexus_verdict(dict(row, files=[], archive="renamed.7z"), {"asked": 1, "files": [list(files[1])], "chain": []})
+        unsure = updates.nexus_verdict(dict(row, files=[], archive="renamed.7z"), {"asked": 1, "files": [list(files[1]), [120, "extra.7z", "0.3", 3, 50]], "chain": []})
         self.assertEqual((unsure["state"], updates.get_of(row, unsure)), ("maybe", "https://www.nexusmods.com/skyrimspecialedition/mods/4321?tab=files"))
         self.assertEqual(updates.get_of(row, {"state": "current"}), "")
         gh = dict(row, host="github", repo="invented-owner/lantern", tag="v2.0")
@@ -366,6 +453,10 @@ class TheListAsTheModlist(Sources):
         self.assertEqual(a.get("/api/updates", {})[1]["last"]["when"], last)      # it is not "the last scan"
         row = next(r for r in a.get("/api/updates", {})[1]["rows"] if r["mod"] == "Quill")
         self.assertEqual((row["state"], row["get"], isinstance(row["priority"], int)), ("current", "", True))
+        # What moves from one moment to the next is asked for without the rows (WHY§155).
+        live = a.get("/api/updates/live", {})[1]
+        self.assertEqual(sorted(live), ["fetching", "last", "reading", "scan", "watch"])
+        self.assertEqual((live["scan"]["state"], live["last"]["when"], live["fetching"], live["watch"]["waiting"]), ("idle", last, {}, {}))
         with self.assertRaises(api.Bad):
             a.post("/api/updates/scan", {"mods": []})
 
@@ -400,9 +491,9 @@ class FetchingANewerFile(unittest.TestCase):
             "/mods/4321/files/113/download_link": (200, {}, [{"name": "CDN", "short_name": "CDN", "URI": self.cdn}]),
             "/mods/4321/files": (200, {}, files_answer([(111, "Quill-4321-1-2.7z", "1.2", 4, 100), (113, "Quill-4321-1-4.zip", "1.4", 1, now)],
                                                        [(111, 113, "Quill-4321-1-2.7z", "Quill-4321-1-4.zip")])),
-            "/repos/invented-owner/lantern/releases/latest": (200, {}, {"tag_name": "v2.1", "published_at": "2026-11-20T10:00:00Z", "assets": [
+            "/repos/invented-owner/lantern/releases?": (200, {}, [{"tag_name": "v2.1", "published_at": "2026-11-20T10:00:00Z", "assets": [
                 {"name": "Lantern.Release.2.1.zip", "browser_download_url": "https://github.com/invented-owner/lantern/releases/download/v2.1/Lantern.Release.2.1.zip", "size": 10},
-                {"name": "Source.txt", "browser_download_url": "https://github.com/invented-owner/lantern/releases/download/v2.1/Source.txt", "size": 1}]})})
+                {"name": "Source.txt", "browser_download_url": "https://github.com/invented-owner/lantern/releases/download/v2.1/Source.txt", "size": 1}]}])})
         self.net.files = {self.cdn: a_zip({"Quill.esp": (mods / "Quill" / "Quill.esp").read_bytes(), "textures/quill/new.dds": b"newer"}),
                           "https://github.com/invented-owner/lantern/releases/download/v2.1/Lantern.Release.2.1.zip": a_zip({"Lantern.esp": (mods / "Lantern" / "Lantern.esp").read_bytes()})}
         self.api = api.Api()
@@ -447,7 +538,7 @@ class FetchingANewerFile(unittest.TestCase):
         self.api.changes = changes.Changes(self.api, require_probe=False)
         st = self.scanned(key=False)                       # no key: GitHub is asked, Nexus is not
         rows = {r["mod"]: r for r in st["rows"]}
-        self.assertEqual((rows["Old Lantern"]["host"], rows["Old Lantern"]["state"]), ("loverslab", "none"))
+        self.assertEqual((rows["Old Lantern"]["host"], rows["Old Lantern"]["state"]), ("loverslab", "disabled"))      # MT105
         self.assertEqual((rows["Lantern"]["state"], rows["Lantern"]["fetches"]), ("update", True))
         got = self.api.post("/api/updates/get", {"mod": "Old Lantern"})[1]
         self.assertEqual(got["open"], "https://www.loverslab.com/files/file/1234-old-lantern/")
@@ -654,11 +745,69 @@ class Verdicts(unittest.TestCase):
         # Two files installed: an update of either is an update.
         self.assertEqual(updates.nexus_verdict(self.row(files=[120, 112]), self.kept(files, chain))["state"], "update")
 
+    def test_a_mod_updated_in_place_is_current(self):
+        """MT110: MO2 keeps every file a mod was installed from; after an update it names the old file and the new."""
+        files = [(200, "Quill-4321-1-3-0.7z", "1.3.0", 4, 100), (201, "Quill-4321-1-3-1.7z", "1.3.1", 1, 200)]
+        chain = [(200, 201, "Quill-4321-1-3-0.7z", "Quill-4321-1-3-1.7z")]
+        for kept in (self.kept(files, chain), self.kept(files)):          # with the page's word of what replaced what, and without
+            for ids in ([200, 201], [201, 200]):
+                v = updates.nexus_verdict(self.row(files=ids, version="1.3.1"), kept)
+                self.assertEqual(v["state"], "current", (ids, v["text"]))
+        # The installed file no longer listed, and what replaced it is a file of the same version: no newer file.
+        v = updates.nexus_verdict(self.row(files=[199], version="1.3.1"), self.kept(files[1:], [(199, 201, "Quill-old.7z", "Quill-4321-1-3-1.7z")]))
+        self.assertEqual(v["state"], "current", v["text"])
+        # The same version uploaded again, the installed file's page entry giving no version: the mod's own speaks.
+        again = [(201, "Quill-4321-1-3-1.7z", "", 4, 200), (205, "Quill-4321-v1-3-1.7z", "v1.3.1", 1, 400)]
+        v = updates.nexus_verdict(self.row(files=[201], version="1.3.1"), self.kept(again, [(201, 205, "Quill-4321-1-3-1.7z", "Quill-4321-v1-3-1.7z")]))
+        self.assertEqual(v["state"], "current", v["text"])
+        # A truly newer file is still an update.
+        newer = files + [(202, "Quill-4321-1-3-2.7z", "1.3.2", 1, 300)]
+        v = updates.nexus_verdict(self.row(files=[200, 201], version="1.3.1"), self.kept(newer, chain + [(201, 202, "Quill-4321-1-3-1.7z", "Quill-4321-1-3-2.7z")]))
+        self.assertEqual((v["state"], v["newest"]), ("update", "1.3.2"))
+
+    def test_a_download_from_nexus_is_known_by_the_code_its_name_ends_with(self):
+        """WHY§151: a page with two main files of one version, and a download whose name states another version."""
+        files = [(201, "aa/bb/0123", "1.0", 1, 1000, 7, "Lantern SE V1.0", 10, "Se1InventedA"), (202, "cc/dd/4567", "1.0", 1, 1000, 8, "Lantern AE V1.0", 10, "Ae1InventedB")]
+        row = self.row(files=[], archive="Lantern AE V1.0 4321 1.1 2026-07-17T19-05Z Ae1InventedB.zip", version="1.1")
+        v = updates.nexus_verdict(row, self.kept(files))
+        self.assertEqual((v["state"], v["installed_version"]), ("current", "1.0"))
+        self.assertEqual(v["text"], "no newer file replaced the installed one (by the file's own code in the archive's name)")
+        self.assertEqual(updates.nexus_verdict(dict(row, archive=row["archive"].replace(".zip", " (1).zip")), self.kept(files))["state"], "current")   # saved a second time by the browser
+        # A newer file of the same line of versions is its update; one of the other line is not.
+        newer = files + [(203, "ee/ff/89ab", "1.2", 1, 2000, 8, "Lantern AE V1.2", 10, "Ae2InventedC")]
+        v = updates.nexus_verdict(row, self.kept(newer))
+        self.assertEqual((v["state"], v["file_id"], v["newest"], v["installed_version"]), ("update", 203, "1.2", "1.0"))
+        other = files + [(204, "gg/hh/cdef", "1.2", 1, 2000, 7, "Lantern SE V1.2", 10, "Se2InventedD")]
+        self.assertEqual(updates.nexus_verdict(row, self.kept(other))["state"], "current")
+        # A code no file of the page has says nothing: as before.
+        v = updates.nexus_verdict(dict(row, archive="Lantern AE V1.0 4321 1.1 2026-07-17T19-05Z NotOfThisPage.zip"), self.kept(files))
+        self.assertEqual((v["state"], "installed_version" in v), ("maybe", False))
+        self.assertEqual(updates.file_by_code({"nexus": {"skyrimspecialedition/4321": self.kept(files)}}, "skyrimspecialedition", 4321, row["archive"]),
+                         {"id": 202, "version": "1.0", "label": "Lantern AE V1.0"})
+        self.assertIsNone(updates.file_by_code({"nexus": {}}, "skyrimspecialedition", 4321, row["archive"]))
+        self.assertIsNone(updates.file_by_code({"nexus": {"skyrimspecialedition/4321": self.kept(files)}}, "skyrimspecialedition", 4321, "Lantern-4321-1-1-1700000000.zip"))
+
     def test_what_cannot_be_told_is_said_as_such_and_never_as_current(self):
-        files = [(113, "Quill-4321-1-4.7z", "1.4", 1, 300)]
+        files = [(113, "Quill-4321-1-4.7z", "1.4", 1, 300), (120, "Quill Optional.7z", "0.3", 3, 50)]
         v = updates.nexus_verdict(self.row(files=[], archive="renamed by hand.7z"), self.kept(files))
-        self.assertEqual(v["state"], "maybe")
+        self.assertEqual(v["state"], "maybe")                                 # it may be the other file of the page
         self.assertIn("could not be told", v["text"])
+        # WHY§148: a page with one current file in all, and versions that can be put in order, says it after all.
+        one = self.kept(files[:1])
+        v = updates.nexus_verdict(self.row(files=[], archive="renamed by hand.7z"), one)
+        self.assertEqual((v["state"], v["file_id"], v["newest"]), ("update", 113, "1.4"))
+        self.assertIn("the mod's one main file is version 1.4", v["text"])
+        v = updates.nexus_verdict(self.row(files=[], archive="renamed by hand.7z", version="1.5", version_by="name"), one)
+        self.assertEqual(v["state"], "current")
+        self.assertIn("1.5 (read from the mod's name), is newer than the mod's one main file", v["text"])
+        self.assertEqual(updates.nexus_verdict(self.row(files=[], archive="renamed by hand.7z", version="second"), one)["state"], "maybe")
+        # A page that keeps its files under "optional" alone: those are its files.
+        loose = self.kept([(130, "Quill Patch.7z", "2.0.1", 3, 300)])
+        v = updates.nexus_verdict(self.row(files=[], archive="x.7z", version="2.0.1", version_by="name"), loose)
+        self.assertEqual((v["state"], v["text"]), ("current", "the installed version (read from the mod's name) is that of a current file (the file itself could not be told)"))
+        self.assertEqual(updates.nexus_verdict(self.row(files=[], archive="x.7z", version="2.0"), loose)["state"], "update")
+        self.assertEqual(updates.nexus_verdict(self.row(files=[], archive="x.7z", version=""), loose)["state"], "maybe")
+        self.assertIn("no current file now", updates.nexus_verdict(self.row(files=[], archive="x.7z"), self.kept([(111, "old.7z", "1.0", 4, 1)]))["text"])
         v = updates.nexus_verdict(self.row(files=[], archive="renamed by hand.7z", version="1.4.0"), self.kept(files))
         self.assertEqual(v["state"], "current")                               # the version is that of the main file
         # The installed file is marked old, nothing says what replaced it, and a later main file is there.
@@ -675,6 +824,61 @@ class Verdicts(unittest.TestCase):
         self.assertEqual(updates.verdict(row, store)["state"], "current")
         self.assertEqual(updates.verdict(dict(row, tag="", version="2.0"), store)["state"], "current")
         self.assertEqual(updates.verdict(dict(row, tag="", version=""), store)["state"], "maybe")
+        # WHY§147: no release is recorded, and the version (the record's, or the one the mod's name ends with) says it.
+        kept = store["github"]["invented-owner/lantern"]
+        kept["tag"] = "v2.1.0"
+        plain = dict(row, tag="", version="", mod="Lantern", archive="")
+        v = updates.verdict(dict(plain, version="2.1", version_by="name"), store)
+        self.assertEqual((v["state"], v["text"]), ("current", "the installed version (read from the mod's name) is the newest release (v2.1.0)"))
+        v = updates.verdict(dict(plain, version="2.0.3", version_by="name"), store)
+        self.assertEqual((v["state"], v["newest"]), ("update", "v2.1.0"))
+        self.assertIn("the installed version is 2.0.3 (read from the mod's name)", v["text"])
+        v = updates.verdict(dict(plain, version="2.2"), store)
+        self.assertEqual(v["state"], "current")
+        self.assertIn("is newer than the newest release", v["text"])
+        self.assertEqual(updates.verdict(dict(plain, version="second"), store)["state"], "maybe")            # nothing to order by
+        self.assertEqual(updates.verdict(dict(plain, mod="Lantern.Pack.2.1.0"), store)["state"], "current")   # the name carries it, though not at its end
+        self.assertEqual(updates.verdict(dict(plain, archive="Lantern-v2.1.0.zip"), store)["state"], "current")
+        self.assertEqual(updates.verdict(dict(plain, mod="Lantern.Pack.2.0.0"), store)["state"], "maybe")     # a number inside a name is no ground for "update"
+        # A pre-release that came after the newest full release.
+        kept["pre"] = {"tag": "v2.2.0-rc1", "published": "2026-11-10T00:00:00Z"}
+        v = updates.verdict(dict(plain, version="2.1.0"), store)
+        self.assertEqual(v["state"], "current")
+        self.assertIn("a pre-release, v2.2.0-rc1 of 2026-11-10, is out too", v["text"])
+        self.assertEqual(updates.verdict(dict(plain, tag="v2.2.0-rc1"), store)["state"], "current")
+        self.assertEqual(updates.verdict(dict(plain, mod="Lantern-2.2.0-rc1"), store)["state"], "current")
+        self.assertEqual(updates.verdict(dict(plain, version="2.0"), store)["state"], "update")
+
+    def test_versions_are_put_in_order_only_where_they_are_understood(self):
+        """WHY§148."""
+        o = updates.order
+        self.assertEqual((o("1.10", "1.9"), o("v2.0", "2.0.0"), o("1.2", "1.2.1")), (1, 0, -1))
+        self.assertEqual((o("0.7.0-rc1", "0.7.0"), o("0.7.0-rc2", "0.7.0-rc1"), o("0.7.0-beta", "0.7.0-rc1"), o("0.7.0rc1", "v0.7.0-rc.1")), (-1, 1, -1, 0))
+        self.assertEqual((o("7.5.2a", "7.5.2"), o("7.5.2a", "7.5.3"), o("7.5.2b", "7.5.2a")), (1, -1, 1))
+        self.assertEqual((o("0.0.3", "beta-release-0.4"), o("0.4", "beta-release-0.4"), o("1.0", "release 1.0")), (-1, 0, 0))
+        self.assertEqual([o(a, b) for a, b in (("second", "1"), ("1.2", "nightly"), ("1.2", "2026.11.01"), ("1.2", "1.2+build5"), ("", "1"), ("1.2", "v1.2 and v1.3"))], [None] * 6)
+        self.assertEqual(o("2026.11.01", "2026.10.30"), 1)
+        row = {"mod": "Reed 0.0.3", "archive": "", "host": "github", "repo": "invented-owner/reed", "tag": "", "version": "0.0.3", "version_by": "name"}
+        store = {"nexus": {}, "github": {"invented-owner/reed": {"asked": 1, "tag": "beta-release-0.4", "published": "2026-11-26T00:00:00Z"}}}
+        self.assertEqual(updates.verdict(row, store)["state"], "update")
+        store["github"]["invented-owner/reed"]["tag"] = "0.7.0"
+        v = updates.verdict(dict(row, mod="Reed-0.7.0-rc1", version="0.7.0-rc1"), store)
+        self.assertEqual(v["state"], "update")                         # the full release came after the pre-release that is installed
+        self.assertEqual([sources.name_end_version(n) for n in ("Reed.Pack.1.5.0", "Reed-0.7.0-rc1", "Reed (7.5.2a)", "Reed 1.5.0 for Lantern", "1.5.0", "Reed")],
+                         ["1.5.0", "0.7.0-rc1", "7.5.2a", "", "", ""])
+
+    def test_what_is_kept_of_a_repositorys_releases(self):
+        rel = lambda tag, pre=False, draft=False, when="2026-11-01T00:00:00Z": {"tag_name": tag, "prerelease": pre, "draft": draft, "published_at": when, "assets": [
+            {"name": "Lantern.zip", "browser_download_url": "https://github.com/invented-owner/lantern/releases/download/%s/Lantern.zip" % tag, "size": 5}, {"name": ""}, "junk"]}
+        got = updates.github_releases([rel("v2.1"), rel("v2.0")])
+        self.assertEqual((got["tag"], got["published"], got["assets"], "pre" in got, "only_pre" in got),
+                         ("v2.1", "2026-11-01T00:00:00Z", [["Lantern.zip", "https://github.com/invented-owner/lantern/releases/download/v2.1/Lantern.zip", 5]], False, False))
+        got = updates.github_releases([rel("v2.3-draft", draft=True), rel("v2.2-rc1", pre=True, when="2026-11-09T00:00:00Z"), rel("v2.1"), rel("v2.1-rc1", pre=True)])
+        self.assertEqual((got["tag"], got["pre"]), ("v2.1", {"tag": "v2.2-rc1", "published": "2026-11-09T00:00:00Z"}))
+        got = updates.github_releases([rel("v0.7.0-rc1", pre=True), rel("v0.6.0-rc2", pre=True)])
+        self.assertEqual((got["tag"], got["only_pre"], "pre" in got), ("v0.7.0-rc1", True, False))
+        self.assertEqual(updates.github_releases([]), {"gone": "it has no release"})
+        self.assertEqual(updates.github_releases([rel("v1", draft=True), "junk", {}]), {"gone": "it has no release"})
         v = updates.verdict(self.row(mo2_newest="1.3.0.0", version="1.2.0.0"), {"nexus": {}, "github": {}})
         self.assertEqual(v["state"], "not asked")
         self.assertIn("MO2's own last check saw version 1.3.0.0", v["text"])
@@ -700,28 +904,53 @@ class Scan(unittest.TestCase):
             "/mods/updated?period=1m": (200, self.limits, [{"mod_id": 4321, "latest_file_update": self.now - DAY, "latest_mod_activity": self.now}]),
             "/mods/4321/files": (200, self.limits, files_answer([(111, "a.7z", "1.2", 4, 100), (113, "b.7z", "1.4", 1, self.now - DAY)], [(111, 113, "a.7z", "b.7z")])),
             "/mods/5000/files": (200, self.limits, files_answer([(900, "r.7z", "1.0", 1, 100)])),
-            "/repos/invented-owner/lantern/releases/latest": (200, {"x-ratelimit-remaining": "55", "etag": 'W/"abc"'},
-                                                               {"tag_name": "v2.1", "published_at": "2026-11-20T10:00:00Z"})})
+            "/repos/invented-owner/lantern/releases?": (200, {"x-ratelimit-remaining": "55", "etag": 'W/"abc"'},
+                                                         [{"tag_name": "v2.1", "published_at": "2026-11-20T10:00:00Z"}])})
 
     def tearDown(self):
         os.environ.pop("MODTRAP_HOME", None)
         self.tmp.cleanup()
         logbook.set_console(True)
 
+    def test_what_was_kept_of_a_repository_before_is_asked_for_anew(self):
+        """WHY§147: an answer kept by an older ModTrap knew nothing of pre-releases, and called a repository with
+        only those one without a release."""
+        store = updates.load()
+        store["github"]["invented-owner/lantern"] = {"asked": self.now - 60, "gone": "no release, or no such repository", "etag": 'W/"old"'}
+        rows = [r for r in self.rows if r["host"] == "github"]
+        out = updates.scan(rows, "", self.net, store, now=self.now)
+        self.assertEqual(out["github"]["asked"], 1)
+        asked = [(u, h) for u, h in self.net.asked if "api.github.com" in u]
+        self.assertEqual([u for u, _h in asked], ["https://api.github.com/repos/invented-owner/lantern/releases?per_page=10"])
+        self.assertNotIn("If-None-Match", asked[0][1])                      # the older answer was to another question
+        self.assertEqual((store["github"]["invented-owner/lantern"]["tag"], store["github"]["invented-owner/lantern"]["v"]), ("v2.1", 2))
+        self.net.asked.clear()
+        self.assertEqual(updates.scan(rows, "", self.net, store, now=self.now + 60)["github"]["asked"], 0)      # asked a minute ago: kept
+        # MT85: a scan the owner pressed for asks a repository again after a few minutes; a scan at a start, after half a day.
+        self.assertEqual(updates.scan(rows, "", self.net, store, now=self.now + 600)["github"]["asked"], 0)
+        self.assertEqual(updates.scan(rows, "", self.net, store, now=self.now + 600, github_again=updates.GITHUB_PRESSED)["github"]["asked"], 1)
+        self.assertEqual(updates.scan(rows, "", self.net, store, now=self.now + 660, github_again=updates.GITHUB_PRESSED)["github"]["asked"], 0)
+        self.assertEqual([h.get("If-None-Match") for u, h in self.net.asked if "api.github.com" in u][-1], 'W/"abc"')      # with the mark of the answer it has
+        self.net.answers["/repos/invented-owner/lantern/releases?"] = (404, {}, None)
+        updates.scan(rows, "", self.net, store, now=self.now + 120, force=True)
+        self.assertEqual(updates.verdict(rows[0], store)["text"], "GitHub shows no release for this repository (no such repository, or it is private)")
+
     def test_a_scan_asks_what_needs_asking_and_keeps_the_answers(self):
         store = updates.load()
         out = updates.scan(self.rows, "INVENTEDKEY0123456789", self.net, store, now=self.now)
-        self.assertEqual((out["nexus"]["mods"], out["nexus"]["asked"], out["nexus"]["left"], out["nexus"]["day_left"]), (2, 2, 0, 2400))
+        # MT105: "Reed" is disabled, so it is not looked at for updates; only "Quill" is asked about.
+        self.assertEqual((out["nexus"]["mods"], out["nexus"]["asked"], out["nexus"]["left"], out["nexus"]["day_left"]), (1, 1, 0, 2400))
+        self.assertFalse(any("/mods/5000/" in u for u, _h in self.net.asked))
         self.assertEqual((out["github"]["repos"], out["github"]["asked"]), (1, 1))
         # Only the two services, the key only to Nexus, and never in an address.
         for url, headers in self.net.asked:
             self.assertTrue(url.startswith(("https://api.nexusmods.com/v1/", "https://api.nexusmods.com/v2/graphql", "https://api.github.com/")), url)
             self.assertNotIn("INVENTEDKEY", url)
             self.assertEqual("APIKEY" in headers, "/v1/" in url, url)             # the key goes to the service that needs it, and to no other
-        self.assertEqual([updates.verdict(r, store)["state"] for r in self.rows], ["update", "current", "update"])
+        self.assertEqual([updates.verdict(r, store)["state"] for r in self.rows], ["update", "not asked", "update"])     # the disabled one was not asked (MT105)
         # The answers are kept: a second ModTrap reads them without asking.
         again = updates.load()
-        self.assertEqual([updates.verdict(r, again)["state"] for r in self.rows], ["update", "current", "update"])
+        self.assertEqual([updates.verdict(r, again)["state"] for r in self.rows], ["update", "not asked", "update"])
         # A second scan the next day: the month's list shows nothing newer, so no mod is asked about again.
         self.net.asked.clear()
         self.net.answers["/mods/updated?period=1m"] = (200, self.limits, [])
@@ -730,16 +959,16 @@ class Scan(unittest.TestCase):
         self.assertEqual([u for u, _h in self.net.asked if "/files" in u], [])
         # A mod the month's list names with a newer file than at the last asking is asked about again; so is one
         # last asked over four weeks ago.
-        self.net.answers["/mods/updated?period=1m"] = (200, self.limits, [{"mod_id": 5000, "latest_file_update": self.now + 2 * DAY}])
+        self.net.answers["/mods/updated?period=1m"] = (200, self.limits, [{"mod_id": 4321, "latest_file_update": self.now + 2 * DAY}])
         out = updates.scan(self.rows, "INVENTEDKEY0123456789", self.net, again, now=self.now + 3 * DAY)
         self.assertEqual(out["nexus"]["asked"], 1)
         out = updates.scan(self.rows, "INVENTEDKEY0123456789", self.net, again, now=self.now + 40 * DAY)
-        self.assertEqual(out["nexus"]["asked"], 2)
+        self.assertEqual(out["nexus"]["asked"], 1)                         # the disabled one is never asked (MT105)
 
     def test_without_a_key_nexus_is_not_asked_and_github_still_is(self):
         store = updates.load()
         out = updates.scan(self.rows, "", self.net, store, now=self.now)
-        self.assertEqual((out["nexus"]["asked"], out["nexus"]["left"]), (0, 2))
+        self.assertEqual((out["nexus"]["asked"], out["nexus"]["left"]), (0, 1))
         self.assertIn("none is kept", out["nexus"]["why_stopped"])
         self.assertEqual([u for u, _h in self.net.asked if "/v1/" in u], [])            # the keyed service is not asked without a key
         self.assertEqual(out["github"]["asked"], 1)
@@ -749,18 +978,18 @@ class Scan(unittest.TestCase):
         low = {"x-rl-daily-remaining": "250", "x-rl-hourly-remaining": "90"}
         self.net.answers["/mods/updated?period=1m"] = (200, low, [])
         out = updates.scan(self.rows, "INVENTEDKEY0123456789", self.net, store, now=self.now)
-        self.assertEqual((out["nexus"]["asked"], out["nexus"]["left"]), (0, 2))
+        self.assertEqual((out["nexus"]["asked"], out["nexus"]["left"]), (0, 1))
         self.assertIn("250 question(s) left for today", out["nexus"]["why_stopped"])
         out = updates.scan(self.rows, "INVENTEDKEY0123456789", self.net, updates.load(), now=self.now, per_scan=1)
         self.net.answers["/mods/updated?period=1m"] = (401, {}, None)
         out = updates.scan(self.rows, "INVENTEDKEY0123456789", self.net, updates.load(), now=self.now)
         self.assertIn("did not accept the key", out["nexus"]["why_stopped"])
-        # The enabled mod is asked about before the disabled one when only one fits.
+        # The enabled mod is asked about; the disabled one is not looked at for updates at all (MT105).
         self.net.answers["/mods/updated?period=1m"] = (200, self.limits, [])
         self.net.asked.clear()
         out = updates.scan(self.rows, "INVENTEDKEY0123456789", self.net, {"format": "modtrap-updates/1", "nexus": {}, "github": {}, "last": {}},
                            now=self.now, per_scan=1)
-        self.assertEqual((out["nexus"]["asked"], out["nexus"]["left"]), (1, 1))
+        self.assertEqual((out["nexus"]["asked"], out["nexus"]["left"]), (1, 0))
         self.assertEqual([u.rsplit("/mods/", 1)[1] for u, _h in self.net.asked if "/files" in u], ["4321/files"])
 
     def test_the_real_net_goes_nowhere_but_the_two_services(self):
@@ -1021,6 +1250,55 @@ class TheDownloadsOwnName(unittest.TestCase):
         self.assertEqual([(n, m) for n, m, _v, _ in self.staged], [("Quill Main File 6.11.zip", "Quill")])
 
 
+
+class WhatIsANewerFile(unittest.TestCase):
+    """MT109, the owner: "it considers the "PPA SkyrimNet CompatVR version 1" to be a newer than the already
+    downloaded "PPA SkyrimnetCompete version 3". I don't even have VR. I want you to look into the logic in general".
+    Invented names, of the same shape."""
+
+    AE = {"vr": False, "parts": (1, 6, 1170, 0), "said": "1.6.1170"}
+
+    def kept(self, *files):
+        return {"asked": 1766200000, "chain": [], "files": [list(f) for f in files]}
+
+    def row(self, installed=100, version="3"):
+        return {"host": "nexus", "game": "skyrimspecialedition", "mod_id": 7, "files": [installed], "archive": "x", "version": version}
+
+    def test_a_file_for_another_edition_of_another_kind_or_of_a_lower_version_is_not_newer(self) -> None:
+        main = (100, "", "3", 1, 1000, 55, "Lantern Compat", 1, "")
+        vr = (101, "", "1", 3, 2000, 55, "Lantern CompatVR", 1, "")          # same group, uploaded later, optional, for VR, lower
+        for game, why in ((self.AE, "it is for Skyrim VR (its name says VR), and the modlist runs Skyrim 1.6.1170"),
+                          ({"vr": True, "parts": (1, 4, 15, 0), "said": "1.4.15"}, "it is an optional file, and the installed file is a main file"),
+                          (None, "it is an optional file, and the installed file is a main file")):
+            with self.subTest(game=game):
+                v = updates.nexus_verdict(self.row(), self.kept(main, vr), game)
+                self.assertEqual(v["state"], "current")
+                self.assertIn(why, v["text"])
+        # Each test on its own: of the same kind and edition, but a lower version; of the same kind, for VR.
+        low = (101, "", "2", 1, 2000, 55, "Lantern Compat", 1, "")
+        self.assertIn("its version, 2, is lower than the installed file's, 3", updates.nexus_verdict(self.row(), self.kept(main, low), self.AE)["text"])
+        same = (101, "", "3", 1, 2000, 55, "Lantern Compat", 1, "")
+        self.assertEqual(updates.nexus_verdict(self.row(), self.kept(main, same), self.AE)["state"], "current")
+        vr_main = (101, "", "4", 1, 2000, 55, "Lantern Compat VR", 1, "")
+        self.assertEqual(updates.nexus_verdict(self.row(), self.kept(main, vr_main), self.AE)["state"], "current")
+        unsure = updates.nexus_verdict(self.row(), self.kept(main, vr_main), None)        # the game not read: it cannot be told
+        self.assertEqual(unsure["state"], "maybe")
+        self.assertIn("its name says VR, which the installed file's does not", unsure["text"])
+        # The real thing: a later main file of the same group and a higher version is the newer version.
+        newer = (101, "", "4", 1, 2000, 55, "Lantern Compat", 1, "")
+        v = updates.nexus_verdict(self.row(), self.kept(main, vr, newer), self.AE)
+        self.assertEqual((v["state"], v["newest"]), ("update", "4"))
+        # An installed file the page marks old: a later file of another kind may still be its newer version.
+        old = (100, "", "3", 4, 1000, 55, "Lantern Compat", 1, "")
+        opt = (101, "", "4", 3, 2000, 55, "Lantern Compat", 1, "")
+        self.assertEqual(updates.nexus_verdict(self.row(), self.kept(old, opt), self.AE)["state"], "update")
+
+    def test_a_chain_from_one_file_to_another_is_weighed_the_same_way(self) -> None:
+        main = (100, "", "3", 1, 1000, 0, "Lantern Compat", 1, "")
+        vr = (101, "", "1", 3, 2000, 0, "Lantern CompatVR", 1, "")
+        kept = dict(self.kept(main, vr), chain=[[100, 101, "", ""]])
+        self.assertEqual(updates.nexus_verdict(self.row(), kept, self.AE)["state"], "current")
+
 class AnOlderVersionReplaced(unittest.TestCase):
     """MT49: a mod whose newer file is installed as another, enabled mod is shown as the older version it is, with
     no update asked for; the newer one is up to date."""
@@ -1069,10 +1347,12 @@ class AnOlderVersionReplaced(unittest.TestCase):
         self.api.open(str(self.root), wait=True)
         st = self.state()
         rows = {r["mod"]: r for r in st["rows"]}
-        self.assertEqual((rows["Quill"]["state"], rows["Quill"]["get"], rows["Quill"]["enabled"]), ("replaced", "", False))
-        self.assertEqual(rows["Quill"]["text"], "Its newer file (1.4) is installed as “Quill 1.4”, which is enabled. This older version is disabled and kept")
+        # MT105: an older version that is disabled has no update state at all; one that is enabled is told as before.
+        self.assertEqual((rows["Quill"]["state"], rows["Quill"]["get"], rows["Quill"]["enabled"]), ("disabled", "", False))
+        self.assertEqual(rows["Quill"]["text"], "Disabled: not looked at for updates. “Quill 1.4”, enabled, is of the same page at Nexus.")
+        self.assertEqual(st["counts"]["update"], 0)
         self.assertEqual((rows["Quill 1.4"]["state"], rows["Quill 1.4"]["version"]), ("current", "1.4"))
-        self.assertEqual((st["counts"]["update"], st["counts"]["replaced"]), (0, 1))
+        self.assertEqual((st["counts"]["update"], st["counts"]["replaced"], st["counts"]["disabled"]), (0, 0, 2))      # the older version, and the fixture's other disabled mod
         # A favourite's mark goes on to the newer version (MT53): where both carry it, only the newer one shows it.
         self.api.post("/api/updates/favourite", {"mod": "Quill", "on": True})
         self.api.post("/api/updates/favourite", {"mod": "Quill 1.4", "on": True})
@@ -1124,6 +1404,7 @@ class TheKeyAndThePage(unittest.TestCase):
 
     def test_the_key_is_kept_apart_and_never_given_back(self):
         a = api.Api()
+        a.updating.net = FakeNet({})                    # a test asks nothing of the real site, least of all with a key
         a.open(str(self.root), wait=True)
         mark = logbook.lines_after(0)[1]
         code, got, _after = a.post("/api/updates/key", {"key": "INVENTEDKEY0123456789abcdef"})

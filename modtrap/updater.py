@@ -22,13 +22,14 @@ import threading
 import time
 from pathlib import Path
 
-from . import downloads, logbook, secret, sources, updates, updating
+from . import adding, downloads, logbook, secret, sources, updates, updating
 
 log = logbook.get("updater")
 
 STAGES = (("find", "Find the newer file"), ("download", "Download it"), ("unpack", "Unpack it"),
           ("check", "Check what it needs"), ("install", "Put it in the older version's place"), ("verify", "Check the result"))
 UNPACK_SECONDS = 1800          # the most an unpacking may take
+ANSWER_SECONDS = 12 * 3600     # the most a run waits for an installer's questions to be answered (MT83)
 SETTLE_SECONDS = 900           # the most ModTrap waits for its own reading and scanning, and for MO2 to be closed
 KEEP_RUNS = 40                 # how many runs the Updater tool keeps in view
 
@@ -52,6 +53,9 @@ class Updater:
         self._lock = threading.Lock()
         self._installing = threading.Lock()          # one add at a time
         self._starting: set[str] = set()             # mods whose update is being begun right now
+        self._queue: list[str] = []                  # mods whose update is to come, one after another (MT94)
+        self._pump: threading.Thread | None = None
+        self.queue_poll = 0.5
 
     # --- what the page is told ------------------------------------------------------------------------------------
     @staticmethod
@@ -59,10 +63,87 @@ class Updater:
         return {k: v for k, v in run.items() if not k.startswith("_")}
 
     def state(self) -> dict:
+        self._reconcile()
         with self._lock:
             runs = sorted(self.runs.values(), key=lambda r: -r["started"])
-        return {"runs": [self._public(r) for r in runs], "going": any(r["state"] in ("going", "yours") and not r["handed"] for r in runs),
-                "folder": str(downloads.folder())}
+        return {"runs": [self._public(r) for r in runs], "going": any(r["state"] in ("going", "yours") and not r["handed"] for r in runs) or bool(self._queue),
+                "folder": str(downloads.folder()), "queue": list(self._queue)}
+
+    # --- updates one after another (MT94) ----------------------------------------------------------------------------
+    def _holds_queue(self) -> bool:
+        """Is an update going, or waiting for its download? Then the next of the queue waits. One that waits for
+        something else of the owner's (an installer's questions, a mod it needs) does not hold the others up."""
+        with self._lock:
+            if self._starting:
+                return True
+            return any(r["state"] == "going" or (r["state"] == "yours" and r["waits_page"] and not r["handed"]) for r in self.runs.values())
+
+    def queue(self, mods: list[str]) -> dict:
+        """Puts mods in the queue of updates: each is begun as `start` begins it, the next once none is going or
+        waiting for its download. A mod that is in the queue or being updated already is passed over."""
+        api = self.api
+        m = api._need()
+        if api.changes is None or api.session is None:
+            raise Bad("ModTrap updates a mod only when it is started with its switch for changes")
+        if api._locked():
+            raise Bad(api._locked())
+        known = {x.name for x in m.instance.mods if x.kind == "mod"}
+        added, passed = [], []
+        with self._lock:
+            for mod in mods:
+                if mod not in known or mod in self._queue or mod in added or self._run_for(mod) is not None:
+                    passed.append(mod)
+                else:
+                    added.append(mod)
+            self._queue.extend(added)
+            if added and (self._pump is None or not self._pump.is_alive()):
+                self._pump = threading.Thread(target=self._pump_on, name="update-queue", daemon=True)
+                self._pump.start()
+        if added:
+            log.info("%d update(s) put in the queue, to be begun one after another: %s%s", len(added), ", ".join(added[:6]), " and %d more" % (len(added) - 6) if len(added) > 6 else "")
+        return {"queued": added, "passed": passed, "queue": list(self._queue)}
+
+    def queue_clear(self) -> dict:
+        """Empties the queue. An update that has begun goes on; "Stop" on its own row stops it."""
+        with self._lock:
+            left = list(self._queue)
+            self._queue.clear()
+        if left:
+            log.info("the queue of updates was emptied: %d not begun", len(left))
+        return {"left": left}
+
+    def _pump_on(self) -> None:
+        while True:
+            time.sleep(self.queue_poll)
+            with self._lock:
+                if not self._queue:
+                    self._pump = None
+                    return
+            if self._holds_queue():
+                continue
+            with self._lock:
+                if not self._queue:
+                    continue
+                mod = self._queue.pop(0)
+            try:
+                got = self.start(mod)
+                run = self.runs.get(got.get("run") or "")
+                if run is not None and got.get("open"):
+                    run["needs_open"] = True            # no press of the owner's opened its page: the row offers it
+            except Exception as e:                      # never ends the queue: the next one is tried
+                log.warn("the update of “%s” could not be begun from the queue: %s", mod, e if e.__class__.__name__ == "Bad" else logbook.why(e))
+                self._failed_start(mod, str(e) if e.__class__.__name__ == "Bad" else "it could not be begun: " + logbook.why(e))
+
+    def _failed_start(self, mod: str, why: str) -> None:
+        """A row for an update of the queue that could not be begun, so that the Updater tool shows it with its reason."""
+        run = {"id": _secrets.token_hex(4), "mod": mod, "started": time.time(), "ended": time.time(), "state": "failed",
+               "summary": why[:1].upper() + why[1:] + ("" if why.endswith(".") else "."), "open": "", "why_page": "",
+               "version": "", "new": "", "job": "", "staged": "", "handed": False, "asks": False, "asks_why": "", "installer": False, "download": "",
+               "stages": [{"key": k, "title": t, "state": "waiting", "note": "", "tasks": []} for k, t in STAGES],
+               "waits_page": False, "needs_open": False, "_stop": False, "_arrived": threading.Event(), "_file": None}
+        self._set(run, "find", "failed", run["summary"])
+        with self._lock:
+            self.runs[run["id"]] = run
 
     def _run_for(self, mod: str) -> dict | None:
         return next((r for r in self.runs.values() if r["mod"] == mod and r["state"] in ("going", "yours") and not r["handed"]), None)
@@ -130,7 +211,7 @@ class Updater:
         if row is None:
             raise Bad("that is not a mod of this modlist")
         run = {"id": _secrets.token_hex(4), "mod": mod, "started": time.time(), "ended": 0.0, "state": "going", "summary": "", "open": "", "why_page": "",
-               "version": "", "new": "", "job": "", "staged": "", "handed": False, "download": "",
+               "version": "", "new": "", "job": "", "staged": "", "handed": False, "asks": False, "asks_why": "", "installer": False, "download": "",
                "stages": [{"key": k, "title": t, "state": "waiting", "note": "", "tasks": []} for k, t in STAGES],
                "waits_page": False, "needs_open": False, "_stop": False, "_arrived": threading.Event(), "_file": None}
         net = api.updating.net
@@ -141,7 +222,7 @@ class Updater:
             if staged not in api._staged:
                 raise Bad("that archive is no longer there")
             run["staged"] = staged
-            self._set(run, "find", "skipped", "You gave the file yourself.")
+            self._set(run, "find", "skipped", "The file is here already." if api._staged[staged].get("state") == "ready" else "You gave the file yourself.")
             self._set(run, "download", "skipped")
         else:
             self._set(run, "find", "going")
@@ -152,7 +233,7 @@ class Updater:
                 why = updates.ask_files(row, net, store)
                 self._task(run, "find", "Nexus was asked about the mod's files now" if not why else "Nexus could not be asked now (%s): what the last scan kept is used" % why,
                            "done" if not why else "skipped")
-            v = updates.verdict(row, store)
+            v = updates.verdict(row, store, updates.game_of(m.instance))
             how = updates.how_to_get(row, v, store, bool(key_text), api.updating.premium)
             page = how.get("open") or how.get("page") or updates.page_of(row)
             if v["state"] != "update" and not page:
@@ -325,8 +406,10 @@ class Updater:
             # --- unpack ---
             at = "unpack"
             self._set(run, "unpack", "going")
+            again = False                       # an archive unpacked and answered before: its questions are asked anew (MT86)
             if run["staged"]:
                 rec = api._staged[run["staged"]]
+                again = rec["state"] == "ready"
             else:
                 record = {"mod_id": meta["mod_id"], "file_id": meta["file_id"], "version": meta["version"]} if meta.get("mod_id") else \
                          {"version": meta.get("version") or "", "url": meta.get("url") or ""}
@@ -335,6 +418,7 @@ class Updater:
                                and meta.get("file_id") and (r.get("meta") or {}).get("file_id") == meta["file_id"]), None)
                 if before is not None:
                     rec = before
+                    again = True
                     self._task(run, "unpack", "it was unpacked before, and is used as it lies")
                 else:
                     pub = api.stage_where_it_lies(plan["path"], plan["name"], mod, meta.get("version") or "", record)
@@ -350,19 +434,51 @@ class Updater:
             if rec["state"] == "failed":
                 raise Bad(rec.get("note") or "the archive could not be unpacked")
             self._task(run, "unpack", "unpacked “%s”: %d file(s)" % (rec["archive"], rec.get("files") or 0), slot="unpack")
-            if rec["state"] == "installer" or rec.get("installer"):
+            run["installer"] = rec.get("installer") == "fomod"
+            if again and run["installer"]:
+                # Built from answers given before, in an update that did not go through or was taken out again:
+                # the same answers would build the same mod. They are shown, chosen as they were, to be changed.
+                rec["state"] = "installer"
+                api._save_staged(rec)
+            while True:
+                at = "unpack"
+                if rec["state"] == "installer":
+                    if not rec.get("installer"):
+                        self._set(run, "unpack", "done")
+                        raise _Yours("its installer is one ModTrap cannot read: the archive waits on Install mods, which says what can be done")
+                    self._answers(run, rec)
+                if rec["state"] == "failed":
+                    raise Bad(rec.get("note") or "the mod could not be built from the installer's answers")
                 self._set(run, "unpack", "done")
-                raise _Yours("its installer asks which parts to install: answer its questions on Install mods; the update goes on from there")
-            self._set(run, "unpack", "done")
-            run["new"] = rec["name"]
-            # --- check ---
-            at = "check"
-            self._set(run, "check", "going")
-            body = {"mods": [], "staged": [rec["id"]]}
-            got = self._analysed(run, body)
-            x = next((y for y in got.get("mods", []) if y["name"] == rec["name"]), None)
-            if x is None or not x.get("updates"):
-                raise Bad("the mod it is a newer version of is no longer in the modlist")
+                run["new"] = rec["name"]
+                if rec["state"] == "installed":             # answered and installed on Install mods meanwhile: nothing is left to do but look
+                    self._elsewhere(run, rec)
+                    return
+                # --- check ---
+                at = "check"
+                self._set(run, "check", "going")
+                body = {"mods": [], "staged": [rec["id"]]}
+                got = self._analysed(run, body)
+                x = next((y for y in got.get("mods", []) if y["name"] == rec["name"]), None)
+                if x is None or not x.get("updates"):
+                    raise Bad("the mod it is a newer version of is no longer in the modlist")
+                # What the older version gives that this one, as it is built, does not, and active plugins need
+                # (MT86): told before anything is copied. Where an installer's answers decide what is built, they
+                # are asked again; else the update stops here, with nothing changed.
+                lost = self._lost(run, x)
+                if lost and run["installer"]:
+                    self._task(run, "check", lost, "yours", slot="lost")
+                    self._set(run, "check", "waiting")
+                    run["asks_why"] = lost[:1].upper() + lost[1:] + ". Choose the option that installs it, or the update cannot go on."
+                    rec["state"] = "installer"
+                    api._save_staged(rec)
+                    continue
+                if lost:
+                    raise Bad(lost + ". The update would leave those plugins without their master, so nothing was changed")
+                for t in self._stage(run, "check")["tasks"]:
+                    if t.get("slot") == "lost":
+                        t.update(text="what the older version gave that other plugins need is in the newer one too", state="done")
+                break
             needs = next((s for s in got.get("steps", []) if s["key"] == "needs"), None)
             if needs is not None and needs["state"] != "done":
                 for i in needs["items"][:8]:
@@ -388,9 +504,20 @@ class Updater:
             for p in x["plugins"]:
                 if p.get("keeps") or p.get("active"):
                     self._task(run, "install", "%s: keeps its place in the load order" % p["name"])
+            # Where each plugin went, and why (MT107): the older version's place, its own last place, or a new one.
+            why = {q["name"]: (q.get("proposed") or {}).get("why", "") for q in x["plugins"]}
+            told = {q["name"]: bool(q.get("back") or q.get("takes_place_of")) for q in x["plugins"]}
             for p in done["done"]["plugins"]:
-                self._task(run, "install", "%s: active at position %s" % (p["name"], p["position"]))
+                self._task(run, "install", "%s: active at position %s%s" % (p["name"], p["position"], ", " + why[p["name"]] if told.get(p["name"]) and why.get(p["name"]) else
+                                                                           ": a plugin the older version did not have, placed as a new plugin is" if p["name"] in why else ""))
             run["job"] = done["job"]
+            # The owner's setting (MT82): the older version is uninstalled too, by the uninstall of MT66.
+            removed = done.get("removed") or {}
+            for n in removed.get("mods", []):
+                self._task(run, "install", "“%s”, the older version: taken out of the modlist too (your setting). Its folder is kept by ModTrap, and “Uninstall” puts it back" % n)
+            for k in removed.get("kept", []):
+                self._task(run, "install", "“%s”, the older version, stays in the modlist, disabled: %s" % (k["mod"], k["why"]))
+            run["removed"] = bool(removed.get("mods"))
             self._set(run, "install", "done")
             if run["download"]:
                 downloads.note(run["download"], installed_as=rec["name"])
@@ -414,7 +541,9 @@ class Updater:
             self._task(run, "verify", "no master is missing or inactive")
             self._set(run, "verify", "done")
             run["state"] = "done"
-            run["summary"] = "“%s” is updated%s: “%s” is enabled right after it, and the older version is disabled, not deleted." % (
+            run["summary"] = ("“%s” is updated%s: “%s” is enabled in its place, and the older version is taken out of the modlist (kept by ModTrap; “Uninstall” puts it back)."
+                              if run.get("removed") else
+                              "“%s” is updated%s: “%s” is enabled right after it, and the older version is disabled, not deleted.") % (
                 mod, " to %s" % run["version"] if run["version"] else "", rec["name"])
             log.info("update of “%s” done: “%s” is in place (%s)", mod, rec["name"], run["job"])
         except _Stopped:
@@ -494,6 +623,84 @@ class Updater:
         self._task(run, "download", "the download is whole: “%s”, %s, %s" % (rec.get("file") or as_name, _mb(rec.get("size") or 0),
                                                                               "used from MO2's downloads folder" if in_mo2 else "now in ModTrap's downloads folder"), slot="coming")
         self._set(run, "download", "done", "")
+
+    def _answers(self, run: dict, rec: dict) -> None:
+        """An installer asks which parts to install (MT83): its questions are answered on the Updater tool, and the
+        update goes on with the answers. The run waits; nothing else of ModTrap does."""
+        api = self.api
+        why = run.get("asks_why") or ""
+        self._task(run, "unpack", "its installer asks which parts to install: answer its questions below", "yours", slot="answers")
+        self._set(run, "unpack", "yours", (why + " " if why else "Its installer asks which parts to install. ") + "Answer its questions below: the update goes on by itself.")
+        run["asks"], run["state"] = True, "yours"
+        run["summary"] = "Waits for you: " + (why or "its installer asks which parts to install. Answer its questions below.")
+        end = time.time() + ANSWER_SECONDS
+        try:
+            while rec["state"] == "installer":
+                self._check(run)
+                if api._staged.get(rec["id"]) is not rec:
+                    raise Bad("the archive was taken off ModTrap's list before its installer was answered")
+                if time.time() > end:
+                    raise Bad("its installer's questions were not answered in %d hours" % (ANSWER_SECONDS // 3600))
+                time.sleep(0.3)
+        finally:
+            run["asks"] = False
+        run["state"], run["summary"], run["asks_why"] = "going", "", ""
+        self._stage(run, "unpack")["note"] = ""
+        for t in self._stage(run, "unpack")["tasks"]:
+            if t.get("slot") == "answers":
+                t.update(text="its installer's questions are answered: the mod is built from the answers (%d file(s))" % (rec.get("files") or 0), state="done")
+
+    def _lost(self, run: dict, x: dict) -> str:
+        """The plugins the older version gives, that the newer one as it is built does not, and that active plugins
+        of other mods name as a master (`adding.lost_plugins`): in words, or "" where there are none."""
+        m = self.api.model
+        out = ["%s, which %s" % (name, ("%s needs" % users[0]) if len(users) == 1 else "%d active plugins need (%s%s)" % (
+            len(users), ", ".join(users[:3]), " and others" if len(users) > 3 else "")) for name, users in (adding.lost_plugins(m, x) if m is not None else [])]
+        if not out:
+            return ""
+        return "the newer version, as it is built, does not bring %s; the older version has %s" % ("; ".join(out[:4]), "it" if len(out) == 1 else "them")
+
+    def _elsewhere(self, run: dict, rec: dict) -> None:
+        """An update that was finished on Install mods (MT83): the run takes that in, and ends as done. The install
+        is found among the session's adds, so that "Uninstall" here takes it out again like any other update."""
+        api = self.api
+        job = None
+        if api.changes is not None:
+            job = next((j for j in api.changes.jobs() if j["state"] == "added" and rec["name"] in j["mods"]), None)
+        for key in ("unpack", "check", "install"):
+            st = self._stage(run, key)
+            if st["state"] != "done":
+                st["state"], st["note"] = "done", ""
+                for t in st["tasks"]:
+                    if t["state"] in ("yours", "going"):
+                        t["state"] = "done"
+        self._task(run, "install", "installed from Install mods: “%s” is in the modlist" % rec["name"])
+        run["new"], run["job"] = rec["name"], job["job"] if job else ""
+        m = api.model
+        new = m.instance.mod(rec["name"]) if m is not None else None
+        old = m.instance.mod(run["mod"]) if m is not None else None
+        self._task(run, "verify", "“%s” is %s%s" % (rec["name"], "enabled" if new is not None and new.enabled else "in the modlist, not enabled" if new is not None else "not in the modlist as it was last read",
+                                                   "; “%s”, the older version, is %s" % (run["mod"], "still enabled" if old is not None and old.enabled else "disabled" if old is not None else "taken out of the modlist")),
+                   "done" if new is not None and new.enabled else "yours")
+        self._stage(run, "verify")["state"] = "done" if new is not None and new.enabled else "yours"
+        if run["download"]:
+            downloads.note(run["download"], installed_as=rec["name"])
+        run["state"], run["handed"], run["ended"] = "done", False, time.time()
+        run["summary"] = "“%s” is updated%s: “%s” was installed from Install mods." % (run["mod"], " to %s" % run["version"] if run["version"] else "", rec["name"])
+        log.info("update of “%s” done: “%s” was installed from Install mods (%s)", run["mod"], rec["name"], run["job"] or "its install was not found among this session's")
+
+    def _reconcile(self) -> None:
+        """Runs handed to Install mods (something the newer version needs, an installer ModTrap cannot read) are
+        looked at again each time the page asks: one whose archive has been installed there is done (MT83)."""
+        for run in list(self.runs.values()):
+            if run["state"] != "yours" or not run["handed"] or not run["staged"]:
+                continue
+            rec = self.api._staged.get(run["staged"])
+            if rec is not None and rec["state"] == "installed":
+                try:
+                    self._elsewhere(run, rec)
+                except Exception as e:
+                    log.warn("an update finished on Install mods could not be taken in: %s", logbook.why(e))
 
     def _analysed(self, run: dict, body: dict) -> dict:
         end = time.time() + SETTLE_SECONDS

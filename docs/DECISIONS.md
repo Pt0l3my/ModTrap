@@ -99,8 +99,53 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   with Ctrl and Shift; a drag that follows the list as it scrolls).
   MT79 (a name is taken only by a mod that is there: no "(2)" for a mod installed again; the lists have arrows to
   their top and bottom and begin at the bottom).
-- **Open.** Nothing. Followed meanwhile, for the owner to confirm: MT12 (no session link in commits), MT13 (the
-  reference system).
+  MT80 (any page of a mod names its source, and a link just given is asked about at once; a version read from a
+  mod's name; pre-releases at GitHub; a fix for a plugin the game does not load is seen by the scripts).
+  MT81 (one installer for the list and the Installer tool, an installer's questions inside it; no count to run
+  into; the tool's page in parts; drop zones that glow; versions put in order). It amends MT55.
+  MT82 (a setting: after an update the older version is uninstalled too, moved aside whole, and comes back with the
+  update's own Uninstall).
+  MT83 (an installer's questions are answered on the Updater tool, inside the update's run; an update finished on
+  Install mods is taken in by its run).
+  MT84 (a newer version's installer shows, and begins with, what the older version was installed with: by the
+  answers noted at its install, or, without a note, by its files, shown only).
+  MT85 ("Scan for updates" in the Updater list's own header; a pressed scan asks GitHub afresh; "Health scan").
+  MT86 (an installer's answers can be given again, and are asked again before an update that would lose a needed
+  plugin; its pictures; what a one-choice group had in the older version).
+  MT87 (the demaster library: what is demastered stays, what is added is demastered on top, the steps are the
+  whole library's, and the tools can be run again alone).
+  MT88 ("Open mod folder" in the right-click menus).
+  MT89 (mods transferred from another modlist: copied, picked on the left, dragged to their place on the right,
+  each as it was there, with MO2's record and ModTrap's notes of it).
+  MT90 (before a tool's start ModTrap takes plugins without a file off MO2's plugin lists; the probe closes MO2's
+  leftover message itself).
+  MT91 (what a settings file holds only for the mod is taken out by a button on the step, or by itself with a
+  setting; a tool's own file waits for the tool).
+  MT93 (the transfer marks what the open modlist's mods folder holds now, has its own Rescan, and waits where
+  ModTrap is still reading; a separator can be deleted from its menu; MT32 amended: the compiler goes on MO2's
+  list before a tool's first start).
+- **2026-12-11.** MT94 ("Update all" for a separator's mods or the picked mods: one after another in the Updater
+  tool). MT95 (a demaster that leaves a plugin to the owner holds the tools back and says what needs the owner; a
+  mod that only repeats the mod's plugin is disabled with it). MT96 (a condition a patch added itself, which
+  tests a thing of the mod: read by the script, taken out where that changes nothing, otherwise the owner's word
+  by one press; MO2 is not opened and no tool is run while a plugin is left to the owner). MT97 (a modlist at
+  the game's limit of plugins still gets its probe). MT98 (every plugin of a ticked mod is read by the dry run).
+  MT99 (a patch for the mod by what it holds is switched off; conditions that test the mod are taken out with no
+  asking; a demaster that stopped short is offered to be done anew). MT100 (a settings file of a kind ModTrap
+  does not read is judged once by the owner, and not asked about again). MT101 (while nothing is going on, the
+  page asks nothing by the clock; short stalls are counted).
+  MT102 (an install at the game's limit of plugins is a warning, not a stop). MT103 (Tailor's saved outfits are
+  read; the mod's pieces can go out with the demaster). MT104 (a plugin keeps its place in the load order: at an
+  install, whoever brings the file; at a demaster noted, checked, said on the Steps and Process tabs, and put
+  back). MT108 (search boxes clear with a press; the Updates bar stays in sight; every demaster purged, one
+  forgotten, the probe reset, each asking first).
+  MT92 (the MO2 plugin that raises "Failed to run" switched off for ModTrap's own runs, and back afterwards).
+  MT105 (a disabled mod is not shown as one to update). MT106 (the game's own version is read, and an installer's
+  questions about it are answered with it). MT107 (an updated mod's plugin stands where the older version's
+  stood). MT109 (a file is a newer version only if it is for this game, of the same kind, and of a higher version).
+  MT110 (a file that is installed, or one of the installed version, is never the mod's newer version).
+- **Open.** None. Followed meanwhile, for the owner to confirm: MT12 (no
+  session link in commits), MT13 (the reference system).
 
 ## MT1
 
@@ -737,6 +782,15 @@ it, on what ModTrap is for: "we only want our ModTrap to do its job flawlessly".
 - After a tool closed without output, the row of tools starts it once more, at most twice, only for a stated
   reason.
 
+**Note, 2026-12-07.** The owner, of a modlist new to the PC: "first synthesis attempt failed (even though it had
+no blocking errors)". The log of that session: the first run ended after 70 seconds with the compiler crashing
+inside MO2 and no output written; ModTrap then added the compiler to MO2's list, and the second run wrote its
+files. Every modlist new to a PC begins without the entry, so the rule as first settled cost one failed run in
+each. Amended under the same freedom (WHY§163): for a tool whose data names such a compiler, ModTrap adds it
+**before the tool's first start**, not only once a log shows the crash. Everything else stands: only with MO2
+closed, a copy of MO2's settings file kept, the change in the History, the same setting to turn it off. With
+the setting off and no log showing the crash, nothing is said.
+
 ## MT33
 
 **The settings files that name the plugin, and checks after the demaster** · *2026-11-22 · Asked by the owner; the how is left to ModTrap (as MT17)*
@@ -1353,6 +1407,8 @@ it have to run separately? if so, can you make it start minimized?"
 - **The console.** ModTrap's program needs a home for what it writes and for ending it, so the console stays; it now
   starts minimised, in the taskbar. What it writes is on the page already (History, then Log). The launcher has no
   window of its own, and says so in a box should ModTrap end at once.
+
+**2026-11-27.** Amended by MT81, at the owner's word: a mod dropped on the Installer tool is installed at the drop again, in the same run as a drop on the mods' list, and the setting is on as ModTrap comes. Read and show, then one press, is what the setting switched off still does.
 
 ## MT56
 
@@ -2174,3 +2230,956 @@ after launch and every refresh the bottom of the list is shown be default."
   opened, and after "Rescan". That is where what was installed last and what the tools made stand. A list read
   again after a change (a tick, a move, an install) keeps the place it has, as MT71 settled: jumping to the bottom
   after a change made further up would take the changed row out of sight.
+
+## MT80
+
+**Any page of a mod names its source, and it is asked about at once; a fix for a plugin the game does not load is seen** · *2026-11-27 · The owner's report and request*
+
+**Owner's words** (the names of real mods, and the addresses that carry them, are replaced by words in square
+brackets, as everywhere in these documents). "when the user adds soruces, can you make sure that modtrap can see what
+it needs to see regradless if the user adds sub address of main mod page: [a mod's page at Nexus] / [the same page
+with `?tab=files`] (or any other subtab) / [a repository at GitHub] / [the same repository's `/releases`] (or any
+other subtab)
+
+I noticed that some github mods automatically registered like [one mod] or [another mod], how were those installed? I
+added some github and nexus source links to some mods I installed but the github ones don't seem to get recognized.
+
+It also see an issue with [a mod], but there is a fix for it in the modlist which is not seen or
+considered by modtrap. Can you improve the logic to see fixes for mods with issues?"
+
+**What the owner's session showed** (WHY§147, WHY§146). Every link was understood and kept; the two mods that
+looked "registered automatically" had their links from the owner as well, one a day earlier. What differed was
+only that ModTrap had been started once since that one link was given: ModTrap asked a site at its start and when
+told to, never when a link was given, so twenty-odd links given in one sitting all read "Not asked yet". Their
+Installed column was empty besides: an archive taken in by hand has no record of its version, though the mod's
+name ends with it. The plugin named on the Health tab is not among the six files the fix replaces.
+
+**Settled** (DESIGN§38; the owner may overrule any of it):
+
+- **Any page of the mod or of the repository names it**, as the browser shows it: a tab of a Nexus page, a
+  repository's Releases, its code, an issue, with or without `https://` or `www.`. The page of one GitHub release,
+  or a file of it, also says which release is installed. An address that names no mod's page and no repository is
+  kept as a plain address, and ModTrap says back what it made of the address.
+- **A link just given is asked about at once**, without a press: that one mod, at Nexus or GitHub. Given while a
+  scan is going, it follows that scan.
+- **A mod's version, where no record states one, is the one its name ends with** (MT67), or its archive's. It is
+  shown as read from the name. A mod ModTrap installs gets that version in its own record too, where MO2 shows it.
+- **GitHub is asked for a repository's newest releases, pre-releases among them.** A repository with only
+  pre-releases is no longer "without a release", and an installed pre-release is known for what it is. "Update
+  out" is said for a full release; a pre-release that is newer is named beside it.
+- **A script extender plugin for another version of the game is a fault only as far as something needs it.** A
+  mod above that replaces the plugin is the fix already (only the copy the game loads is judged; the same now
+  holds for an archive in the older game's format). New: where the mod's own scripts say what the plugin is for,
+  ModTrap reads which of them call it, as the game loads them. If a mod above replaced every script that did, or
+  the script that declared the plugin's functions, the plugin is named in a note and no longer as a fault. If
+  scripts still call it, the fault stays and names them, and names the mods above that replace other files of
+  the mod, so that it is plain why they are no fix for this.
+- **Not done:** judging a fix by its name. A mod called a fix for another is a fix for what it replaces.
+
+## MT81
+
+**One installer for both places, with the installer's questions inside it; the Installer tool in parts; drop zones that glow** · *2026-11-27 · The owner's request*
+
+**Owner's words.** "when I drag a file into update UI's drop zone, there is no feedback until I actually drop the file
+inside the drop zone area. Can you add glow effect when a file is dragged inside the drop zone area (also apple the
+same to other drop zones).
+
+some mods are still reported as unclear, not seeing version, not knowing a newer one is out, etc.
+
+For installer tool, can you remove the limit and just make the tool show the latest 50, then replace new installs with
+oldest entries, and keep the logs 200 entries long (would that make logs too bog or not?) so the user doesn't hit
+limits anymore installing mods.
+
+I noticed that the installer in modlist page seem more powerful, as it just goes through the process and does its
+job, the one on installer tool page requires the user to click more than once because it stops during the process. I
+would like the modlist installer be able to process fomod installers as well, and I would like the installer tool to
+be as powerful and be able to go through the process without stopped (except for fomod setup of course, would it be
+also possible for installer tool and modlist installer to be able to see installed mods flagged in FOMOD steps? for
+example when the FOMOD asks if a mod is installed and active in modlist, those could be given a green tick emoji to
+indicate they are installed).
+
+Can you also make the installer tool UI to be more organised and divided for the user to be more user friendly? The
+install steps seem to be one big paragraph of rows. It's hard to see their order (it seems some steps are done before
+others usually, so is there even any order or hierarchy, does it need one? maybe then it could be redesigned at
+dependencies for successful installation)."
+
+**Settled** (DESIGN§39, WHY§148, WHY§149; the owner may overrule any of it). This amends MT55: a mod dropped on the
+Installer tool is installed at the drop again, and the setting for it is on as ModTrap comes.
+
+- **One installer.** A file dropped on the Installer tool goes through the same run, in the same box, as a file
+  dropped on the mods' list: taken in, unpacked, read, installed, checked. The one difference is the place: the
+  list's drop brings it; the tool's drop gets the usual one (last, before what the tools made), or, with the
+  owner's setting "Always place a new mod by hand", one click on the Mods tab, after which the run goes on with no
+  further question. The run stops only for what is the owner's to say: the mod's name (a setting), an installer's
+  questions, a place by hand, a mod that is in the modlist already, and something the mod needs that is not there.
+- **An installer's questions are answered in the run's box**, from either place, and the run goes on with the answers.
+- **An option of an installer says whether what it goes with is in the load order**: ✅ where every plugin it
+  goes with is active. Those are the plugins the installer's own conditions ask about, and the masters of the
+  plugins the option installs, read from the unpacked archive; the game's own plugins and the installer's own say
+  nothing. Where one is missing, in a disabled mod, or not active, the option names it.
+- **No count to run into.** A mod that is installed leaves the Installer tool's list of what is in hand, where
+  twenty was the most; it stands under "Installed lately", the newest fifty, with "Look at it" (its full report)
+  and "Uninstall". The Installed tab lists the newest two hundred. More than ten archives dropped at once go to
+  Bulk install. ModTrap's unpacked copy of an installed mod is kept for the newest fifty installs and removed for
+  the older ones; the mod in MO2 is not touched, and its Uninstall works without the copy.
+- **The Installer tool in parts**, in the order things happen: the install's button; the mod; the steps in four
+  parts (what the mod needs first; the install itself, which is ModTrap's and done in one go; what it changes at
+  its place; the tools afterwards); what was installed lately. A step's reason is behind "Why".
+- **A drop zone glows while a dragged file is over it**: the Updater's, the bulk installer's, the page's own bar,
+  the one for ModTrap's own update.
+- **Versions** (the Updater): a version at the end of a name after a dot or with a pre-release's mark is read; a
+  pre-release comes before the release of the same numbers; a tag with words before its numbers is understood; a
+  Nexus page without a main file is judged by its current files, and a page with one current file in all by that
+  file's version.
+- **Not done:** removing an install's own record. Each holds the copies of MO2's lists that its Revert needs
+  (about half a megabyte on the owner's list); two hundred of them are no burden, and none is deleted.
+
+## MT82
+
+**A setting: the older version is removed after an update** · *2026-11-28 · The owner's request*
+
+**Owner's words.** "for the update sequence, can you add a setting for an updater tool: Also remove old version after
+update. Which will mean once the newer version is installed, activate the newer version in modlist, disable the
+older one, then remove the older one."
+
+**Settled** (DESIGN§40, WHY§150; the owner may overrule any of it):
+
+- **The setting** "Also remove the old version after an update", off as ModTrap comes. On: an update goes as
+  before (the newer version copied in, put right after the older one, enabled; the older one disabled; the lists
+  read back and checked), and then the older version is uninstalled.
+- **"Removed" is the uninstall of MT66**, as "Uninstall" in a mod's menu does it: the mod's line leaves MO2's
+  list, and its folder is moved, whole, into ModTrap's own folder beside MO2's mods folder. Nothing is deleted.
+  The plugins keep their places: they are the newer version's now.
+- **It comes back with the update's own "Uninstall"**: the older version is put back first, then the newer one
+  is taken out and the older one enabled as it was. Its uninstall is also in the History by itself.
+- **It holds for every update**: from the Updater, by "Manual update…", for a file dropped on a mod that is in
+  the modlist already, and for "Update mod" on the Installer tool.
+- **Left where it is, and said so:** an older version that another profile of this MO2 has enabled (an uninstall
+  takes a mod out of every profile), one that is still enabled, and one whose removal fails. The update itself
+  stands in each case, with the older version disabled, as without the setting.
+
+## MT83
+
+**An installer's questions are answered on the Updater tool, and an update finished elsewhere is taken in** · *2026-11-28 · The owner's report and request*
+
+**Owner's words.** "I updated this mod, and it told me to go to install tool page due to FOMOD step, I selected an
+option for FOMOD step, and clicked update mod on installer tool page, which then seemingly done the update, but the
+Updater tool got stuck on the step with FOMOD step. Fix this bug.
+
+can you also add a fomod step processing to udpater tool page? so users don't need to bounce between updater and
+installer tool pages?"
+
+**Settled** (DESIGN§42, WHY§152; the owner may overrule any of it):
+
+- **The questions are asked where the update is.** Where the newer version has an installer ModTrap can read,
+  the run on the Updater tool waits at "Unpack it" and shows the installer's questions under its stages, with
+  the same marks as everywhere (MT81). "Use these answers" builds the mod, and the run goes on by itself: checked,
+  put in the older version's place, the result checked. "Stop" ends it while it waits, with nothing changed.
+- **An update finished on Install mods is taken in by its run.** A run that was handed to Install mods (something
+  the newer version needs is missing; an installer ModTrap cannot read) no longer stands at "waits for you" once
+  the archive has been installed there: it reads "done", says that the install was made on Install mods, and its
+  "Uninstall" takes that install out like any other update.
+- While a run waits for answers nothing else of ModTrap waits with it: other installs and updates go on.
+
+## MT84
+
+**A newer version's installer shows what the older one was installed with** · *2026-11-28 · The owner's request*
+
+**Owner's words.** "would it be also possible to show previous version's FOMOD selections with highlight? (both
+updater and installer page)"
+
+**Settled** (DESIGN§43, WHY§153; the owner may overrule any of it):
+
+- **The answers are noted at the install.** When ModTrap installs a mod through its installer, it notes the
+  answers by name (step, group, the options chosen) in its own folder, under the mod's name. Nothing is written
+  into the mod. A rename carries the note along.
+- **A newer version's installer shows them**, wherever its questions are asked (the Updater tool, the Installer
+  tool, the installer's box): each option the older version was installed with is highlighted and marked "chosen
+  before". They are also what is chosen to begin with, in place of the installer's own suggestion; every group the
+  owner answers is the owner's. Options are matched by their names, so an installer that lists them in another
+  order, or has new ones, is no trouble; a group the older installer did not have keeps its own suggestion.
+- **Without a note, the files tell.** For a mod that came with the modlist, was installed in MO2, or was
+  installed before ModTrap noted answers and whose unpacked copy is gone: an option is marked "in the older
+  version" where every file it alone would install is in the older version's folder. Where two options of a group
+  would put files in the same places, the one whose files are the same byte for byte is taken, and none where
+  that does not tell them apart. This is shown and not chosen: it is read from files, not from what was answered.
+- A mod ModTrap installed through an installer before this version is covered while its unpacked copy is kept
+  (the newest fifty installs, MT81): the answers are read from that copy.
+
+## MT85
+
+**"Scan for updates" in the Updater list's own header; the top bar's two buttons say what each is** · *2026-11-29 · The owner's report and request*
+
+**Owner's words.** "what does scan and rescan do, is it only for health? I have no way to refresh updater to check
+what mods have been updated. Can you add scan for mod updates button?"
+
+**Settled** (DESIGN§44, WHY§154; the owner may overrule any of it):
+
+- **The button was there and out of sight.** "Scan for updates" stood in the card at the top of the Updater
+  list. Since the lists begin at their bottom (MT79), that card is some hundreds of rows above what is shown. The
+  button, "Stop the scan" and one line of how the scan stands (going and at what; when the last one was and how
+  many updates are out) are now in the list's own header, beside its arrows, which stays in sight.
+- **A scan the owner presses for asks afresh.** Nexus is asked at every scan when each mod last had a new file.
+  GitHub was asked about a repository at most once in half a day, which a press for "now" did not mean: a
+  pressed scan asks a repository again once five minutes have passed. A scan at a start keeps the half day.
+- **The top bar.** "Rescan" reads the modlist again from MO2's files, and its hint says that it neither looks for
+  updates nor scans for health. "Scan" is named "Health scan", which is what it is.
+
+## MT86
+
+**An installer's answers can be given again; its pictures are shown; one-choice groups say what the older version had** · *2026-12-02 · The owner's report and request*
+
+**Owner's words.** "When updating a mod, it shows old version choices for tick type (which can be multiple choices)
+options, but not for single selections. Also, there are no FOMOD images shown in the updater/installer tool page."
+And: "When an update fails due to choices made in FOMOD, the user can't change those FOMOD choices and the update
+will just fail again. Can you add option to redo FOMOD choices for update/install? (I checked other mods and
+sometimes it seems to work and sometimes not)"
+
+**Settled** (DESIGN§45, WHY§156; the owner may overrule any of it):
+
+- **Answers that would break the load order are asked again, before anything is copied.** Where the newer
+  version, as the answers build it, lacks a plugin that the older version gives and that active plugins of other
+  mods name as a master, the update does not go on to fail and be put back. With an installer, its questions
+  come back on the Updater tool with the reason above them and the answers just given chosen; without one, the
+  update stops there with the reason, and nothing was changed.
+- **An update that did not go through, or was stopped or taken out, can be begun again with other answers.** Its
+  run on the Updater tool has "Change the installer's answers": the file that is here is used, nothing is
+  downloaded or unpacked again, and the questions begin with the last answers. On Install mods a mod that waits
+  to be installed has the same button.
+- **Pictures.** An option's picture, where the installer names one, is shown small beside the option and large
+  at a press. It is read from the unpacked archive when the option comes into sight, and only an image file
+  inside the archive is given (PNG, JPEG, GIF, BMP, WebP; of 12 MB at most).
+- **One-choice groups.** Without a note of the answers (MT84), the older version's files tell which option of a
+  group was installed. In a group where one is chosen, the options mostly put different files at the same
+  places: the one whose files are the older version's, byte for byte, is now told; in a group that may be left
+  empty, "None" is told where nothing of the group is there. As MT84 has it, what the files tell is shown, not
+  chosen: what is chosen to begin with is the installer's own suggestion.
+
+## MT87
+
+**A demaster library: one list of the mods that are demastered, and one button** · *Open*
+
+**Owner's words.** "When I have done a demaster and I want to demaster more mods, will that create a separate
+demaster or on top of existing one merged? So the current demaster is active and those demastered mods are
+disabled, what will happen if I select more mods to demaster and do another demaster? Overall the user wants all
+selected mods demastered at the same time not swapping between various demasters. I think a better system would be
+to have a global demaster library which the user can adds mods to, then click demaster to redo the demaster with
+the mods added to demaster library."
+
+**As it is now** (the code, WHY§61): each demaster is a job of its own. Its changed plugins go into a mod of its
+own, "ModTrap - <the mods taken out>", on top of the modlist; a later demaster works from the plugins as MO2 then
+loads them, so from the earlier one's copies where it changed the same plugin, and puts its own mod above. All of
+them stand together: nothing is swapped, and the mods taken out earlier stay taken out. Each has its own Revert.
+What is missing is one place that says which mods are demastered in all, and a way to add to it without thinking
+in jobs.
+
+- **A. As now.** A demaster per press; the History tab is where they are seen.
+- **B. A library that is redone whole.** The library holds the mods; "Demaster" puts back what stands and makes
+  one demaster of every mod in it. One mod of ModTrap's in the list, always. Each addition runs xEdit again over
+  every plugin that depends on any mod of the library, which on a large list is the whole of the work so far,
+  again; and one plugin that cannot be done holds back all of them.
+- **C. A library that grows.** The library is the one view: every mod demastered, and those added and waiting.
+  "Demaster" works on what was added, on top of what stands, as now. Taking a mod out of the library puts its
+  part back, and redoes a later part that was built on it. "Redo everything" is there for when the owner wants
+  B's clean slate. The time an addition takes is that of the added mods alone.
+
+**Recommendation: C.** It gives what was asked for (one list, everything demastered together, one button) without
+paying for the whole library at each addition, and keeps a Revert that reaches one mod.
+
+**Answered, 2026-12-02.** The owner: "about demaster, what I want is to be able to rerun tools for the existing
+demaster (so not the whole process just tools such as synthesis, and to be able to add more mods to the demaster
+library, then redo the remaster (that keeps the existing demastered mod information)."
+
+**Settled, and built in 0.3.78** (DESIGN§46, WHY§157; the owner may overrule any of it):
+
+- **The library is what is ticked.** A mod that a demaster in place has taken out stays in the library, ticked,
+  for as long as that demaster stands; it cannot be unticked, only put back by that demaster's Revert. A mod
+  ticked besides is "added, to be demastered". The Selection tab is the Library tab: its first card lists both.
+- **Adding and demastering again keeps what stands.** "Dry run through xEdit" and "Demaster Selected" work on the
+  added mods alone, from the plugins as MO2 now loads them, so on top of the earlier demasters. What was
+  demastered before is not made again and loses nothing. Each go keeps its own mod of ModTrap's and its own
+  Revert, as before (C of the options above).
+- **The steps are the whole library's.** The Steps tab, the scanner's look through settings files and the
+  verdicts on the tools are for every mod of the library together.
+- **The tools alone.** "Run the tools again…" on the Library tab offers the tools that have had a run noted with
+  a demaster of the library, and those the steps name; the owner unticks what is not wanted, and ModTrap starts
+  the rest one after another through MO2, as after a demaster. No dry run and no demaster is made.
+- **Not built:** making every demaster of the library again from nothing in one go. Revert of each, then
+  "Demaster Selected" with all of them ticked, does that today.
+
+## MT88
+
+**"Open mod folder" in the right-click menus** · *2026-12-04 · The owner's request, queued for the next patch*
+
+**Owner's words.** "in right click menus, can you add open mod folder (in index)? (just add as item to next patch
+for now)"
+
+**Queued, not built yet.** To go into the next version that is handed over:
+
+- An item "Open mod folder" in the right-click menu of a mod's row (the Mods list and Pick mods, the Updater
+  list, Installed mods), and of a plugin's row for the mod that provides it. It opens the mod's own folder under
+  MO2's mods folder in Windows' file manager.
+- Read as: "(in index)" means in Windows Explorer. If the owner meant something else, this note is corrected.
+- ModTrap opens only a folder of the open modlist that it has itself read (a mod's folder, Overwrite), named by
+  the mod, never by a path the page sends; it changes nothing there.
+
+**Built in 0.3.79, 2026-12-06** (DESIGN§47, at its end). "Open mod folder" is in a mod's right-click menu (the
+Mods list, Pick mods, the Updater list, Installed mods) and in a plugin's, for the mod it is loaded from; a
+separator's menu has "Open separator's folder". `/api/mod/folder` takes the mod's name, never a path.
+
+## MT89
+
+**Mods transferred from another modlist: picked on the left, dragged to their place on the right** · *2026-12-06 · The owner's request*
+
+**Owner's words.** "Can you add transfer mods feature between two modlists? We could add feature to modtrap to
+memorize modlists and then be able to lead each from top selector (or is this already a feature? I only used 1
+modlist so far) and then the mod transfer feature would have a standard split screen page, left side for modlist
+the mods gets transferred from, and right aide for the modlist they get transferred to. Then the user would select
+left side for mods to be transferred, and on the right side select into which priority row they get transferred
+to. Also add drag feature (probably this is the easiest way) so the user can just drag the mods from left to right
+and that way what mods get transferred into which priority row is done fast. Also allow the user to just drag a
+separator with its mods in one go. When a mod (or mods) get transferred, also transfer source and other
+information modtrap has." And: "Does modtrap have separate log and database for each modlist or are they shared?"
+
+**As it was already** (MT20, DESIGN§15): every modlist opened in ModTrap has a session of its own, remembered, and
+"Session" at the top switches between them. Each session has its own log, history, jobs with their safe folders
+and Reverts, dry runs and page state; the cache of plugin headers is kept by modlist. Shared by all modlists:
+the settings, the Nexus key, the downloads folder, and what Nexus and GitHub answered about a mod's page (kept
+by the page, not by the modlist). ModTrap's own notes of a mod (the owner's source link, the installer's answers,
+favourites) are in one file, kept apart by modlist.
+
+**Settled** (DESIGN§47, WHY§158; the owner may overrule any of it):
+
+- **A tab "Transfer mods"** under Install mods. Left, the modlist to transfer from: one ModTrap remembers, or
+  another found with Browse; a profile of it where it has several. Right, the open modlist. Each side has a
+  search box, and begins at its bottom (MT79).
+- **Copied, never moved.** The other modlist is only read; nothing in it is changed, now or later.
+- **Picking:** click, Ctrl-click, Shift-click. A separator picks itself and the mods under it. A mod whose name
+  the open modlist already has is not picked: it stays as it is there.
+- **The place:** the picked mods are dragged onto the right list and go in above the row they are dropped on,
+  or at its end, in the other modlist's order. Without a drag: a click on a row of the right list, then
+  "Transfer the picked mods…". One question is asked before anything is done.
+- **Each as it was.** A mod enabled there is installed here like any mod (DESIGN§16): enabled, its plugins placed
+  and made active, refused where a master it needs is not here, and tried once more at the end in case that
+  master came in with a later mod. A mod disabled there is copied and stays disabled. A separator comes as a
+  separator, with its own record (its colour).
+- **What goes with a mod.** MO2's own record of it (`meta.ini`: where it came from, its version, category and
+  notes), its files with their dates, and ModTrap's notes of it: the source link, the installer's answers, its
+  mark as a favourite. What the open modlist already notes for that name stays.
+- **Reverts.** Each lot is one change in the History with its Revert, as an install is. MO2 must be closed for
+  the open modlist (MT71).
+- **Room.** Before a mod is copied in (any mod, an install as well), the drive is asked for room: without it
+  the copy is refused before its first file.
+
+**Later, 2026-12-06: the transfer shown as it goes.** The owner: "Did you also add a pop up UI for the transfer
+process? So the users can see how each mod gets transferred on that page?" It had only a line at the top of the
+tab. Built in 0.3.80: a box over the page with one line for each picked mod, in the order they go: to come, now
+(and at what: taken in, checked for what it needs, copied and listed, the modlist read again), transferred (and
+how: installed and enabled, copied and left disabled, added as a separator), to be tried once more, or left out
+with the reason; a bar and a count above them. "Stop the transfer" is in it; "Hide" leaves the transfer going
+and "Show the progress" at the top brings the box back; at the end it stays up until closed, and "Show the last
+transfer" opens it again.
+
+## MT90
+
+**Before a tool is started, ModTrap takes plugins without a file off MO2's plugin lists; the probe closes MO2's leftover message itself** · *2026-12-07 · The owner's report and request*
+
+**Owner's words.** "I am trying to demaster a newer version of the same modlist (basically another modlist). this
+error keeps coming up and I have to close it several times during demaster. and Synthesis has blocking errors
+again. Can you implement a fix that auto sorts that synthesis will not have these errors? what happened last
+time, was it incorrect version?"
+
+**What it was** (WHY§160, MO01§16). Two things, neither the versions of last time (WHY§93, WHY§94: then the
+framework's library versions, and its compiler crashing inside MO2). The message is MO2's, raised by one of that
+modlist's own MO2 plugins after every run started by command (MO01§9). The framework's "Blocking Error" was its
+refusal of a plugin list that named plugins whose files were not there: those of the mods the demaster had
+disabled, which MO2 had not got to take off its lists.
+
+**Settled** (DESIGN§49; the owner may overrule any of it):
+
+- **The lists are tidied by ModTrap, not left to MO2.** Before ModTrap starts any tool through MO2, the plugins
+  that both lists still name although no enabled mod, nor the game's folder, nor Overwrite has a file for them
+  are taken off `plugins.txt` and `loadorder.txt`. That is what MO2 itself does at its next write (MO03§2);
+  nothing else in the lists is touched.
+- **Guarded as every change of the lists is:** only with the switch for changes and with MO2 closed (MT71); a
+  copy of both lists first (MT14); one change in the History with its Undo (MT15). A demaster's Revert made
+  afterwards puts every plugin back at its place, as it does when MO2 dropped the lines (WHY§83).
+- **Not done** where the game's own folder cannot be read (a plugin may lie there unseen), nor while MO2 is open
+  (an open MO2 holds its own list and writes it when it starts a program).
+- **A setting**, on by default, turns it off; ModTrap then says what the lists name, and changes nothing.
+- **The framework's refusal is read from its log** and said in plain words; where the lists still name such
+  plugins after a run that wrote nothing, the row of tools starts the tool once more (WHY§94's rule).
+- **The message.** After a dry run, a demaster's run and a tool's run ModTrap already closed MO2's leftover
+  message itself (WHY§54, WHY§84). The probe did not: it waited for the owner to press OK. It closes it now.
+  The MO2 plugin that raises the message is the modlist's own and not ModTrap's to change.
+
+## MT91
+
+**What a settings file holds only for the mod: taken out by a button on the step, or by itself with a setting** · *2026-12-07 · The owner's request*
+
+**Owner's words.** "also, when modtrap detects a file with setting that names a demastered mod, would you be able
+to add a setting to also remove such lines automatically? and also add a button to the detection step field
+(step 8 on image) to remove the lines from .ini file?" (The image: a file in [a tool's output mod], with a
+section headed by [the plugin of the mod taken out] and two lines under it.)
+
+**Settled** (DESIGN§50, WHY§161; the owner may overrule any of it):
+
+- **Not "the lines", but what the lines belong to.** Taking out the one line that names the plugin would, in the
+  owner's own example, leave the lines under it standing under the section before. ModTrap takes out what it
+  can say the meaning of:
+  - a **section** headed exactly by the plugin's name, with every line under it up to the next section;
+  - the **part of a distributor's line that leaves the mod's things out** (the step's own "what to do"): the
+    part goes, the rest of the line stays, and a filter left empty becomes the layout's word for none.
+- **A line ModTrap cannot judge** (a file of a layout it has not read) can be taken out whole by its own button
+  on the step, on the owner's word each time; never by the setting. A condition of an animation replacer is
+  never taken out: it belongs to a structure, not to a line.
+- **The button** stands on the file's own line of the step, says what it would do, and asks once.
+- **The setting** ("After a demaster, take out of other mods' settings files what was only there for the mod"),
+  off unless the owner turns it on: once the demaster is in place, sections and exclusions are taken out by
+  themselves, once for each file.
+- **A file a tool makes** (it lies in the tool's own output mod) is the tool's: until the tool has had its run
+  since the demaster the step says that the tool writes it anew, and offers nothing. That is the owner's
+  example: the tool's next run writes the file without the mod. If the file still names the plugin after the
+  run, it is offered like any other.
+- **Guards.** Only with the switch for changes and a demaster in place, and only for plugins that are out of the
+  modlist. Only a file the scanner found for these mods, in a mod's folder or Overwrite of this modlist; never
+  in the game's own folder. A copy of the file as it was is kept with the demaster before the first edit
+  (MT14), the History has each change (MT15), and the demaster's Revert puts the file back where it is still as
+  ModTrap left it. A file whose bytes are not text ModTrap can write back unchanged is left alone.
+
+## MT92
+
+**MO2's "Failed to run" after every run: should ModTrap turn the MO2 plugin that raises it off?** · *Open*
+
+**Owner's words.** "now it fails to close xedit and this error becomes persistent, I can't close it and modtrap
+fails to close it. Can you not just prevent this error?"
+
+**What is known** (MO01§9, MO01§17, WHY§162). The message is MO2's. One of the modlist's own MO2 plugins raises
+an error after every program MO2 starts by command, because it sets itself up only when MO2 has a window. MO2
+does not call a plugin that is unticked in its Settings, Plugins: with that plugin unticked there is no message.
+The plugin then does nothing in the owner's own use of MO2 either, until it is ticked again. What made the
+message stay for good in 0.3.83 was ModTrap's own fault and is put right (WHY§162).
+
+- **A. As now.** ModTrap closes the message itself after every run, and starts nothing while a MO2 of its last
+  run is still there. The owner may untick the plugin in MO2 (Settings, Plugins) for good: one tick, theirs.
+- **B. ModTrap unticks it for its own runs.** Before a run it sets the plugin's "enabled" to false in MO2's
+  settings file, and back afterwards, with a copy of the file kept and both in the History. The plugin's own
+  name has to be known for it: read from the plugin's file, or given by the owner. A ModTrap that is ended in
+  between leaves the plugin off until its next start.
+- **C. ModTrap unticks it for good**, on a button, with a button to tick it again.
+
+**Recommendation: A**, with the tick in MO2 if the owner does not use that plugin. B and C have ModTrap decide
+which of the owner's MO2 plugins run; B also writes MO2's settings twice for every run.
+
+**Note of 2026-12-11: answered, queued for the next patch, not built yet.** Asked "MT92: should ModTrap turn off
+the MO2 plugin that raises "Failed to run"? I recommend leaving it as is.", the owner: "yes to both. just add to
+next patch items, don't build". (The other of the two is MT102.) Read as: yes, ModTrap turns it off (WHY§171: to
+leave it as is would be nothing to add to a patch). If the owner meant "yes, leave it as is", this note is
+corrected and nothing is built. To go into the next version that is handed over, as B:
+
+- Before a program is started through MO2 for one of ModTrap's runs, ModTrap sets that MO2 plugin to "not
+  enabled" in MO2's settings file, and back to what it was once the run has ended and MO2 has gone. Only while
+  MO2 is closed (MT71), with a copy of the file kept first (MT14) and both writes in the History (MT15).
+- A ModTrap that was ended in between puts it back at its next start.
+- A setting of its own in Settings, on by default, says so in the owner's words and switches it off.
+- The plugin is known by what MO2's settings file and the plugin's own file say, never by a guess; where
+  ModTrap cannot tell which plugin raises the message, it changes nothing and A stands.
+- Closing the message after a run (A) stays, for a MO2 whose plugin could not be switched off.
+
+**Note of 2026-12-11, 0.3.93: the first step only.** Which plugin it is cannot be told yet: the message's words
+cannot be read from outside MO2, and they name the program that was run (MO01§18). ModTrap now keeps the last
+part of MO2's own log with the session whenever it has closed the message (DESIGN§58). The switch is built when
+a session's file has shown which plugin fails and how MO2's log names it; until then A stands.
+
+**Note of 2026-12-20: built in 0.3.96** (DESIGN§61). As queued, and as follows:
+the plugin is learnt from MO2's log and its own file at the first message (MO01§18, MO01§19), and switched
+off before each of ModTrap's runs from then on. A plugin with a master: the master is switched.
+
+## MT93
+
+**The transfer says what the open modlist holds now, has a Rescan, and waits rather than stops; a separator can be deleted** · *2026-12-07 · The owner's request*
+
+**Owner's words.** "the mod transfer failed between two modlists, then I deleted the transferred mods to try again,
+but now modtrap says they have are already on the other modlist (even after deletes). 1. add rescan for mod
+transfers. 2. make sure modtrap detects and states mods as "already transferred" that are actually on the other
+modlist, not that they have been transferred once. 3. The demaster worked fine except, first synthesis attempt
+failed (even though it had no blocking errors), and also that error was still showing up for synthesis. can you
+look into those?" And, the same hour: "and also, can you add right click option to delete separators as well?"
+
+**Settled** (DESIGN§52, WHY§163; the owner may overrule any of it):
+
+- **"Already there" is the mods folder as it is now.** Each time the rows of the other modlist are asked for,
+  ModTrap lists the open modlist's mods folder and marks a row by that: never by what was transferred once, and
+  never by what it read of the modlist a while ago. A mod taken out again is free again.
+- **The rows are asked for anew by themselves**: whenever the open modlist was read again (after an uninstall, a
+  Revert, the page's Rescan), and each time the tab is shown. Where the folder no longer holds what ModTrap read
+  (a mod deleted or added in MO2 or in Windows), the open modlist is read again by itself, once.
+- **A "Rescan" on the tab** reads both modlists again from their files: the open one and the one to transfer
+  from.
+- **A transfer waits, it does not stop.** A change that is refused because ModTrap is still reading something of
+  its own is waited out and asked for again: in a transfer, in a row of installs, and in a single install.
+- **A separator has "Delete separator…" in its menu.** The separator alone goes, the way a mod is uninstalled
+  (MT66): its line out of every profile's list, its folder moved, whole, beside MO2's mods folder, one change in
+  the History with its Revert. What stood under it stays in the list, where it was. Asked once.
+- **Point 3** is two things, both under earlier decisions: the failed first run of the tool (MT32, its note of
+  this day) and MO2's message after a run (MT92, still open; ModTrap now closes the message as it shows).
+
+## MT94
+
+**"Update all": a separator's mods, or the picked mods, updated one after another in the Updater tool** · *2026-12-11 · The owner's request*
+
+**Owner's words.** "Can you also add ability to right click separator in update list page and click update all
+(which will update all mods one by one in updater tool in queue)? Can you also add the same above but when
+multiple mods are selected in update list page, right click them to update all (which updates selected mods in
+update tool page one by one in queue)?"
+
+**Settled** (DESIGN§53; the owner may overrule any of it):
+
+- **Two places, one queue.** A separator of the Updater list has a menu of its own, with "Update all under it";
+  several picked mods have "Update them" in theirs. Either puts the mods that have a newer file out, by the
+  last asking, in the Updater's queue, in the modlist's order, after one question that names them.
+- **One after another.** The Updater begins the next update when none is going and none waits for its download.
+  An update that waits for something else of the owner's (an installer's questions, a mod the newer version
+  needs) does not hold the others up. A mod already in the queue or being updated is passed over; one that
+  cannot be begun gets a row with its reason, and the queue goes on.
+- **Names.** In a queue no name is asked (MT67 asks at every single update): each newer version gets the name
+  ModTrap gives it. The older version stays, disabled, as in every update.
+- **A site's page.** Where the site gives its file only to the owner's browser, the page has to be opened for
+  the owner's press, one mod at a time. No press of the owner's opens the page of a queued update, so ModTrap
+  tries to open it itself; where the browser stops that, the update's row has the button.
+- **The Updater tool** shows what is still to come, and "Stop the queue" empties it. An update that has begun
+  goes on and keeps its own Stop.
+- **Guards** as for one update: only with the switch for changes, not in a finished or waiting session, not
+  while MO2 is open on the modlist.
+
+## MT95
+
+**A demaster that leaves a plugin to the owner: the tools wait, the reason is said, and a mod that only repeats the mod's plugin is disabled with it** · *2026-12-11 · The owner's report*
+
+**Owner's words.** "not demastering a mod [the list's late merged patch plugin] since this is essential late patch
+files, it seems the current demaster logic can target patch files for demaster. It had no issue demastering [a
+dialogue mod] which is also part of this patch file, not sure why it's an issue now. also when I demaster so
+many mods related to [a romance mod] (since [the romance mod] itself can be just disabled on its own without
+causing issue, that's why it can't be selected for demanster). what's the best solution for this? Modtrap has
+to disable relevant mods on its own once demaster is done."
+
+**Settled** (DESIGN§53, WHY§164; the owner may overrule any of it):
+
+- **A mod that only gives another copy of a ticked mod's plugin is disabled with the ticked mods.** Such a mod
+  cannot be ticked where its copy loses to the ticked mod's; left enabled, its copy would step in once the
+  ticked mod is disabled, and the plugin would stay in the game. The plan names it, the History has it, Revert
+  enables it again. A mod that gives other plugins besides is not ModTrap's to judge: it stays enabled, and the
+  plan says so.
+- **While a plugin is left to the owner, the mod stays enabled (MT4), and the tools wait.** A tool that builds
+  from the load order would build the mod into its output again. With a demaster in place and a ticked mod
+  still enabled, a tool's step waits, ModTrap starts no tool for it, and a run made meanwhile is noted as made
+  with the mod and does not count.
+- **What it is that needs the owner is said** where the plugin is named: in the log, on the Steps tab and on the
+  Dry run tab, as counts by kind of record, part of the record, and the reason ModTrap does not decide it.
+- **Open: what ModTrap does about such records by itself.** MT4 grows by what real reports show. The report of
+  this dry run was not sent with the pictures; the rule is extended once it is read (asked for in chat).
+
+**Note, 2026-12-11.** The report came the same day. The open point is settled as MT96.
+
+## MT96
+
+**A condition a patch added itself, which tests a thing of the mod: read, taken out where that changes nothing, and otherwise the owner's word by one press** · *2026-12-11 · Under MT4 and MT17; MT95's open point*
+
+**Owner's words.** As MT95 ("what's the best solution for this? Modtrap has to disable relevant mods on its own
+once demaster is done."), and with the session file that showed the stop: "at this step in log, the demaster
+process opens MO2 and gets stuck. is there something the user needs to do in MO2? why does modtrap open it at
+this step?"
+
+**What the report showed** (WHY§165). The 162 records are lines of dialogue of two other mods. To each, the
+list's late merged patch added one condition, the last of the line's conditions, joined by "and", that tests
+one and the same thing of the romance mod. No other plugin holds that entry. The script did not tell what the
+condition says.
+
+**Settled** (DESIGN§54, XE01§23; the owner may overrule any of it):
+
+- **The script tells what such a condition says**: its function, how it compares, and with what.
+- **Where the answer is plain, ModTrap decides.** For a function that asks whether someone is, has or is in the
+  mod's thing (a faction, a keyword, a perk, a spell, a quest's stage and the like), the answer without the mod
+  is "no", and the condition then holds always or never.
+  - It holds anyway, and is joined by "and": taken out. Nothing changes by it.
+  - It can never hold, and is one of several joined by "or" (not the last of them): taken out. The others
+    decide, as they would.
+- **Where it is not, it is the owner's word, by one press.** A condition that can never hold without the mod
+  (the line would never be said), or one whose function has no plain answer without the mod (a value kept in a
+  global or a script): the Steps tab and the Dry run tab name it, count its records, and have one button for
+  each kind, "Take this condition out of N records". Taken out, the line is said whenever its other conditions
+  hold. The word is kept with the dry run, shown in the plan, and can be taken back before the demaster.
+- **Never by a button**: a condition that ends a group joined by "or" (taking it out would join the group to
+  what follows), and anything that is not a condition.
+- **MO2 is not opened, and no tool is run, while a plugin is left to the owner** (MT95). The setting "Open MO2
+  again when a demaster is in place" says that nothing is to be done in MO2.
+
+## MT97
+
+**A modlist at the game's limit of plugins still gets its probe** · *2026-12-11 · The owner's word*
+
+**Owner's words.** "this should only be a warning, the demaster process can be still done." (The picture: the
+probe stopped at its first step with "The game loads at most 254 full plugins; with these mods the modlist would
+have 258. Make room first".)
+
+**Settled** (WHY§166; the owner may overrule any of it):
+
+- The limit is the game's. The probe's two test mods are in MO2 only while the probe runs, the game is never
+  started with them, and xEdit loads only the plugins the probe names. Where the only thing against putting the
+  test mods in is room in the load order, the probe goes on, and its first step and the log say so.
+- Anything else the test mods would lack still stops the probe.
+- An install of a real mod is not changed by this: there the limit is what the game will meet, and "Install
+  mods" still asks for room first.
+
+**Note of 2026-12-11.** The last point is overruled by the owner's word of the same day (MT102): an install at
+the limit is to be a warning too. Queued, not built yet.
+
+## MT98
+
+**Every plugin of a ticked mod is read by the dry run, not only those a dependant names as a master** · *2026-12-11 · Under MT4 and MT17*
+
+**Owner's words.** "what is it that modtrap can't demaster??? as far as I know [a dialogue mod] was also part of
+[the late merged patch] and yet that could be demastered without this warning. What is going on? Also if I don't
+have [the romance mod's patch hub] selected, will that be still demastered if I select dependency like [the
+romance mod] or [its extension] to be demanstered?"
+
+**What was going on** (WHY§167). The dialogue mod's patch hub was not ticked: its patches were dependants, xEdit
+loaded them, and the script saw that the late merged patch only carries their versions on. The romance mod's
+patch hub was ticked: its patches became plugins of the mod itself, and of those ModTrap loaded only the ones a
+dependant names as a master. The patch whose lines the merged patch carries was not loaded, so the script found
+"no other plugin has this" and ModTrap took the mod's own patch for the merged patch's own doing.
+
+**Settled** (the owner may overrule any of it):
+
+- The dry run, and the demaster's own run, load every plugin of the ticked mods that is in the load order,
+  with the masters it needs. One that cannot be loaded (a master of it is not there, or its header cannot be
+  read) is left out, and the plan's warnings say so; it does not stop the dry run.
+- Ticking a mod's patch hub or leaving it unticked comes to the same: its plugins that need a ticked mod are
+  read either way; patches made only for the mod are switched off, a mod that holds nothing else is disabled
+  whole, and what a merged patch carries on from them is put back or taken out.
+- MT96 stands for a condition that truly is a dependant's own. Its button is the owner's word, as before.
+
+## MT99
+
+**A patch for the mod by what it holds is switched off; conditions that test the mod are taken out with no asking; a demaster that stopped short is offered to be done anew** · *2026-12-11 · The owner's word*
+
+**Owner's words.** "this time it stops for [the romance mod's patch for a dialogue mod]. That mod also needs to be
+demastered since it's part of [the romance mod]. why does modtrap stop with it? why can't it disable it? Modtrap
+should demaster everything related to dependency mods, and if needed, remove conditions that need that mods
+(that's part of demastering right?)."
+
+**Settled** (DESIGN§55, WHY§168; the owner may overrule any of it):
+
+- **A patch for the mod, by what it holds.** A dependant with at most two masters besides the game's and the
+  mod's, in which at least nine records in ten need the mod, is a patch for the mod whatever it is called. It
+  is switched off, as one named for the mod is (MT6), and a mod that holds nothing but such patches is disabled
+  whole. What a later plugin carries on from it is put back as the record's own mod has it (WHY§55).
+- **Conditions that test the mod are taken out, with no asking.** The owner's standing word, kept as a setting
+  ("Take conditions that test the mod out", on): what MT96 left to a button is done by itself, and the plan
+  names every kind taken out. Off, MT96's buttons come back. The order of what ModTrap tries stays: carried on
+  from the mod → put back; a patch for the mod → switched off; only then a condition taken out.
+- **Still never taken out**: a condition that ends a group joined by "or", and one among several joined by
+  "or" that always holds without the mod. Taking either out would change what the others mean.
+- **A demaster that stopped short.** Where "Demaster Selected" is pressed and a demaster of the same mods is in
+  place with its mods still enabled, ModTrap asks once: take it out and do the whole anew (every plugin is
+  then made by the rules as they are now), or keep it and demaster only what is left.
+
+## MT100
+
+**A settings file of a kind ModTrap does not read: judged once by the owner, and not asked about again** · *2026-12-11 · The owner's word*
+
+**Owner's words.** "looks like the demaster went through this time, but in the end it doesn't know how to handle
+a few references, can you take a look? I can tell you that the one from [an AI-dialogue framework] is just a
+simple block for voice sample to be used in case [the dialogue mod] is loaded and active, so you can ignore that
+kind of warning from [that framework]. but what about the rest? are they going to be used by the game or they are
+okay to be left alone (if no mods call for them I assume they should be safe)?"
+
+**Settled** (DESIGN§56, WHY§169; the owner may overrule any of it):
+
+- **The owner's word is kept.** A file whose every open line is of a kind ModTrap has not read the use of has
+  one button on its own line of the step: "Nothing to do in this file, now and in later demasters". The word is
+  kept in ModTrap's own home by the file's path inside its mod, so it holds for any mod and any modlist, and
+  can be taken back in the same place. The file stays listed, with its evidence, as "nothing to do: you looked
+  at this file on …".
+- **Not for a line a framework's own rules leave to the owner** (a line that leaves the mod's things out, a
+  condition that may hold): those keep their own words and their own way.
+- **Two kinds are passed by ModTrap's data**, each with why and on what it rests, shown in the file's verdict:
+  the voice blocklist of the owner's words (the owner's word), and a model tool's own list of the models it
+  changed (LIKELY, by what the file holds). They are not "kinds ModTrap reads": the data rule that only a
+  framework read in its source is listed as such stands (TL01§23).
+- ModTrap changes none of these files.
+
+## MT101
+
+**While nothing is going on, ModTrap's page asks nothing by the clock** · *2026-12-11 · The owner's word*
+
+**Owner's words.** "still getting micro stutters every 4-5 sec, what does modtrap needs to do every 4-5 sec?"
+
+**Settled** (DESIGN§57, WHY§170; the owner may overrule any of it):
+
+- **Nothing, from now on.** Until 0.3.91 the page made a round every 2.5 seconds, whatever went on: three
+  questions to ModTrap (the state, the job, the log), and what they said was compared with what the page
+  showed. The Updater tool's tab asked on a clock of its own, every 4 seconds. Both clocks are gone while
+  nothing is going on: one question waits at ModTrap until a round would be told something new, and the round
+  is made then.
+- **A round is also made when something is done on the page**: a press, a tick, a drop, Enter, a change the
+  page sends to ModTrap. So the page is never staler after the owner's own doing than it was.
+- **What goes is followed by the clock, as before**: a reading of the modlist, a dry run, a tool, a demaster, a
+  probe, a save being packed, an add being read. The round is then made every 0.8 seconds. So is what the page
+  itself carries out step by step (the demaster's chain with its tools in a row and its waits, an install or an
+  update that goes by itself, a transfer), every 2.5 seconds as before.
+- **Short stalls are counted.** A stall of 60 ms to 400 ms was too short for the page's count of stalls, and
+  the owner's logs said "no stall" between the readings of the modlist while the owner saw the stutter. The
+  page now counts them, with how far apart they come and what went on at each (nothing done on the page, a
+  scroll, a press, the page's round), and ModTrap says it in the log at most once in five minutes.
+- **Not established: that the round was the stutter.** In the browser ModTrap is tested in (Chromium) an idle
+  round costs a thousandth of a second and changes nothing on the page; the owner's browser is Firefox, and no
+  Firefox could be had where ModTrap is made. If the stutter stays, the next log says how often, how long and
+  with what going on, and the page's own weight is next (WHY§170).
+
+## MT102
+
+**An install at the game's limit of plugins: a warning, not a stop** · *2026-12-11 · The owner's word, queued for the next patch*
+
+**Owner's words.** Asked "254-plugin limit: should installing a real mod at the limit also be only a warning, as
+the probe now is?", the owner: "yes to both. just add to next patch items, don't build". (The other of the two
+is MT92.)
+
+**Queued, not built yet.** To go into the next version that is handed over:
+
+- Where the only thing against an install is room in the load order (the game loads at most 254 full plugins,
+  and with the mod the modlist would have more), "Install mods" no longer asks for room first. It says so, with
+  the two numbers, where it said "Make room first", and installs. The same for an update, a row of installs,
+  a drop on the list, and a transfer from another modlist: each goes through the same check.
+- The warning stays in sight after the install: the modlist then holds more full plugins than the game loads,
+  and that is the owner's to put right before the game is started (a plugin disabled, or made light). ModTrap
+  disables nothing for it.
+- Anything else a mod would lack (a master that is not there, a file it needs) still stops the install.
+- This overrules the third point of MT97, which left the install as it was.
+
+**Note of 2026-12-11: built in 0.3.93** (DESIGN§58). The warning that stays is a line among the modlist's notes
+at the top of the page, for as long as more plugins are active than the game loads.
+
+## MT103
+
+**Tailor's saved outfits are read by ModTrap; the mod's pieces can go out with the demaster** · *2026-12-11 · The owner's request*
+
+**Owner's words.** "done another demaster test, and it seemed to go through well, but still getting settings to
+be looked at and judged warning for some plugins, can you confirm that those are not an issue and that such
+logic can be added to modtrap to know it can be ignored or removed (removed as part of demaster)?" (The picture:
+the step "Look at 1 settings file(s) with lines only you can judge", with eight lines `"plugin": …` of an
+outfit framework's `outfits.json` in the modlist's own settings mod, each naming [an outfit plugin of one of the
+mods taken out].)
+
+**Settled** (TL01§27, DESIGN§58, WHY§172; the owner may overrule any of it):
+
+- **Confirmed, by the framework's own source.** The file is Tailor's list of saved outfits; each of the eight
+  lines is one piece of an outfit. Tailor passes over a piece whose plugin is not loaded: no error, nothing
+  broken, the file stays readable. So the lines are no fault of the demaster and can stay.
+- **One thing is the owner's to know.** An outfit made only of the mod's pieces is left with nothing in it. An
+  NPC whom Tailor's own files give that outfit is then dressed in an outfit with nothing in it; the player
+  keeps what they wear. ModTrap reads Tailor's other two files for it and says which outfit and which NPC.
+  Only that case is left to the owner, with what to do in the game (another outfit, or Reset, in Tailor).
+- **ModTrap reads the file from now on**, as it reads a distributor's: a piece of an outfit that keeps other
+  pieces, an outfit left empty that nobody is given, an outfit left empty that an NPC is given. The first two
+  are "nothing to do", with the reason.
+- **Removed with the demaster**, under the setting that already takes out of settings files what was only there
+  for the mod (MT91), or on the file's own button: the mod's pieces of an outfit that keeps other pieces. With
+  a copy kept first and the demaster's Revert, as for every such edit. Only where the file is laid out exactly
+  as Tailor writes it, so that ModTrap writes it back the same but for those pieces.
+- **Not removed: an outfit made only of the mod's pieces.** Its number is named in Tailor's other files, and
+  what Tailor does with a number whose outfit is gone was not read. It stays, empty; Tailor passes its pieces
+  over.
+
+## MT104
+
+**A plugin keeps its place in the load order: noted at the demaster, checked, said, and put back** · *2026-12-11 · The owner's request*
+
+**Owner's words.** "another important thing I would like to see for demaster process is that modtrap checks the
+plugin order, notes plugin priority order number for each plugin (esp/esm) that is affected and ensures they are
+placed into the same priority after demastered. I always end up with plugin files just showed into the bottom
+which won't work." And, as the work went on: "also show this on steps and process page of demaster, as a list of
+mods and their plugin files and the plugin files' priority on plugin order".
+
+**Settled** (DESIGN§59, WHY§173; the owner may overrule any of it):
+
+- **What put plugins at the bottom is found and put right.** The demaster itself moved none (the session's
+  lists, compared). The mod ModTrap had made by a demaster in another modlist was then transferred into this
+  one; its eight plugins were already in this load order, given by other mods, and ModTrap took each from its
+  place and placed it as a new plugin, near the end. The load order names a file, not the mod it comes from:
+  from now on a plugin the load order already names keeps its place, whoever brings the file, in an install,
+  an update, a row of installs and a transfer. A name the lists still hold with no mod behind it is activated
+  where it stands.
+- **The demaster notes the places.** When it goes in place it keeps the load order as it stands, and for each
+  plugin it touches (the ones it demasters, the patches it switches off, the plugins of the mods it disables)
+  its place and the mod that gave it.
+- **It checks them**: as the last step but one of putting in place, and from then on whenever the steps are
+  read. A place is told by the plugins around it, of those the demaster did not touch and that kept their own
+  order; the number is said too, with why it changed where it did (the mods' own plugins left the list above it).
+- **It says them, on the Steps tab and on the Process tab**: mod by mod, each plugin with what the demaster did
+  to it, its place then, its place now, and whether that is its place.
+- **It puts back one that moved**: directly after the plugin it stood after, nothing else moved. By itself
+  while ModTrap is carrying that demaster out (after putting in place, and while it runs the tools in a row);
+  afterwards on the owner's press on the step, since a plugin moved weeks later may have been moved on purpose.
+  Never while MO2 is open (MT71); each move is in the History with its own undo, as a move on the Plugins tab.
+- A plugin of a disabled mod is not put anywhere by ModTrap: MO2 takes it off its lists, and the demaster's
+  Revert puts it back at its place, as before.
+
+## MT105
+
+**A disabled mod is not shown as one to update** · *2026-12-12 · The owner's request, queued for the next patch*
+
+**Owner's words.** "add to next patch (don't build yet): 1. when a mod has been updated (a newer version was
+installed and enabled, then older one disabled), then as disabled mod it doesn't need to show that it can be
+updated as disabled mod. Probably there is no point to show updates for disabled mods at all." (The picture: two
+rows of the Updates list for one mod of one Nexus number, the older version "disabled" with "Unclear" and "a later
+main file is there", the newer one below it, "added by ModTrap", "Up to date".)
+
+**Queued, not built yet.** To go into the next version that is handed over:
+
+- A disabled mod has no update state on the Updates list: no "Update out", no "Unclear", no arrow, and it is not
+  counted in the tab's number. Its row stays, greyed, with "disabled: not looked at for updates".
+- Read as: every disabled mod, as the owner's second sentence says, not only the older version an update left
+  behind. A scan still asks Nexus by the mod's number, which the enabled version shares where there is one; a
+  disabled mod alone with its number is not asked about, and that saves questions.
+- Enabled again, it is looked at as any other mod.
+
+**Note of 2026-12-20: built in 0.3.96** (DESIGN§61). As queued, and as follows:
+an enabled mod of the same page is named beside a disabled one, as its newer version as a rule.
+
+## MT106
+
+**The game's own version is read, and what is suggested in an update fits it** · *2026-12-12 · The owner's request, queued for the next patch*
+
+**Owner's words.** "2. When updating some mods that ask for Skyrim version, Modtrap keep recommending latest
+Skyrim, but it does not check what version executable is for the modpack. It should locate and check the
+executable and then recommend mod version that is matching (or falls into that category)."
+
+**Queued, not built yet.** To go into the next version that is handed over:
+
+- ModTrap finds the game's program file the modlist runs (the game folder MO2's settings name, and where the
+  modlist keeps a game folder of its own, that one) and reads its version from the file itself. It is said on
+  the page, with where it was read.
+- Where an installer asks which game version to install for, the option that fits that version is the one
+  suggested, in place of the installer's own "recommended", with the reason said beside it. Where the
+  installer's own rules test the game's version, they are worked out with the version read.
+- "Falls into that category" is read as: an option named for a range of versions (the older game, the newer
+  game, "1.6.1130 and later") is the fitting one when the game's version lies in it.
+- Where no option can be told to fit, nothing is suggested and the question is the owner's, as now. ModTrap
+  suggests; the owner's own answer always stands.
+- To be found out when it is built, not known now: how each such installer names its options, and whether the
+  same choice also comes up between files of a mod's page (one file for each game version).
+
+**Note of 2026-12-20: built in 0.3.96** (DESIGN§61). As queued, and as follows:
+the version is read from the game's program file in the game folder MO2's settings name, as MO2 reads it, and
+shown on the game chip. An installer's own conditions on the game's version are tested as MO2 tests them (MO02§8),
+which is where "latest Skyrim" came from: ModTrap took every such condition as met. Between files of a mod's page,
+a file for another edition is no longer taken for a newer version (MT109).
+
+## MT107
+
+**An updated mod's plugin stands exactly where the older version's stood** · *2026-12-12 · The owner's request, queued for the next patch*
+
+**Owner's words.** "3. When updating mods the plugin files need to placed exactly where the older version's
+esp/esm priority number was."
+
+**What is there.** A plugin of the newer version that the load order still names keeps that line (MT40, and since
+0.3.94 any plugin the load order names, MT104). So an update moves a plugin only where the name is not in the
+load order when the newer version goes in.
+
+**Queued, not built yet.** To go into the next version that is handed over, each case to be shown by a test:
+
+- **The older version was disabled before, and MO2 has taken its plugin off its lists.** The newer version's
+  plugin goes where the older one stood: by ModTrap's own record of that place where it has one (its History
+  notes each plugin's place when a mod is disabled), told by the plugins around it as in MT104.
+- **The newer version names its plugin differently.** Where the older version has one plugin the newer lacks
+  and the newer has one the older lacks, of the same kind, the new name takes the old one's place.
+- **Every update is checked afterwards** as a demaster is (MT104): each plugin of the mod, its place before and
+  after, said in the update's own run on the Updater tab, and put back where it is not the same place.
+- Not known yet which of these the owner met: a session file of such an update, or the mod's name, settles it.
+
+**Note of 2026-12-20: built in 0.3.96** (DESIGN§61). As queued, and as follows:
+the session file showed the first case twice (WHY§176). A plugin goes back where ModTrap last saw it stand, by
+the plugins above and below it, noted at every reading; the Updater's run says which plugin went where and why.
+
+## MT108
+
+**Search boxes that clear with a press; the Updates bar stays in sight; purge the demasters; forget one; reset the probe** · *2026-12-18 · The owner's request*
+
+**Owner's words.** "1. add clear button to modlist and update page search bar, so entry can be cleared with a
+click instead of pressing backspace. 2. make search bar and header to scroll with page on update page (like it
+does on modlist page). 3. add a button to purge demaster to the header (with confirmation pop up to be sure it's
+not misclick). and also a remove demaster pack (instead of revert, it can be removed, again ask in pop up
+confirmation to be sure). 4. also add button to reset probe, so it can be done again."
+
+Asked what purging and removing should do, the owner chose for purging "Undo every demaster", and wrote of
+removing: "if the user deletes a modlist then reinstall it modtrap does not know about it. this button would
+simply remove the demaster information that it was done."
+
+**Settled** (DESIGN§60, WHY§175; the owner may overrule any of it):
+
+- **A clear button in the search boxes**: of the Mods and Plugins lists, the Updates list, Install mods and both
+  sides of the transfer. It shows while there is something to clear, empties the box and filters anew, as
+  typing would. Firefox draws no button of its own in such a box.
+- **The Updates list's filters and search stay at the top** as the list is scrolled, the columns' titles right
+  under them, as on the Modlist page.
+- **"Purge demasters…"**, on the Library tab's bar: every demaster in place on this modlist is taken out, newest
+  first, each by its own Revert, with the modlist read again in between and a Revert that left plugins out of
+  place finished. It stops at the first that cannot be reverted and says which. It asks first, naming each.
+- **"Forget…"**, beside each demaster's Revert (the Library's list of demasters in place, and the History's
+  jobs): ModTrap's record of the demaster goes, and nothing in the modlist changes. The demaster leaves the
+  Library and is no longer offered for Revert or purged; its folder and the History stay. It asks first, and
+  says that Revert, not Forget, takes changes out that are still in the modlist.
+- **"Reset the probe…"**, on the same bar: ModTrap forgets that the probe passed, so that it is made again before
+  the next demaster. The old result is moved aside in the session's folder, never deleted. It asks first.
+
+## MT109
+
+**A file is the installed one's newer version only if it is for this game, of the same kind, and of a higher version** · *2026-12-20 · The owner's request*
+
+**Owner's words.** "build the queued items for the next patch. it considers the "PPA SkyrimNet CompatVR version 1"
+to be a newer than the already downloaded "PPA SkyrimnetCompete version 3". I don't even have VR. I want you to
+look into the logic in general not just this particular case." (The pictures: the mod's page, its main file
+version 3 and an optional file for VR, version 1, uploaded later; and the Updates list's row "Update out", "A newer
+file replaced the installed one (by the file's number): [the VR file], version 1".)
+
+**Settled** (WHY§176, DESIGN§61; the owner may overrule any of it):
+
+- **What went wrong, in general.** Nexus files of one group, or a chain from one file to another, were taken for
+  the installed file's newer version whenever the later file was current. An author can file an edition for
+  another game, or an optional file, as a new version of the main one; the page then reads as an update that is
+  not one.
+- **Three tests, for every file a group, a chain or the page offers as newer**:
+  1. **The game.** A file whose name has a word for an edition the installed file's name lacks (VR, LE, AE, SE,
+     GOG) is not its newer version unless that is the edition the modlist runs: the game's own version and
+     whether it is VR are read from its program file (MT106). Where the game cannot be read, such a file is
+     "Unclear", never "Update out".
+  2. **The kind of file.** While the installed file is still a current file of its page, a later file of another
+     kind (main, update, optional, miscellaneous) is another file of the mod, not its newer version. Once the page
+     marks the installed file old or archived, a later file of any kind may be.
+  3. **The version.** A file whose version is the same as, or lower than, the installed one's is not newer,
+     whenever it was uploaded. Where the two versions cannot be put in order, this test says nothing.
+- A file the tests turn down is named in the row's text, with why ("not counted as newer: …").
+
+## MT110
+
+**A file that is installed, or one of the installed version, is never the mod's newer version** · *2026-12-20 · The owner's report*
+
+**Owner's words.** "effects 11 is already 1.3.1, but modtrap believes it still needs an update after an update." (The
+picture: the Updates list's row of [the mod], added by ModTrap, installed 1.3.1, "Update out", "A newer file
+replaced the installed one (by the file's number): [the mod's file], version 1.3.1".)
+
+**Settled** (WHY§177, DESIGN§62; the owner may overrule any of it):
+
+- **What went wrong.** Two paths lead to the same row, and no session file came to say which one it was:
+  1. The installed file's page entry gives no version, or the page no longer lists the file, and its author
+     uploaded the same version again as a new file. The version test (MT109) needs the installed file's version
+     and had none, so the new upload counted as newer.
+  2. The mod's records name the older file and the newer one (MO2 keeps both when a download is merged into an
+     existing mod, MO01§20). The older file's replacement was the installed newer file itself.
+- **A file that is installed is never a newer file**, of itself or of another installed file.
+- **The mod's own version stands in** for the installed file's in the version test, where the page lists no version
+  for that file or no longer lists the file: a file of the same or a lower version is not newer.
+- **A current installed file speaks for the mod.** An older installed file is left out where the current one is its
+  own newer version: what replaced it by the page's word, a file of its group, or a main file or update of a higher
+  version. An older main file beside an optional one still speaks for itself, as before.

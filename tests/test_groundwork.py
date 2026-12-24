@@ -143,6 +143,26 @@ class SafeTests(unittest.TestCase):
 
 
 class HistoryTests(unittest.TestCase):
+    def test_events_are_numbered_on_without_reading_the_history_back_each_time(self):
+        """WHY§155: each event read every earlier one to find its number; a long session grew slower by the change."""
+        with tempfile.TemporaryDirectory() as d:
+            h = history.History(Path(d))
+            self.assertEqual([h.add("mod disabled", mod="Bramble")["n"] for _ in range(3)], [1, 2, 3])
+            read = []
+            whole = history.History.all
+            history.History.all = lambda self: read.append(1) or whole(self)
+            try:
+                self.assertEqual([h.add("mod enabled", mod="Bramble")["n"] for _ in range(50)], list(range(4, 54)))
+                self.assertEqual(read, [])
+                # Another ModTrap, or a hand, wrote to the file: it is counted anew, once.
+                with open(h.path, "ab") as f:
+                    f.write(b'{"n": 54, "kind": "note"}\n')
+                self.assertEqual((history.History(Path(d)).add("mod disabled", mod="Bramble")["n"], len(read)), (55, 1))
+                self.assertEqual((h.add("mod enabled", mod="Bramble")["n"], len(read)), (56, 1))
+            finally:
+                history.History.all = whole
+            self.assertEqual([e["n"] for e in h.all()], list(range(1, 57)))
+
     def test_events_are_kept_in_order_and_say_where_things_were(self):
         with tempfile.TemporaryDirectory() as d:
             h = history.History(Path(d))

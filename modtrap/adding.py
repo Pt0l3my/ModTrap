@@ -13,7 +13,7 @@ import re
 import time
 from pathlib import Path
 
-from . import model, plugin, steps, tools
+from . import model, plugin, seen, steps, tools
 from .instance import GAME, OVERWRITE, Instance, Mod, fold, ini_value
 
 FULL_SLOTS = 254               # XE02§6: full plugins the game can load
@@ -433,12 +433,14 @@ def staged_mod(name: str, folder: Path) -> Mod:
 
 def analyse(m: model.Model, names: list[str], read=plugin.read, seconds: float = CONFLICT_SECONDS,
             staged: list[Mod] | tuple[Mod, ...] = (), auto: bool = False, updates: dict[str, str] | None = None,
-            before: str = "") -> dict:
+            before: str = "", seen_places: dict | None = None) -> dict:
     """Everything ModTrap can tell about adding these mods without xEdit. `staged` are mods unpacked in
     ModTrap's work folder, not yet in MO2: they are read where they lie. `updates` names, for a staged mod, the
     mod of the modlist it is a newer version of (MT40): it is then judged at that mod's own place, right above
-    it, and not at the place a new mod would get."""
+    it, and not at the place a new mod would get. `seen_places` is where each plugin last stood in the load order
+    (`seen.note`, MT107): a plugin the load order does not hold now goes back there."""
     inst = m.instance
+    order_names = [n for n, _a in inst.load_order]
     memo: dict = {}
     olds = {fold(new): inst.mod(old) for new, old in (updates or {}).items()}
     olds = {k: v for k, v in olds.items() if v is not None and v.kind == "mod"}
@@ -564,10 +566,27 @@ def analyse(m: model.Model, names: list[str], read=plugin.read, seconds: float =
                     entry["notes"].append("Its header is in the newer format (%.2f): it needs game version 1.6.1130 "
                                           "or later, or a backport of that format on an older game." % entry["version"])
                 # A plugin of a newer version that the load order already names keeps the older version's place
-                # and state there (MT40): it is not a new plugin.
-                there = m.row(entry["name"]) if fold(x.name) in olds else None
+                # and state there (MT40): it is not a new plugin. And so does a plugin that another enabled mod
+                # already gives (MT104): the load order names the file, not the mod it comes from, and this mod's
+                # copy takes the place the name has. A name the lists hold with no mod behind it (its mod is
+                # disabled) is activated where it stands: before the plugin that follows it now.
+                there = m.row(entry["name"])
                 if there is not None and there.position is not None and not entry["active"]:
-                    entry["keeps"] = {"position": there.position, "active": bool(there.active)}
+                    if fold(x.name) in olds or other:
+                        entry["keeps"] = {"position": there.position, "active": bool(there.active), "of": "" if fold(x.name) in olds else row.source}
+                    else:
+                        nxt = rows_in_order.get(there.position + 1)
+                        entry["proposed"] = {"position": there.position, "before": nxt.name if nxt is not None else "",
+                                             "why": "where the load order names it already", "stay_after": []}
+                elif (there is None or there.position is None) and not entry["active"] and seen_places:
+                    # Not in the load order now (its mod was disabled, and MO2 took it off its lists): it goes back
+                    # where it last stood (MT107), not where a new plugin goes.
+                    back = seen.place(seen_places, entry["name"], order_names)
+                    if back is not None:
+                        b = m.row(back[0]) if back[0] else None
+                        entry["proposed"] = {"position": b.position if b is not None and b.position is not None else len(order_names),
+                                             "before": back[0], "why": back[1], "stay_after": []}
+                        entry["back"] = True
                 if not entry["active"] and not entry.get("keeps"):
                     new_plugins += 1
                     if is_light(entry["kind"]):
@@ -575,6 +594,24 @@ def analyse(m: model.Model, names: list[str], read=plugin.read, seconds: float =
                     else:
                         full_add += 1
             plugs.append(entry)
+        # A newer version that names a plugin otherwise than the older one did (MT107): where the older version has a
+        # plugin the newer lacks, of the same kind (a master or not), and the newer one has a plugin the load order
+        # does not hold, the new name takes the old one's place, one for one in the order they stood.
+        old = olds.get(fold(x.name))
+        if old is not None:
+            mine_names = {fold(p["name"]) for p in plugs}
+            gone = sorted((r for r in m.provided_by(old) if fold(r.name) not in mine_names and r.position is not None),
+                          key=lambda r: r.position)
+            fresh = [p for p in plugs if not p["active"] and not p.get("keeps") and not p.get("back") and not p["unreadable"]]
+            for p in fresh:
+                twin = next((r for r in gone if is_master(r.kind) == is_master(p["kind"])), None)
+                if twin is None:
+                    continue
+                gone.remove(twin)
+                nxt = rows_in_order.get(twin.position + 1)
+                p["proposed"] = {"position": twin.position, "before": nxt.name if nxt is not None else "",
+                                 "why": "where the older version's %s stood: the newer version names its plugin otherwise" % twin.name, "stay_after": []}
+                p["takes_place_of"] = twin.name
         # Files it shares with other mods.
         trie = _trie(files)
         my_priority = effective(x)
@@ -724,6 +761,26 @@ def run_again(m: model.Model, kinds: dict[str, int], new_plugins: int, memo: dic
 
 # --- the steps (DESIGN§16.7) ----------------------------------------------------------------------------------------
 
+def lost_plugins(m: model.Model, x: dict) -> list[tuple[str, list[str]]]:
+    """For a mod of the analysis that is a newer version: the active plugins the older version gives that the newer
+    one does not bring, each with the active plugins of other mods that name it as a master. Empty for a mod that is
+    no update, whose older version is disabled, or that is in place already."""
+    old = m.instance.mod(x.get("updates") or "")
+    if old is None or not old.enabled or x.get("enabled"):
+        return []
+    brings = {fold(p["name"]) for p in x.get("plugins", [])}
+    mine = {fold(p) for p in old.plugins}
+    out = []
+    for name in old.plugins:
+        row = m.row(name)
+        if fold(name) in brings or row is None or not row.active or row.source != old.name:
+            continue
+        users = [d for d in row.dependants if fold(d) not in mine and m.row(d) is not None and m.row(d).active]
+        if users:
+            out.append((name, users))
+    return out
+
+
 def _update_steps(m: model.Model, rep: dict, step, doer: str, auto: bool, held: bool) -> None:
     """The steps of an update (MT49): the newer version takes the older one's place, the older one is disabled, the
     plugins keep their places. What a new mod is judged for (its place among all mods, the files it shares, the
@@ -848,21 +905,36 @@ def compile_steps(m: model.Model, rep: dict, auto: bool = False) -> list[dict]:
                 elif mm["state"] == "inactive":
                     needs.append({"text": "%s needs %s, which is in the modlist but not active. Activate it on MO2's "
                                           "Plugins tab." % (p["name"], mm["name"]), "tag": "not active", "cls": "warn"})
+    # A newer version that, as it is built, leaves out a plugin the older one gives and other plugins need (MT86):
+    # found here, before anything is copied. Left to the install, the add is made, read back, and put back.
+    for x in mods:
+        for name, users in lost_plugins(m, x):
+            needs.append({"text": "%s does not bring %s, which “%s”, the older version, has and %s. %s" % (
+                x["name"], name, x["updates"], ("%s needs" % users[0]) if len(users) == 1 else "%d active plugins need (%s%s)" % (
+                    len(users), ", ".join(users[:3]), " and others" if len(users) > 3 else ""),
+                "Where the mod has an installer, its answers decide what is built: change them." if x.get("staged") else ""),
+                "tag": "would be missing", "cls": "bad", "plugin": name})
     for which, word in (("full", "full"), ("light", "light")):
         s = rep["slots"][which]
         if s["after"] > s["limit"]:
-            needs.append({"text": "The game loads at most %d %s plugins; with %s the modlist would have %d. Make room "
-                                  "first (a plugin flagged light does not use a full place)." % (
-                                      s["limit"], word, "these mods" if several else "this mod", s["after"]),
-                          "tag": "no room", "cls": "bad"})
+            # A warning, not a stop (MT102): the limit is the game's, met when the game is started, and what to
+            # switch off or flag light for it is the owner's to choose, before or after the install.
+            needs.append({"text": "The game loads at most %d %s plugins; with %s the modlist would have %d. A warning only: "
+                                  "%s installed all the same. Before the game is started, make room: disable a plugin "
+                                  "you do not need, or flag one light (a plugin flagged light does not use a full place)." % (
+                                      s["limit"], word, "these mods" if several else "this mod", s["after"],
+                                      "they are" if several else "it is"),
+                          "tag": "over the limit", "cls": "warn", "warning": True})
+    lacks = [i for i in needs if not i.get("warning")]
     step("needs", "you", "Get what %s" % ("the mods need" if several else "the mod needs"),
          "A plugin loads only when every master it names is there and active. Sorting this out before the mod is "
          "enabled keeps MO2's warning triangle away.",
-         "to do" if needs else "done", needs,
-         note="" if needs else "Every master is in the modlist and active, and there is room in the load order.")
+         "to do" if lacks else "done", needs,
+         note="" if lacks else "Every master is in the modlist and active. The load order goes over the game's limit: a warning, said above."
+         if needs else "Every master is in the modlist and active, and there is room in the load order.")
 
     if rep.get("update"):
-        _update_steps(m, rep, step, doer, auto, bool(needs or unpacked))
+        _update_steps(m, rep, step, doer, auto, bool(lacks or unpacked))
         for i, st in enumerate(out):
             st["n"] = i + 1
         return out
@@ -879,7 +951,7 @@ def compile_steps(m: model.Model, rep: dict, auto: bool = False) -> list[dict]:
          "Last: after every ordinary mod in MO2's list (so it wins the files it shares with them), and before what the "
          "modlist's tools made, which stays last and is made again by the tools. That is where MO2 itself puts a new "
          "mod; “Manual placement” puts it anywhere else.",
-         "done" if not off else "waiting" if needs or unpacked else "to do", items,
+         "done" if not off else "waiting" if lacks or unpacked else "to do", items,
          note=("The modlist keeps its outputs under the heading “%s”: the mod goes right before that heading, and "
                "the %d mod(s) under it, with whatever the list keeps after them, stay after it." % (
                    place["heading"].replace("_separator", ""), len(place["outputs"]))) if place.get("heading") else
@@ -898,8 +970,9 @@ def compile_steps(m: model.Model, rep: dict, auto: bool = False) -> list[dict]:
             if p["active"]:
                 text = "%s: active, at position %s" % (p["name"], p["position"])
             elif keeps:
-                text = "%s: keeps the older version's place in the load order, position %s%s" % (
-                    p["name"], keeps["position"], "" if keeps["active"] else " (not active there, as you have it)")
+                text = "%s: keeps %s in the load order, position %s%s" % (
+                    p["name"], "the place it has (“%s” gives a plugin of this name now)" % keeps["of"] if keeps.get("of") else "the older version's place",
+                    keeps["position"], "" if keeps["active"] else " (not active there, as you have it)")
             else:
                 text = "%s [%s]: to activate, %s (%s)" % (p["name"], p["kind"], spot, pr["why"])
             items.append({"text": text, "plugin": p["name"] if p["active"] else "",
@@ -915,7 +988,7 @@ def compile_steps(m: model.Model, rep: dict, auto: bool = False) -> list[dict]:
              "MO2: Plugins tab, tick the plugin and drag it to its place." + (
                  " “Install mod”, above, does this too." if auto else
                  " Started with --allow-changes, ModTrap does this itself (“Install mod”)."),
-             "done" if not inactive else "waiting" if off or needs else "to do", items)
+             "done" if not inactive else "waiting" if off or lacks else "to do", items)
 
     # 4. What it overwrites, and what overwrites it: told, not asked (MT53).
     told, total_w, total_l = [], 0, 0

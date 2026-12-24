@@ -1312,3 +1312,641 @@ that list's pane to its top or its bottom.
 loaded anew, another modlist), and when they are drawn after "Rescan", each of the three lists is owed its
 bottom: the ones shown go there at once, the others when they are first shown. In every other reading anew the
 lists keep their places (§30).
+
+## 38. Source links by any page, asked at once; a fix for a plugin the game does not load (MT80)
+
+**An address the owner gives** (`sources.parse_link`, WHY§147). A mod's page at Nexus is known by its game and
+number, with whatever follows (a tab, a file's number, a mark in the page), under `www.`, `next.` or neither, with
+`games/` before the game or not, and as a "mod manager download" link. A repository at GitHub is known by its
+owner and name from any page of it, and from GitHub's hosts for code and for programs; the page of one release, a
+file of one release, or the packed code of a tag also names the release installed. GitHub's own pages (an
+organisation's, the settings) and an account's page are not repositories. An address without `https://` gets it.
+Anything else is kept as a plain address. The answer to the page says what was made of it.
+
+**Asked at once** (`Updating.ask_soon`). A link to Nexus or GitHub, once kept, starts a scan of that one mod, as
+"Ask about this mod now" does. While a scan is going the mod is noted and asked about when that scan ends.
+
+**The installed version** (`sources.gather`). The mod's own record first, then the list's file, then the version
+the mod's name ends with, then the one its archive's name ends with; the last two are marked "by its name" on the
+Updater list. `addjob` writes that version into the record of a mod it installs.
+
+**GitHub** (`updates.github_releases`, `github_verdict`). One question for a repository: its ten newest
+releases. Kept: the newest full release with its files; a pre-release that came after it; or, with no full
+release, the newest pre-release in its place. The verdict, in this order: the release named by a link or a record;
+the version (the same as the newest: current; both numbers and the newest higher: update; lower: current, said
+so); the newest release's version found whole in the mod's or the archive's name: current; else unclear.
+
+**A script extender plugin for another version of the game** (§25, §33; `evaluate.plugin_use`, `pex.py`,
+WHY§146). Judged only where the game loads that copy. Then the mod's compiled scripts are read, up to 600 of
+them, the mod's own copies and the copies the game loads:
+
+| what the scripts say | what is told |
+| --- | --- |
+| no script declares functions that this plugin names | a likely fault, as before |
+| scripts the game loads still call those functions | a likely fault, naming the scripts and the mods above that replace other files |
+| the scripts that called them are replaced, and none calls them now | a note, naming the mod that replaced them |
+| the declaring script is replaced by one that declares none of them | a note, naming that mod |
+
+The same holds in a mod's own weighing (§25), which also says where a mod above replaces the plugin itself. An
+archive in the older game's format is named only where the game loads that copy. The scan of every mod lists a
+mod's files up to two million and for up to a minute, within its own limit of time.
+
+## 39. One installer; the Installer tool in parts; versions in order (MT81)
+
+**The run** (`installRun`, the page). Started by a drop on the mods' list (with the place under the pointer,
+MT57) or on the Installer tool (without one), for up to ten archives. Its stages, shown in one box:
+
+| stage | what happens | where it waits for the owner |
+| --- | --- | --- |
+| Taken in | the archive goes to ModTrap's work folder | a mod that is in the modlist already (§25); the name (MT67) |
+| Unpacked | ModTrap's own unpacking | |
+| Answers | only where the archive has an installer: its questions, in the box | "Use these answers" |
+| Read | the analysis of §16 for the place | stops where something the mod needs is missing |
+| Placed | only for a drop without a place, with "Always place a new mod by hand": the box steps aside, one click on the Mods tab | the click; Esc ends the run with nothing installed |
+| Installed, Checked | the add job (§16.8): MO2 closed, safe copies, the lists read back | |
+
+A drop without a place and without that setting goes last, before what the tools made; an update takes the older
+version's place. Off the run: with "Install a dropped mod by itself" switched off (on as ModTrap comes), with MO2
+open, or without the switch for changes, a drop on the tool is taken in and read, and "Install mod" does the rest
+as before. More than ten archives at once are handed to the bulk installer (§36).
+
+**An installer's options** (`fomod.needs`, `Api._installer_marks`). For each option: the plugins its conditions
+ask to be active, and the masters of the plugins it installs, less the game's own and the installer's own. Each
+is looked up in the load order: active, not active, in a disabled mod, or missing. All active: "✅ in your
+modlist". Otherwise the option names what is not. Up to 600 options are read for masters.
+
+**What is in hand, and what is done.** The tool's list holds what is still to be installed, and mods of MO2 the
+owner asked to look at. A mod installed leaves it. "Installed lately" lists the newest fifty installs from their
+records (`/api/installed`, which gives the newest two hundred and the count of all). ModTrap's unpacked copies of
+installed mods: the newest fifty are kept (`Api._prune_staged`), at an install and at the opening of a session.
+
+**The tool's page, top to bottom:** Install (the button, the place, the tool card where one runs); the installer's
+questions where one waits outside a run; The mod (room in the load order, a card for each mod); The steps, in four
+parts (what the mod needs first: `needs`; the install itself: `install`, `update`, `enable`, `activate`, `health`;
+what it changes at its place: `files`, `differs`, `records`; afterwards: `tools`), each part with its number, its
+state, and its steps as rows, a step's reason behind "Why"; Installed lately.
+
+**Drop zones.** While a dragged file is over one, it has the class `glow` (the page's bar, the welcome page's
+zone, the Updater's, the bulk installer's, the one for ModTrap's own update).
+
+**Versions in order** (`updates.rank`, `updates.order`, WHY§148). Numbers, then pre-release, release, or release
+with a letter. Used by the GitHub verdict (§38) in place of numbers alone, and by the Nexus verdict where the
+installed file could not be told: a version that is a current file's is current; on a page with one current file
+in all, a lower version is an update and a higher one is said so.
+
+## 40. The older version removed after an update (MT82)
+
+The owner's setting `update_removes_old`, off as ModTrap comes. With it on, `Changes.run` does one thing more
+after an add that holds an update (§16.8, MT49) has ended and read its lists back:
+
+1. the modlist is read anew, and the request waits for that reading;
+2. each older version is looked at on it: gone already, still enabled, or enabled in another profile of this MO2:
+   left, with the reason; else
+3. the uninstall of §27 takes those that remain out, as one job of its own (safe copies, the lists read back, the
+   History's lines), and the update's job folder gets `removed.json`: that job's name and the mods;
+4. the answer to the page and to the Updater's run says what went and what stayed, and why.
+
+`Changes.revert` of such an add first undoes the uninstall its note names, where that still stands, reads the
+modlist anew, and then reverts the add. An older version the owner put back already is left alone.
+
+## 41. A download from Nexus, known by the code its name ends with (WHY§151)
+
+**The Updater** (`updates.nexus_verdict`). The installed file is looked for in this order: the file's number in
+MO2's records; the code at the end of the archive's name (`[0-9A-Za-z]{6,16}` after the mod's number, a version
+and a time, TL01§31) among the codes kept for the page's files; the archive's whole name. A file known by its
+code is judged as one known by its number. The verdict then carries the version the page states for that file,
+and the Updater list shows it, with a note where the mod's own record reads otherwise.
+
+**At install** (`Api._file_said`, `_new_staged`). An archive whose name ends so is matched to its file by what is
+kept of the page (`updates.file_by_code`), or, where nothing kept knows the code, by asking the page once
+(`updates.ask_files`), waited for up to six seconds. The file's version from the page is the mod's version (MT67),
+and the file's number is written into the mod's own record with the mod's number. Not for an update started by
+the Updater, which knows the file it fetched.
+
+## 42. An installer inside an update's run (MT83)
+
+`Updater._go`, after the archive is unpacked:
+
+- its record is in the state "installer" and ModTrap can read the installer: the stage "Unpack it" and the run
+  are set to "waits for you" (the run's `asks` is true, `handed` false), and the thread waits until the record
+  leaves that state. The page draws the installer's card (§16.1, §39) under the run's stages while `asks` is
+  true; its "Use these answers" is `/api/add/choose`, as everywhere. Then the run goes on: check, install, verify;
+- the record reads "installed" when the wait ends (the answers were given and the archive installed on Install
+  mods): `Updater._elsewhere` closes the run as done;
+- an installer ModTrap cannot read: handed to Install mods, as before.
+
+`Updater.state`, which the page asks for, first looks at every run that is handed over (`_reconcile`): one whose
+archive's record reads "installed" is closed by `_elsewhere`: the stages up to the install are marked done, the
+install's job is found among the session's adds by the new mod's name and becomes the run's, the new and the
+older version are told as the modlist now has them.
+
+## 43. What the older version was installed with (MT84)
+
+**The note** (`Api._choices_keep`, at the add that installs a mod built from an installer's answers): in
+`given-sources.json`, under "choices", by modlist and by the mod's name: the archive, the time, and the answers as
+`fomod.chosen` gives them: for every group that showed, its step's name, its own, and the chosen options' names.
+`Changes._given_renamed` carries it to a mod's new name.
+
+**For a staged archive that updates a mod** (`Api._installer_before`), in this order:
+
+1. the note under the older mod's name;
+2. the unpacked copy of the older mod's own install, where ModTrap still has it: its answers by number, read
+   through its installer into names;
+3. the older mod's files (`fomod.in_older`): the options whose own files are all in its folder, with the rule for
+   options that share places (WHY§153).
+
+By 1 and 2 ("record"), `fomod.prior_picks` turns the names into picks for the new installer, which
+`Api._installer_rec` puts under whatever the owner answers, for the view and for the build. By 3 ("files") no
+pick is made. Either way the options are marked in the view (`before`: "record" or "files"), and the page
+highlights them, with a line above the questions saying which of the two it is and what is chosen to begin with.
+
+## 44. The Updater list's header (MT85)
+
+The header above the Updater list's scrolling pane holds, beside the arrows of §37: "Scan for updates"
+(`scanUpdates`: the scan of §38 and MT37 for every mod that can be asked about), "Stop the scan" while one is
+going, and one line (`updatesBar`): what the scan is at; or its error; or when the last scan was and how many
+updates are out; or that none was made. The card at the list's top keeps the same two buttons and the account of
+the last scan in full.
+
+`updates.scan` takes `github_again`: the seconds within which a repository is not asked again. A scan the owner
+pressed for (`Updating.start` with nothing named) gives `GITHUB_PRESSED`, five minutes; every other scan
+`GITHUB_AGAIN`, twelve hours. A mod asked about by name is asked whatever was kept, as before.
+
+The top bar: "Rescan" (reads the modlist again) and "Health scan" (§25).
+
+## 45. An installer asked again, its pictures, and what the Updates tab asks while something moves (MT86)
+
+**Asked again.** In the Updater's run (§42, §43) the stages unpack and check are one loop. A staged record that
+was built before (state `ready` with an installer) is set back to `installer` when a run begins with it, and
+`_answers` waits. After the answers, the plan is read (`Api.add`, whose kept analysis is keyed by the record and
+its built folder), and `Updater._lost` asks `adding.lost_plugins(model, mod)`: the older version's active plugins
+that the newer one does not bring, each with the active plugins of other mods that name it as a master. Where
+there are any: with an installer, the run's `asks_why` is set, the record goes back to `installer`, and the loop
+turns; without one, the run ends with the reason. The same finding is an item of the plan's "needs" step, so an
+install from Install mods is refused before the add as well. `/api/add/installer` gives the questions with the
+record's own last answers over those of the older version (MT84).
+
+`/api/updater/start` with `{mod, staged}` begins a run with a record that is here; the page offers it on the
+newest run of a mod that failed or was stopped and has an installer ("Change the installer's answers").
+
+**Pictures.** `fomod.Option.image` is the installer's `<image path>`. The view gives `image: true` per option;
+`/api/add/installer/image` with `{id, option: "step.group.option"}` answers `{type, data}` (base64) or `{none}`.
+`fomod.image` gives only a file inside the unpacked archive, of a known image kind, of `IMAGE_MAX` at most. The
+page (`fomodPic`) asks when the option comes into sight, keeps the answer for the session of the page, and opens
+the picture large in a box of its own.
+
+**What the older version had.** `fomod.in_older(installer, older)` gives option keys and, for a group that may
+be left empty and has nothing there, `"step.group.none"`; the view marks that group `none_before`.
+
+**While something moves.** `/api/updates/live` gives `scan`, `last`, `reading`, `fetching` and `watch` without
+the rows. `pollUpdatesLive` asks it every two seconds while a scan, a wait or a fetch is going, and `loadUpdates`
+(the rows) when one of them ends, and every ten seconds of a scan. `renderUpdates` and `renderUpdater` draw only
+while their tab is looked at; the count on the tab is kept up always.
+
+## 46. The demaster library (MT87)
+
+**What it is.** `Changes.library()` reads the session's `demaster-*` folders, newest first: one that has
+`installed.json` and whose safe is not reverted is in place, and each mod of its plan that it disabled is
+*standing*: `{mod, job, when, mod_name, there, enabled}`. With them, the tools noted in those folders'
+`tools-run.json` (§14, MT29), the latest note of each, in the order of the runs: `{title, when, files, there}`.
+The page gets both with the demaster's state (`demaster.library`).
+
+**What is ticked.** The page keeps every standing mod that is still disabled in the ticked set (`libraryKeep`),
+and refuses to untick it (`togglePick`). `libWaiting()` is the ticked set without them.
+
+**The dry run and the demaster.** `/api/dryrun/plan` and `/api/dryrun/start` take the ticked mods and drop the
+standing ones (`Api._to_demaster`, `Changes.waiting`); with nothing left they refuse, saying that everything is
+demastered. The demaster follows the dry run as before (§6): its own job, its own mod "ModTrap - <the added
+mods>" on top, its own Revert. A plugin an earlier go changed is read where MO2 now loads it, so from that go's
+copy.
+
+**The steps.** `/api/steps` is asked with the whole ticked set. `compile_steps` takes the dry run at hand as
+these mods' where its mods are among them and include every one that is still enabled. `Api._touched_for`
+gathers what the dry runs of the several goes told (XE01§18), newest first.
+
+**The Library tab** (the tab named Selection before). One scrolling pane: the library's card (`renderLibrary`:
+demastered, added, the tools), then the demasters in place with their Revert, the dry run's plan, and a card for
+each ticked mod.
+
+**The tools alone.** "Run the tools again…" (`toolsAgain`) offers the noted tools that are still in MO2's list
+and the tools the steps name, each ticked; `startToolsRow(list)` then starts them one after another
+(`toolsInARow` with `state.toolsQueue`), by the same rules as the row after a demaster (§16.8): one at a time,
+a tool that wrote its output is followed by the next, one that wrote nothing ends the row. Each run is noted
+with the newest demaster in place, as any run is.
+
+## 47. Mods transferred from another modlist (MT89); a mod's folder shown (MT88)
+
+**The other modlist.** `/api/transfer/open {folder, profile}` reads another instance with `instance.load`, off
+the request, into `Api._other`; the open modlist's own folder is refused. `/api/transfer` answers its state, the
+modlists the sessions remember besides the open one (`known`), and, unless `rows` is false, its mods and
+separators lowest priority first: `{name, kind, priority, enabled, there, link}`; `there` says that the open
+modlist has an entry of that name. It is only ever read.
+
+**Enabled mods.** `/api/transfer/take {mods}` (twenty at most) makes for each a record among the taken-in
+archives (§16.1) whose `root` is the mod's folder where it lies: `source: "transfer"`, kept in memory, not on
+disk. A name the open modlist has is turned away. The page then asks `/api/add` and `/api/add/run` with the
+records and the place (`before`), as the bulk installer does (§36). `addjob.plan` marks such a mod `keep_meta`:
+`AddJob._copy_in` copies its `meta.ini` as it is and its files with their dates. After the add, `Changes.run`
+calls `Api.transfer_done`: ModTrap's notes of the mod (`links`, `mods`, `choices`, `favourites` in the given
+sources' file, §38, §43) are copied from the other modlist's key to the open one's, where the open one has none
+of that name, and the record is dropped.
+
+**Separators and disabled mods.** `/api/transfer/place {items, before}` (two hundred at most; with the switch
+for changes, MO2 closed) builds one add job's plan directly: each `staged`, `keep_meta`, `off`, a separator
+also `separator`. `AddJob.run` places an `off` entry with `enabled=False`; `check` wants it in the list,
+disabled, or there as a separator. No plugin is touched. An enabled mod named here is turned away.
+
+**Room.** `AddJob._copy_in` asks `shutil.disk_usage` of the mods folder before the first file of any mod and
+refuses where the mod and `ROOM_SPARE` do not fit.
+
+**The page** (`xfer*`, tab "Transfer mods"). Left list: the other modlist's rows; a click picks (`xferClick`:
+plain, Ctrl, Shift; `xferBlock` gives a separator and the mods under it); rows the open modlist has by name
+cannot be picked. Right list: the open modlist by priority, with a last row for the end of the list. A drag
+(`dragstart` on the left; `dragover` and `drop` on the right, `xferAim`) aims above the row under the pointer's
+upper half, above the next under its lower half, and scrolls the list at its edges. The drag carries a type of
+its own and no text; the document's file-drop handlers return at once while it is going. `xferAsk` asks once;
+`xferRun` walks the picked rows in order: runs of separators and disabled mods go to `/api/transfer/place`,
+runs of enabled mods in lots of eight to take and `bulkLot`; a refused lot mod by mod; the refused once more,
+each above the next picked mod that went in. What was left out is listed above the lists.
+
+**A mod's folder (MT88).** `/api/mod/folder {mod}` shows the folder ModTrap read for that mod of the open
+modlist (a mod, a separator, Overwrite) through `Api.opener`, which is `os.startfile` on Windows. Menu items:
+"Open mod folder" in `modMenu` and, for the mod a plugin is loaded from, in `pluginMenu`; "Open separator's
+folder" in `sepMenu`.
+
+**The transfer as it goes** (0.3.80). `xferRun` keeps `xfer.prog`: one entry for each picked row, `{name, kind,
+enabled, state, note}`, with `state` one of `wait`, `going`, `done`, `again`, `out`; the part of the lot that is
+being done (`phase`); and whether it is over. `xferBox` draws it as a box over the page: a bar, a count, the
+lines, "Stop the transfer", and "Hide" (while it goes) or "Close" (when over). `xferLot` is the lot of §36 with
+a word for each of its parts. "Show the progress" and "Show the last transfer" (`transfer-show`) bring a hidden
+box back.
+
+## 48. The dry run's result, given in parts; the page's own stalls (WHY§159)
+
+**The dry run in hand.** `/api/job` (asked at every round) gives the job without `result`, and `has_result`.
+`/api/job/result` gives `{id, result: {files, not_loaded, held_changed, missing}}`, each file with every field
+but `items`, and `item_count`. `/api/job/file?name=` gives one dependant's first `JOB_ITEMS` records, each with
+its first `JOB_ELEMENTS` elements, and `count`. `Api._job_whole` is the job with its result, for ModTrap's own
+use (the Process tab's stages). The page draws a card for each dependant (`jobResult`) and a dependant's records
+when its line is first opened (`jobFile`); "Show every record" is offered up to `JOB_OPEN_ALL` dependants.
+
+**The page's stalls.** `slowWatch` observes the browser's long frames (of 250 ms and more; long tasks where the
+browser tells no frames) with the function each spent longest in, and the answers of `/api/…` larger than half a
+megabyte. Once a minute, if there was a stall and the page is in sight, it posts `{frames, total, worst, by,
+big, tab, nodes}` to `/api/page/slow`; `Api.page_slow` takes numbers, a tab's name, function names of plain
+characters and paths under `/api/` only, and writes one line to the log, at most twice a minute.
+
+## 49. MO2's plugin lists tidied before a tool's start (MT90)
+
+`Changes.stale_plugins()` gives the plugins the profile's lists name, as they are on disk now, for which the
+model has no file (`PluginRow.source is None`, not one of the game's own), each `{name, mod, kind, active,
+position, was_before}`; nothing where the game's own folder gave no plugin. `Changes.tidy_lists()` makes one
+list job of them: `ListJob.tidy` (op `plugins tidy`) takes copies of both lists into the job's safe folder,
+removes the lines (`profile.remove_plugin_lines`), reads the lists back, and writes a History event "plugin off
+the lists" for each. Its undo puts the files back whole, or, where the lists changed since, each plugin before
+the plugin it stood before, with its star.
+
+`Api.tool_start` calls `Api._tidy_lists` first among what it sets right before a start (§16.8): nothing without
+the switch for changes, with the setting `tidy_lists` off, or while MO2 is open; ModTrap's own MO2 of a run just
+ended is waited for (`wait_mo2_gone`). What was done or found is among the run's `before` lines. A run begun
+after a tidying reads the modlist again when the tool has gone, whatever its outcome. `_worth_again` gives the
+lists still naming such plugins as a reason for one more start.
+
+`tools.json` holds the framework's line "Load order had mods that were missing" as a sign of its log, an error,
+with what it means.
+
+The probe (`probejob.Probe`) takes `settle`, `Api.wait_mo2_gone`: where MO2 is still open when the probe needs
+it closed, MO2's end-of-run message is closed and MO2 asked to close before the owner is asked to.
+
+## 50. What a settings file holds only for the mod, taken out (MT91)
+
+`settingsfix.plan(text, plugins, layout, where by line)` gives the edits for one file: `section` (lines `n` to
+`to`: a heading that is exactly a plugin's name, to the line before the next heading), `exclusion` (line `n`
+replaced by `new`: `without_exclusion`), `line` (line `n`, not `sure`). Nothing for a JSON file or a file of
+conditions. `settingsfix.decode` gives a file's text only where it can be written back byte for byte (UTF-8 with
+or without its mark, or Windows-1252). `steps.read_mention` attaches the plan to each mention as `fixes`.
+
+`compile_steps`, for each file of the settings step (§14): `waits`, the title of the tool whose output mod the
+file lies in while that tool has no run noted since the demaster (the file is then not counted as the owner's);
+and `fix`, `{sure, unsure, what}`, where ModTrap may change the modlist, every ticked mod is disabled, and the
+file does not wait. With only waiting files left the step is ModTrap's, "waiting".
+
+`/api/steps/settings/fix {mods, path, unsure}` (`Changes.settings_fix`): needs a demaster in place and every
+plugin of the mods out of the modlist; `path` must be one of the files the steps' own look found for these mods
+in this reading, inside a mod's folder or Overwrite; a tool's file is refused until the tool has run. The file is
+read and planned again; the sure edits, and with `unsure` the others, are applied. Kept with the demaster in
+`settings-before/`: the file as it was before the first edit, and `manifest.json` (`path`, `copy`,
+`sha_before`, `sha_after`, `edits`). A History event "settings file changed". The steps' look is made anew.
+
+`Changes._settings_back` (in the demaster's Revert, before `_tools_back`): a file whose checksum is `sha_after`
+gets its copy back; one changed since is left and named in the Revert's event.
+
+The page: `settingsFixBox` on the file's line of the step (what would be done, one button for what is sure, one
+that includes the lines ModTrap cannot judge); `settingsTidyAuto` with the setting `settings_tidy`: after each
+reading of the steps, the files with sure edits are sent once each, with `unsure` false.
+
+## 51. A MO2 of ModTrap's last run is seen out before the next run (WHY§162)
+
+`Api.post`, for every route that starts something through MO2 (`LAUNCHES_MO2`, but not the owner's "open MO2"):
+where MO2 is open on this modlist and it is one ModTrap started (`mo2()["ours"]`), `wait_mo2_gone` is given
+`STALE_MO2_WAIT` seconds: MO2's end-of-run message is closed as it shows and MO2 is asked to close. If it has
+not gone, the route is refused with `STALE_MO2`, and nothing is started. A MO2 the owner opened is not waited
+for: a command may be handed to it, as before (§7).
+
+The dry run (`dryrun.Job`) and the demaster's run (`Demaster.run_xedit`) take xEdit for closed only once it was
+seen running and has been gone for `GONE_GRACE`; where the command's own program has ended and no xEdit was ever
+seen for `NEVER_SEEN` seconds, the run ends with "xEdit did not start".
+
+## 52. The transfer's rows follow the mods folder; a refused change is waited out; a separator is deleted (MT93, WHY§163)
+
+`Api.transfer_state`, with rows: `there` of a row is whether the open modlist's mods folder holds a folder of
+that name at this moment (`Api._folders_now`: one listing; the model's own names where it cannot be listed).
+`stale` is true where, for any row, that differs from what the model read (`folder is not None`), and the
+modlist is not being read.
+
+The page: `xferLoad(true)` is called when the other modlist is ready, after a transfer, when `state.loaded`
+changed since the rows came (`xfer.leftFor`), and when the tab is shown. On `stale`, with no transfer going, it
+asks for `/api/rescan` once for that reading, at most once a minute, and at most three times in a row. `xferRescan` (the tab's "Rescan"):
+`/api/rescan`, then `/api/transfer/open` with the same folder and profile. The left list keeps its scroll where
+the same reading of the other modlist is shown again.
+
+`settledApi(path, body)`: waits for `bulkSettled`, asks, and on a refusal that matches `BEING_READ` waits and
+asks again (120 times at most). Used for `/api/transfer/place` and for `/api/add/run` in a transfer's lot, a row
+of installs, and a single install.
+
+`Changes.list_uninstall` and `ListJob.uninstall` take separators as well as mods. A separator is never counted
+among the modlist's original parts or the unknown ones, and no plugin plan is made for it. Its record has
+`kind: "separator"`; the History events are "separator deleted" and, on undo, "separator put back". Where every
+entry of the job is a separator its text is "Deleted the separator …". The page: `deleteSeparator` from
+`sepMenu`.
+
+`Api._leave_alone` asks `_leave_alone_spec(exe, shown=False)`: the tool's programs whether or not its newest log
+shows the crash; the words and the History's reason say which. With the setting off and no crash shown it
+returns nothing. `_worth_again` still asks with `shown=True`.
+
+`toolrun.MESSAGE_GRACE` (1 s): once the tool is gone for that long, MO2's message is asked to close at every
+poll. The run still ends only when MO2 has gone and the tool has been gone for `GONE_GRACE`, or `MO2_STAYS`
+after the message was closed.
+
+## 53. Updates in a queue; an idle round writes nothing; a blocked demaster holds the tools (MT94, MT95, WHY§164)
+
+**The queue.** `Updater.queue(mods)` appends mods of the modlist that are neither in the queue nor being updated
+and starts the pump thread; `Updater._pump_on` takes the first of the queue when `_holds_queue()` is false (no
+run `going`, none `yours` with `waits_page` and not handed, none being begun) and calls `start(mod)`. A run that
+got a page to open has `needs_open` set. A start that raises gets a failed run of its own (`_failed_start`).
+`Updater.state()` adds `queue`, and `going` is true while the queue holds anything. `queue_clear` empties it.
+Routes `/api/updater/queue` (`mods`, at most 2,000; refused by another version's page like a start) and
+`/api/updater/queue/clear`.
+
+The page: `updateAll(rows, where)` (rows of the Updater list; those with `state == "update"` and a way to get
+the file), from `upSepMenu` (a separator's row, `data-sep`, in the Updater list's table) and from `modsMenu`.
+The Updater tool draws `#updater-queue`. `pollUpdater` tries once, for each run with `needs_open`, to open its
+page in a tab or the site window.
+
+**No write that changes nothing.** The setter of `Node.prototype.textContent` is wrapped once: for an element
+whose only child is a text node with the same text, or which is empty and set to "", nothing is done.
+`fresh(elem, key)` remembers the key a place was last built for (`#s-work`, `#notes`, `#profile`).
+
+**The watcher.** `slow.how` is `frames` where `PerformanceObserver.supportedEntryTypes` names
+`long-animation-frame`, else `beats`: `slowBeat` counts a 100 ms timer that comes 400 ms late or more, under
+`slow.at` (set by `tick` at each of its parts). `/api/page/slow` takes `browser` (family and main version) and
+`how`, and with `hello` writes one line that no stall was told.
+
+**A blocked demaster.** `compile_steps(..., placed)`: with a demaster in place and a ticked mod enabled, a
+tool's step is `waiting`; a run noted `with_mod` (written by `Changes.tool_ran` where `plan.json`'s mods are
+still enabled) does not make it done. The page's row of tools starts only steps that are `to do`.
+
+`dryrun.parse_report` gives each file `needs_kinds`: up to eight of `{signature, part, why, records}`, the
+records that need the owner counted by the first such element (`_why_left`). `needs_words` makes the line the
+log, `brief()` of the steps (`needs_words`) and the Dry run tab show.
+
+`demaster.Plan.also_mods`: enabled mods that hold a trapped plugin (the plugin's `source` or `also_in`), are
+not ticked, and hold no plugin besides trapped ones. Disabled with the ticked mods where the plan is not
+blocked, with a History event; part of the demaster's own check. A holder with other plugins gets a note.
+
+## 54. A condition read, decided, and summed anew (MT96, WHY§165, XE01§23)
+
+**The script.** `ReportCondition` (called for each entry `ReportEntries` reports): line `K`: file, record,
+list, the entry's place, the number of `CTDA\Type`, `Shape(entry)`. Report format 7.
+
+**Reading.** `dryrun.read_condition(native, shape)` → `{function, op, or, global, value}`.
+`holds_without(c, path)`: for a function in `_ABSENT` (what it gives where the thing does not exist), with a
+number to compare with and the mod's thing as `Parameter #1`: True or False; else None.
+
+**Sorting.** `parse_report` asks `resolve_part` for each part as before. For an element it has no answer for,
+`_settle_entry`: an entry directly in the part's list, with a `G` line, that does not break a group:
+- its source is a plugin that goes → `entry` (`came: added`);
+- it has a source that stays → left;
+- no source and a `K` line: `cond` is kept on the element. Joined by "and": holds anyway → `entry`
+  (`came: always holds`); else left, with `choice` and `choice_words`. Joined by "or": never holds → `entry`
+  (`came: never holds`); cannot be judged → left, with `choice`; always holds → left, no choice.
+`why` is kept on every element left.
+
+`sum_file(fd, decided)` derives everything a file comes to from its elements: each record's `would`, `own`,
+`entries`, `needs_you`, `needs_kinds`, `choices` (`{key, words, records, taken, signature, part}`) and
+`reading`. An element with a `choice` whose mark (`plugin, folded | key`) is in `decided` is `entry`
+(`came: decided`).
+
+**The owner's word.** `dryrun.decide(job_dir, data, plugin, key, take)`: `decisions.json` in the dry run's
+folder, the file summed anew, `result.json` and `job.json` rewritten. `Job.decide`, `PastJob.decide`. Route
+`/api/dryrun/decide` (`plugin`, `key`, `take`); refused while a demaster is in hand. `brief()` of the steps
+gives `choices` for a plugin that needs the owner or can be demastered; `Changes.demaster_plan` adds
+`can_decide`. `demaster.plan` writes a note for each kind of condition taken out, with by whose word.
+
+The page: `choiceBox(plugin, choices)` on the plugin's line of the Steps tab and on its card of the Dry run
+tab. `autoGo`, at a plan with `can_decide`, goes to the Steps tab. After an install the steps' keys are
+cleared before the row of tools reads them; with `check.needs_you` the row starts nothing and
+`/api/mo2/open` is not asked.
+
+## 55. A patch by what it holds; the standing word on conditions; a stopped demaster done anew (MT99, WHY§168)
+
+`parse_report`: `fd["all_for"]` for a file that is not `made_for`, was read to its end, has at most `PARTNERS`
+masters besides the game's and the trapped ones, at least `ALL_FOR_MIN` records, and `needing * 10 >= records *
+9`. Such a file is among `gone` before any part is resolved, and reads "patch only" with `why` "nearly all of
+it needs the mod".
+
+`parse_report(..., conditions_out)` (the setting `conditions_out`, on unless set off; kept in the result as
+`conditions_out`): `sum_file(fd, decided, standing)` makes every element with a `choice` an `entry`
+(`came: standing`), and its choice `taken` and `standing`. `decide` sums with the result's own value.
+`demaster.plan` notes each kind with "As your setting says".
+
+The page: `choiceBox` shows a standing choice without a button. `demasterGo`, before the dry run: a job of
+`state.demaster.jobs` that is `installed`, whose mods are all among the waiting ones and not all among its
+`disabled`, is offered once (`state.dmKeep`) to be reverted (`/api/demaster/revert`), after which the one go
+waits for the modlist and goes on.
+
+## 56. A settings file judged by the owner, or passed by data (MT100, WHY§169)
+
+`judged.py`: `judged.json` in ModTrap's home, `{"files": {path inside the mod, folded: {"file", "when"}}}`;
+`load`, `put(rel, on)`, `passed(rel, known, files)` → `{"by": "you", "when"}`, `{"by": "data", "why", "source"}`
+or None. `mentions.json` has `passed`: `{pattern, label, why, source}`, read by `census.passed_kinds()`.
+
+`compile_steps(..., judged_files)`, in `said(x)`: where every open line of the file is of an unread kind (no
+line that leaves the mod out, none that may hold), `judged.passed` is asked. Passed: `open` 0, no `look`, the
+verdict "nothing to do: …" with the reason, `judged` true where it was the owner. Not passed: `can_judge`.
+Route `/api/steps/judged` (`file`: the path inside the mod, never one with `..`; `on`). The page:
+`judgedButton(it)` on the file's line.
+
+## 57. The page's round without a clock; short stalls; an answer sent at once (MT101, WHY§170)
+
+**The waiting question.** `Api.wait(body, longest=WAIT_LONGEST, look=WAIT_LOOK)`, route `POST /api/wait`:
+`{mark, also, page}` → `{mark, changed}`. `round_mark(also)` is a short hash of the state (its session without
+`ui`, its sessions without `updated`: the page's own layout, kept, is nothing new to it), the job's state, the
+log's newest number, and the answers to `also`: pairs of a path and a body, only
+`/api/history` and `/api/updater` (no body) and `/api/steps` and `/api/add/status` (their bodies), each of which
+only reads; anything else is refused. The question is answered when the mark differs from the page's, after
+`WAIT_LONGEST` (25 s), when ModTrap closes (`_no_wait`), or when the same page (`page`, its mark of MT64) has
+asked a newer one (`_waits`). Meanwhile ModTrap looks every `WAIT_LOOK` (2 s).
+
+**The page's loop.** `loop()`: a round (`tick()`), then: something going (`roundGoing()`: a reading, a job, a
+tool, a demaster, a probe, a save, an add being read) → again in 0.8 s; `roundAlso()` null or ModTrap not
+answering → again in 2.5 s. `roundAlso()` is null while `roundOwn()`: something the page itself carries out from
+one round to the next (the demaster's chain `dmChain` and its waits, the tools in a row, an install or an update
+that goes by itself, the settings tidied, a drop, a transfer), or ModTrap's own reading and scanning, which
+those wait for; and while steps are looked into, the tools are checked, or a row of installs is under way. Else,
+after one more round by the clock (`round.calm`: what a round sets going on the page is taken up by the next),
+`roundWait(also)`, held by an `AbortController`; `also` is worked out anew for each asking, for the tab shown
+then. `changed` → a round at once; time up and unchanged → the
+question is asked again, no round; no answer → 2.5 s, as before. `roundNudge()` ends the waiting question and
+makes a round 0.3 s later, and not within 1.5 s of the one before: called on a press, a tick, a drop, Enter, the
+page shown again, and after every write of the page's that is not one of the round's own (`ROUND_OWN`). A
+question answered at once twice running (`round.quick`) → the next round only after 2.5 s. The Updater tool's
+tab keeps a clock of its own only while an update goes (0.8 s); otherwise the round asks for it, and the
+waiting question covers it.
+
+**Short stalls.** `slowBeat(long)` runs in every browser: a beat 60 ms to 400 ms late is kept in `slow.small`
+with its time, and counted in `slow.when` under what went on: `round` (in a round or within 0.3 s after it),
+`press` (within 0.7 s after a press, a key, a change), `scroll` (within 0.4 s after a scroll), else `idle`.
+Once a minute, with four or more: `small: {n, total, worst, every, idle, scroll, press, round, rounds}` goes
+with `/api/page/slow` (`every`: the middle one of the gaps; `rounds`: the rounds made in that minute).
+`page_slow` writes one line at most every five minutes, in numbers only.
+
+**An answer sent at once.** `Handler.disable_nagle_algorithm = True`: an answer's head and body are two writes,
+and the second no longer waits for the browser's word on the first.
+
+## 58. Tailor's saved outfits read; an install at the limit warns; MO2's log kept (MT103, MT102, MT92, WHY§172)
+
+**Tailor (TL01§27).** `mentions.json` has a kind for `SKSE/Plugins/Tailor/outfits.json`, layout `tailor`.
+`steps._tailor_named(text, lows, beside)` reads the file's tree and gives each line that names a ticked plugin
+one of: `piece` (a piece of an outfit that keeps others), `all pieces` (every piece of the outfit is the mod's,
+and nobody is given it), `worn` (the same, and Tailor's files give it to an NPC), `worn?` (the same, and who is
+given it could not be read); `""` where the file is not laid out as Tailor's. `_tailor_given` reads
+`assignments.json` (rows of NPCs not of the mod's own plugins: the outfit numbers they name) and, where a row
+draws at random, `library.json` (every number in a list). `beside(name)` is the copy in force of a file of the
+same folder: `census.winning(inst, rel)`, Overwrite first, then the enabled mods from the highest priority.
+`OPEN_WHERE` are the readings left to the owner: `worn` and `worn?` among them, with the outfit and the NPC in
+the line's meaning and what to do in the game.
+
+**The edit.** `settingsfix.tailor_plan(text, lows)`: one edit of kind `pieces` for each outfit that has pieces of
+the mod and keeps others, by the outfit's number; `sure`. Only where `tailor_tree(text)` holds: the text, read
+as a tree and written back two spaces to a level with its own line ends, is the same text. `apply` takes the
+pieces out of the tree and writes it back so. In the step it is offered, and done by the setting of MT91, also
+where no line of the file is left to the owner.
+
+**The limit (MT102).** `adding.compile_steps`: a need for room is `{"tag": "over the limit", "cls": "warn",
+"warning": True}` and does not hold the step back (`lacks` are the needs that do). `loadcheck`: over the limit is
+a warning, not a question. `Api._over_limit(m)`: a note in the state's `notes` while more plugins are active
+than the game loads, counted once for a reading of the modlist. The probe's own note of MT97 is said where the
+step carries that warning.
+
+**MO2's log (MT92, MO01§18).** `winauto.on_message_closed`: told when `close_message` closed a message.
+`Api.mo2_message_closed(image)`: for MO2, at most once in 20 s, the last 96 KB of `<instance>/logs/
+mo_interface.log` are written to the session's `tool-logs/MO2/mo_interface-<time>.log`, which a saved session
+takes with it. Only read.
+
+## 59. A plugin's place in the load order: kept at an install, noted and checked at a demaster (MT104, WHY§173)
+
+**At an install.** `adding.analyse`: a plugin of a mod to be installed that the load order already names and
+that is not this mod's own active one gets `keeps` (`position`, `active`, `of`: the mod that gives it now) where
+the mod is an update (MT40) or another enabled mod gives the file; `addjob.plan` places no plugin that `keeps`.
+Where the lists hold the name with no mod behind it, the plugin is proposed "before" the plugin that follows it
+now: placed where it stands, and activated.
+
+**The note.** `demaster.install` ends by adding to `installed.json` what `places.note` gives: `order`, the load
+order's names as they stood, and `places`, for each plugin touched `{plugin, mod, role, position}`; `role` is
+`demastered`, `switched off` or `taken out`.
+
+**The reading.** `places.read(kept, m)` (or with the load order's names alone): for each noted plugin `was`,
+`now`, `state` (`at its place`, `moved`, `gone`, `unknown`), `words`, `left_above`, `new_above`, `mod_now`; by
+the mod that gave it. The witnesses are the plugins in both orders that the demaster did not touch, less those
+that changed their own order (`_steady`: the longest rising run). A plugin is at its place while it stands
+between the nearest witness above and the nearest below its old place. `moved` are those that do not (never a
+plugin `taken out`); `moves` is what puts them back, one after the other: each directly after the nearest
+plugin above its old place that is at its place or already put back.
+
+**Where it is used.** `Changes.demaster_install`: the task `order` of the stage "Put in place", from the list on
+disk. `Changes.places_public()`: the reading for the demaster in place, once for a reading of the modlist, with
+`job`, `mod` and `for` (the demaster's mods). `steps.compile_steps(..., order)`: the step `order`, shown where
+one of the ticked mods is the demaster's; its items are `{mod, places: [...]}`, its `moves` the number to put
+back, its action `places` where there are any. `Api.process_public`: a stage "Load order", a task for each mod.
+`Changes.places_back`, route `/api/demaster/places`: each move as a list job of its own (`ListJob.plugin_move`),
+so in the History and with its undo; MO2 closed (MT71).
+
+**The page.** `placesTable(it)` draws a mod's plugins; the step's button calls `placesBack`. `placesAuto(d)` calls
+it by itself while `state.placesFor` names the demaster in place: set when the page's own chain has put a
+demaster in place, dropped once the places are right and the tools in a row are over.
+
+## 60. Clearing a search; the Updates bar; purge, forget, reset the probe (MT108, WHY§175)
+
+**Clearing.** `clearable(input)` puts a search box in a `span.clearwrap` with a button `.clearx` that shows while
+the box has text, empties it, sends it an `input` event and gives it the focus. Used for `mods-search`,
+`plugins-search`, `add-search`, `transfer-find-from`, `transfer-find-into` and the Updates list's own search.
+
+**The Updates bar.** The filters, the search and the line under them are in `.upbar`, sticky at the top of the
+list's pane; the table's titles stand at `top: var(--upbar)`, set on `#updates-list` from the bar's height when
+it is drawn and whenever it changes (`upbarWatch`, a `ResizeObserver`).
+
+**Purge.** `Changes.demaster_purge`, route `/api/demaster/purge`: the demasters in place, newest first; for each,
+`_purge_ready` (the modlist read and ModTrap settled, at most `PURGE_WAIT` seconds), `demaster_revert`, ready again,
+and `demaster_revert(finish)` where the job then has `unfinished` or `left_behind`. `{reverted, left, text,
+notes}`; it stops at the first refusal. Page: `#dm-purge` on the Library tab's bar, `purgeDemasters()`, MO2 closed
+first (`NEEDS_MO2_CLOSED`).
+
+**Forget.** `Changes.demaster_forget`, route `/api/demaster/forget` `{job}`: writes `forgotten.json` in the job's
+folder and a History entry "demaster forgotten". `demaster_jobs` gives such a job the state `forgotten`; the
+library passes it over; `_placed` never finds it; its Revert is refused; `jobs_clear` clears it. Page:
+`forgetDemaster(j)`, a "Forget…" button beside Revert in the Library's "Demasters in place" and the History's jobs.
+
+**Reset the probe.** `Changes.probe_reset`, route `/api/probe/reset`: `probe.json` moved aside to
+`probe-reset-<time>.json`, the probe in hand dropped, a History entry "probe reset"; refused while the probe runs.
+Page: `#probe-reset`, `resetProbe()`.
+
+## 61. The game's version; what a newer file is; a plugin's last place; the failing MO2 plugin (MT92, MT105, MT106, MT107, MT109, WHY§176)
+
+**The game's version (MT106).** `gamever.of(inst)`: in `inst.game_dir` (MO2's `gamePath`), `SkyrimVR.exe` or
+`SkyrimSE.exe` and its script extender's loader; each read by `file_version`, the four numbers of the fixed version
+record after "VS_VERSION_INFO" in UTF-16. Kept by size and time. The page's game chip shows it (`game_version` in
+the state). `fomod.view(..., versions)`: a condition on a version is tested as MO2 does (`_version_holds`, MO02§8;
+unread: met, as before); `edition_fit(text, game, ae_beside)` reads an option's name, else its description, for
+versions, ranges ("+", "and later", "or older", "pre-", "x - y") and edition words; in a group of one choice the
+only option that fits, beside one that does not, is chosen where the owner has not answered (`fits`, `fits_why`,
+`suggested`).
+
+**A newer file (MT109).** `updates.same_line(own, cand, game)`: False for another edition the game does not run, for
+another kind of file while the installed one is current, for a version not higher; None for an edition word where
+the game is not known. `nexus_verdict(row, kept, game)` puts every candidate of a group or a chain through it
+(`judge`), keeps those turned down for the text, and leaves out of the page's main files a file for another
+edition. `updates.game_of(inst)` gives the game to the three callers.
+
+**Disabled mods (MT105).** `updating.account`: a disabled mod's state is `disabled`, with the enabled mod of the same
+page named; the scan asks only for mods an enabled mod has; `ask_soon` asks nothing for a disabled mod.
+
+**A plugin's last place (MT107).** `seen.note(session_dir, order)` at every reading: `plugin-places.json`, each
+plugin with the one above and the one below. `adding.analyse(..., seen_places)`: a plugin the load order does not
+hold goes `back` where it last stood (`seen.place`); for an update, a plugin the newer version names otherwise
+`takes_place_of` the older version's plugin of the same kind that it lacks. The Updater's run says which.
+
+**The failing MO2 plugin (MT92).** `mo2plugin.failing(log)`, `plugin_of(file, line)` (the class around the line, its
+`name` and `master`, by `ast`), `enabled`, `set_enabled` (one line of `[PluginPersistance]`, the key by `qt_key`).
+`Api._mo2_plugin_learn` after a message (`mo2-failing-plugin.json`); `_mo2_plugin_off` in `_launch`, MO2 closed and
+the setting `mo2_plugin_off` on (`mo2-plugin-switched.json`, a copy of the file kept); `_mo2_plugin_back` from the
+state whenever MO2 is seen closed, nothing in hand and no MO2 running. Each change in the History.
+
+## 62. An installed file is no newer file (MT110, WHY§177)
+
+`updates.nexus_verdict`: `mine_set`, every installed file number; `judge` refuses a candidate in it, and so does the
+fallback that offers a later main file for an old one. Where an installed file is current, an older installed one
+is dropped when `_replaced_by_installed`: one of its successors in the chain is installed, or an installed current
+file shares its group, or an installed main file or update of the same line has a higher version. `same_line(own,
+cand, game, own_version=)`: without the installed file's page entry, the mod's own version takes part in the version
+test.

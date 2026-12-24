@@ -29,6 +29,9 @@
        ReportEntry): file, the record's form id, the list's name, the entry's place in it, the plugin loaded
        before the dependant whose version of the list has the very same entry ("" if none), and 1 if taking
        the entry out would join the conditions on either side of it differently, else 0
+    K  for such an entry that is a condition (see ReportCondition): file, the record's form id, the list's name,
+       the entry's place in it, the number of the condition's "Type", and everything the condition holds, as
+       text (its function, the value it compares with, what it is asked about)
     T  a record that a plugin named under touch.N in the job really changes (see ReportTouched): file, the
        record's form id, its signature, the plugin the record belongs to, and the signatures of the fields that
        differ from the version the plugin's author had before them (comma separated; ? where a part that
@@ -346,6 +349,27 @@ begin
   slOut.Add('G' + #9 + fn + #9 + recForm + #9 + Clean(Name(top)) + #9 + IntToStr(idx) + #9 + srcFile + #9 + IntToStr(breaks));
 end;
 
+// What a condition says. For an entry of a list that is a condition: the number of its "Type" (how it compares,
+// and its marks), and everything it holds as text, from which ModTrap reads its function and the value it compares
+// with. Without this a condition that tests a thing of a trapped plugin could only be left to the owner. It only
+// reads.
+procedure ReportCondition(fn, recForm: string; top: IInterface; idx: integer);
+var
+  en, typ: IInterface;
+  n: integer;
+begin
+  en := ElementByIndex(top, idx);
+  typ := ElementByPath(en, 'CTDA\Type');
+  if not Assigned(typ) then
+    Exit;
+  // Never the reason a dry run fails: a condition that cannot be told is left out, and stays with the owner.
+  try
+    n := GetNativeValue(typ);
+    slOut.Add('K' + #9 + fn + #9 + recForm + #9 + Clean(Name(top)) + #9 + IntToStr(idx) + #9 + IntToStr(n) + #9 + Shape(en));
+  except
+  end;
+end;
+
 procedure ReportEntries(fn, recForm: string; rec, top: IInterface);
 var
   i: integer;
@@ -353,8 +377,10 @@ begin
   if (ElementTypeAsText(top) <> 'etSubRecordArray') and (ElementTypeAsText(top) <> 'etArray') then
     Exit;
   for i := 0 to Pred(ElementCount(top)) do
-    if NeedsTrapped(ElementByIndex(top, i)) then
+    if NeedsTrapped(ElementByIndex(top, i)) then begin
       ReportEntry(fn, recForm, rec, top, i);
+      ReportCondition(fn, recForm, top, i);
+    end;
 end;
 
 procedure ReportParts(fn, recForm: string; rec: IInterface);
@@ -607,7 +633,7 @@ var
   f: IInterface;
   depName: string;
 begin
-  slOut.Add('H' + #9 + 'modtrap-report/6' + #9 + slJob.Values['mode'] + #9 + IntToStr(wbVersionNumber));
+  slOut.Add('H' + #9 + 'modtrap-report/7' + #9 + slJob.Values['mode'] + #9 + IntToStr(wbVersionNumber));
   n := StrToInt(slJob.Values['trap.count']);
   for i := 0 to Pred(n) do
     slTrap.Add(slJob.Values['trap.' + IntToStr(i)]);

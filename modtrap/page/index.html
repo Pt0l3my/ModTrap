@@ -33,8 +33,8 @@
       <select id="profile" title="Profile: which of this modlist's profiles to read" hidden></select>
       <button type="button" id="browse" title="Look for the modlist's folder on this PC">Browse…</button>
       <button type="submit">Open</button>
-      <button type="button" id="rescan" title="Read the modlist again, after you have changed something in MO2" hidden>Rescan</button>
-      <button type="button" id="scan-list" title="Look through the whole modlist for the same mod twice, mods that do nothing where they stand, and files this game does not load. It only reads. What it finds is on the Health tab." hidden>Scan</button>
+      <button type="button" id="rescan" title="Reads the modlist again from MO2's files: its mods, plugins and load order. For after you changed something in MO2. It does not look for updates (that is “Scan for updates”, on the Updater list) and it is not the Health scan" hidden>Rescan</button>
+      <button type="button" id="scan-list" title="Look through the whole modlist for the same mod twice, mods that do nothing where they stand, and files this game does not load. It only reads. What it finds is on the Health tab." hidden>Health scan</button>
     </form>
   </div>
   <div id="summary" class="summary" hidden>
@@ -75,13 +75,14 @@
   <button data-group="modlist" data-tab="health">Health <span id="health-count" class="count">0</span></button>
   <button data-group="modlist" data-tab="tools">Tools</button>
   <button data-group="demaster" data-tab="pick" title="Tick the mods to take out: what is ticked here goes to the dry run and the demaster">Pick mods</button>
-  <button data-group="demaster" data-tab="selection">Selection <span id="sel-count" class="count">0</span></button>
+  <button data-group="demaster" data-tab="selection" title="The demaster library: the mods that are demastered, the mods added to be demastered next, and the tools to run again">Library <span id="sel-count" class="count">0</span></button>
   <button data-group="demaster" data-tab="job">Dry run <span id="job-badge" class="count" hidden></span></button>
   <button data-group="demaster" data-tab="steps">Steps <span id="steps-count" class="count" hidden></span></button>
   <button data-group="demaster" data-tab="process" title="The demaster as it goes: each stage a box, its tasks inside, coloured as they are carried out">Process <span id="process-dot" class="live-dot" hidden></span></button>
   <button data-group="add" data-tab="add" title="Install a new mod: what it needs, where it goes, what it overwrites, and the tools that have to do with it">Installer tool <span id="add-count" class="count" hidden></span></button>
   <button data-group="add" data-tab="bulk" title="Take in many mods at once, name them, answer their installers, then install them all from one place of the list onwards">Bulk install <span id="bulk-count" class="count" hidden></span></button>
   <button data-group="add" data-tab="installed" title="The mods installed through ModTrap, as the modlist lists them, each with its update and its uninstall">Installed mods <span id="installed-count" class="count" hidden></span></button>
+  <button data-group="add" data-tab="transfer" title="Copy mods from another modlist into this one: pick them on the left, drag them to their place on the right">Transfer mods</button>
   <button data-group="update" data-tab="updates" title="Where each mod came from, and whether a newer file of it is out">Updater list <span id="updates-count" class="count" hidden></span></button>
   <button data-group="update" data-tab="updater" title="The update of a mod as it goes: each stage a box, its tasks inside, coloured as they are carried out">Updater tool <span id="updater-dot" class="live-dot" hidden></span></button>
   <button data-group="downloads" data-tab="downloads" title="The mod files ModTrap has downloaded or taken over, each with where it came from">Downloads</button>
@@ -200,10 +201,15 @@
       <button id="dry-run" class="primary gated" disabled>Dry run through xEdit</button>
       <button id="demaster" class="gated" disabled>Demaster Selected</button>
       <span class="dim" id="demaster-hint">The dry run starts your xEdit through MO2 and lists what would be taken out of each dependant. It changes nothing.</span>
+      <button id="dm-purge" type="button" class="gated" title="Takes out every demaster in place on this modlist, newest first, each by its own Revert. Asks first.">Purge demasters…</button>
+      <button id="probe-reset" type="button" title="Forgets that the probe passed on this modlist, so that it is made again before the next demaster. Asks first.">Reset the probe…</button>
     </div>
-    <div id="demaster-box" class="pad" hidden></div>
-    <div id="plan" class="pad" hidden></div>
-    <div id="selection" class="scroll pad"></div>
+    <div class="scroll" id="library-pane">
+      <div id="library" class="pad" hidden></div>
+      <div id="demaster-box" class="pad" hidden></div>
+      <div id="plan" class="pad" hidden></div>
+      <div id="selection" class="pad"></div>
+    </div>
   </section>
 
   <section id="tab-job" class="tab" hidden>
@@ -215,7 +221,7 @@
       <button id="job-copy" type="button" title="Copy these lines, to paste when asking for help. Your folders are already replaced by placeholders.">Copy the lines</button>
     </div>
     <div class="split">
-      <div id="job-result" class="scroll pad"><p class="dim">Tick mods on Pick mods, then press “Dry run through xEdit” on the Selection tab.</p></div>
+      <div id="job-result" class="scroll pad"><p class="dim">Tick mods on Pick mods, then press “Dry run through xEdit” on the Library tab.</p></div>
       <pre id="job-log" class="terminal side" tabindex="0" aria-label="The dry run's lines"></pre>
     </div>
   </section>
@@ -286,11 +292,48 @@
   <section id="tab-updates" class="tab" hidden>
     <div class="tools slim">
       <span class="listnav"><button type="button" class="navbtn" data-list="updates" data-to="top" title="To the top of the list" aria-label="To the top of the list">▲</button><button type="button" class="navbtn" data-list="updates" data-to="bottom" title="To the bottom of the list" aria-label="To the bottom of the list">▼</button></span>
-      <span class="dim small">the Updater list: to its top, or to its bottom</span>
+      <button type="button" id="updates-scan" class="primary" title="Asks Nexus and GitHub now whether the modlist's mods have newer files. It only asks and reads: nothing in the modlist changes">Scan for updates</button>
+      <button type="button" id="updates-stop" title="Stops the scan; what was asked so far is kept" hidden>Stop the scan</button>
+      <span id="updates-scan-said" class="dim small"></span>
     </div>
     <div class="scroll">
       <div id="updates-head" class="pad"></div>
       <div id="updates-list" class="pad"></div>
+    </div>
+  </section>
+
+  <section id="tab-transfer" class="tab" hidden>
+    <div class="tools">
+      <strong>Transfer mods</strong>
+      <span id="transfer-said" class="dim">Mods of another modlist, copied into this one at a place you choose. The other modlist is only read.</span>
+      <span class="spacer"></span>
+      <button id="transfer-rescan" type="button" title="Reads both modlists again from their files: the one that is open and the one to transfer from. For after mods were added or taken out, here or in MO2. Which mods are “already there” is looked up in the open modlist's mods folder as it is now.">Rescan</button>
+      <button id="transfer-show" type="button" hidden>Show the progress</button>
+      <button id="transfer-stop" type="button" hidden>Stop the transfer</button>
+      <button id="transfer-go" type="button" class="primary" disabled>Transfer the picked mods…</button>
+    </div>
+    <div id="transfer-notes" class="pad" hidden></div>
+    <div class="xfer">
+      <div class="xfer-side">
+        <div class="xfer-head">
+          <b>From</b>
+          <select id="transfer-known" aria-label="The modlist to transfer from"></select>
+          <button id="transfer-browse" type="button" title="Look for another modlist's folder on this PC">Browse…</button>
+          <select id="transfer-profile" aria-label="Its profile" hidden></select>
+          <input id="transfer-find-from" type="search" placeholder="Find a mod" spellcheck="false" aria-label="Find a mod in the modlist to transfer from">
+          <span id="transfer-from-said" class="dim"></span>
+        </div>
+        <div id="transfer-left" class="xfer-list" tabindex="0" aria-label="The mods of the modlist to transfer from"></div>
+      </div>
+      <div class="xfer-side">
+        <div class="xfer-head">
+          <b>Into</b>
+          <span id="transfer-into-name"></span>
+          <input id="transfer-find-into" type="search" placeholder="Find a mod" spellcheck="false" aria-label="Find a mod in the open modlist">
+          <span id="transfer-into-said" class="dim"></span>
+        </div>
+        <div id="transfer-right" class="xfer-list" tabindex="0" aria-label="The open modlist: where the mods go"></div>
+      </div>
     </div>
   </section>
 
@@ -309,7 +352,8 @@
       <button id="updater-clear" type="button" title="Take the updates that have ended off this view; nothing of the modlist is touched">Clear finished</button>
     </div>
     <div class="scroll pad">
-      <p class="dim">An update from start to finish, as it happens: one press on a mod's update button in the Updater list starts it. The newer version goes right after the older one in MO2's list, the older one is disabled and not deleted, and the plugins keep their places. A file that is already on this PC is not downloaded again.</p>
+      <p class="dim">An update from start to finish, as it happens: one press on a mod's update button in the Updater list starts it. The newer version goes right after the older one in MO2's list, the older one is disabled and not deleted, and the plugins keep their places. A file that is already on this PC is not downloaded again. Where the newer version has an installer, its questions are asked here, and the update goes on with your answers.</p>
+      <div id="updater-queue" hidden></div>
       <div id="updater-runs"></div>
     </div>
   </section>

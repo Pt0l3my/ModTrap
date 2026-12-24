@@ -71,11 +71,13 @@ class Probe:
     def __init__(self, m: model.Model, work: Path, session_dir: Path, *, launcher: Callable, running: Callable,
                  closed: Callable[[], bool | None], poll: float = 1.0, read=plugin.read,
                  closer: Callable[[str, bool], None] = dryrun.close_program,
-                 presser: Callable[[str], bool] = dryrun.winauto.press_module_selection_ok):
+                 presser: Callable[[str], bool] = dryrun.winauto.press_module_selection_ok,
+                 settle: Callable[[], bool] | None = None):
         self.model, self.dir, self.session_dir = m, work, session_dir
         self.inst = m.instance
         self._launcher, self._running, self._closed, self._poll, self._read = launcher, running, closed, poll, read
         self._closer, self._presser = closer, presser
+        self._settle = settle           # waits for a MO2 that ModTrap's own run started to have gone, closing its end-of-run message (MO01§9)
         self.state = "new"              # new, working, passed, failed
         self.now = ""
         self.results: dict[str, dict] = {}
@@ -119,6 +121,13 @@ class Probe:
         unless the owner had it open; then the probe waits for the owner to close it."""
         started = time.time()
         said = False
+        if self._settle is not None and self._closed() is False:
+            # The MO2 that the probe's own run started stops at a message of one of the modlist's MO2 plugins once
+            # the run is over (MO01§9): it is closed as it shows, as after a dry run or a tool, not left to the owner.
+            try:
+                self._settle()
+            except Exception as e:
+                log.warn("probe: MO2's message could not be closed by ModTrap: %s", logbook.why(e))
         while True:
             c = self._closed()
             if c is True:
@@ -217,6 +226,17 @@ class Probe:
                 (staged / mod_name / n).write_bytes(files[n])
         extra = [adding.staged_mod(BAD_MOD, staged / BAD_MOD), adding.staged_mod(DEP_MOD, staged / DEP_MOD)]
         rep = adding.analyse(m, [], read=self._read, staged=extra, seconds=5.0)
+        # Room in the load order is the game's limit, and the game is never started with the test mods: xEdit loads
+        # only the plugins the probe names, and the mods are gone again when it ends. A modlist that is at the
+        # limit must not be kept from its demaster by the probe's four plugins (MT97): noted, not refused.
+        over = ""
+        needs = next((st for st in rep.get("steps", []) if st["key"] == "needs"), None)
+        if needs is not None and needs["state"] == "done" and any(i.get("tag") == "over the limit" for i in needs["items"]):
+            over = ("; the load order is at the game's limit, and the test plugins go over it for as long as the probe "
+                    "takes: no matter, the game is not started with them")
+            log.info("the probe: the modlist is at the game's limit of plugins, and the probe's own go over it while it runs. "
+                     "The game is not started with them, xEdit loads only the ones the probe names, and they are gone "
+                     "again when it ends: the probe goes on")
         try:
             pl = addjob.plan(m, rep, {n: {"root": str(staged / n), "archive": ""} for n in (BAD_MOD, DEP_MOD)})
             self._aj = addjob.AddJob(inst, m, pl, self.dir / "add", self.session_dir, self._closed)
@@ -224,7 +244,7 @@ class Probe:
         except addjob.Refused as e:
             raise Failed("write", str(e)) from None
         written = _lists(inst.root, inst.profile)
-        self._ok("write", "%d mods, %d plugins" % (len(done["mods"]), len(done["plugins"])))
+        self._ok("write", "%d mods, %d plugins%s" % (len(done["mods"]), len(done["plugins"]), over))
 
         # --- dry --------------------------------------------------------------------------------------------------
         self.now = "dry"
