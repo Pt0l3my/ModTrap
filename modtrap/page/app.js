@@ -1693,7 +1693,8 @@ function renderState(s) {
   $("scan-list").hidden = !ready;
   $("drop").classList.toggle("compact", ready);
   put($("folder-label"), ready ? "Open another modlist" : "or paste its path");
-  $("welcome").hidden = ready || s.status === "reading";
+  if (guide.alone && (ready || s.status === "reading")) guideAlone(false);
+  $("welcome").hidden = ready || s.status === "reading" || guide.alone;      // the User guide can stand in its place (MT123)
   $("reading").hidden = s.status !== "reading";
   if (s.status === "reading" || ready) state.sticky = "";
   if (state.sticky) showMessage(state.sticky, true);
@@ -1701,7 +1702,7 @@ function renderState(s) {
   else showMessage("");
   renderRecent(s);
   if (!ready) {
-    document.querySelectorAll(".tab").forEach((t) => { t.hidden = true; });
+    document.querySelectorAll(".tab").forEach((t) => { t.hidden = !(guide.alone && t.id === "tab-guide"); });
     $("notes").hidden = true;
     $("profile").hidden = true;
     $("tray").hidden = true;
@@ -1925,7 +1926,7 @@ function currentUi() {
     pSearch: $("plugins-search").value, pProblems: $("p-problems").checked, pDeps: $("p-deps").checked,
     collapsed: [...(state.collapsed || [])], pcollapsed: [...(state.pcollapsed || [])], plugin: state.plugin || "", stepsDone: state.stepsDone || {},
     ticksJob: state.ticksJob === undefined ? null : state.ticksJob,
-    adding: [...(state.adding || [])], staged: [...(state.staged || [])], toolUi: state.toolUi === 2 ? 2 : 1,
+    guide: guide.on, adding: [...(state.adding || [])], staged: [...(state.staged || [])], toolUi: state.toolUi === 2 ? 2 : 1,
     side: { narrow: state.sideNarrow === undefined ? null : state.sideNarrow, folded: [...(state.sideFolded || [])] },
     bulk: ((state.bulk || {}).items || []).filter((x) => x.id && !x.reject).map((x) => x.id),
   };
@@ -2002,6 +2003,7 @@ function applyUi(ui) {
     renderSelection();
     const tabs = [...document.querySelectorAll("#tabs button[data-tab]")].map((b) => b.dataset.tab);
     sideSet(ui.side);
+    guide.on = typeof ui.guide === "string" ? ui.guide : guide.on;      // one that is no more is drawn as the first (guideDraw)
     showTab(tabs.includes(ui.tab) ? ui.tab : "home");           // a modlist opened for the first time begins on its Home page
     state.plugin = "";
     if (ui.plugin) {
@@ -7440,6 +7442,7 @@ function showTab(name) {
   $("notes").hidden = name === "home" || !(state.notes || []).length;
   if (name === "home") homeTick(true);
   if (name === "crashes") crashTick(true);
+  if (name === "guide") guideTick(true);
   if (name === "job") paneFollow("job-log");
   if (name === "log") paneFollow("log");
 }
@@ -7587,6 +7590,7 @@ async function tick() {
   slow.at = "home";
   homeTick(false);
   crashTick(false);
+  guideTick(false);
   slow.at = "";
 }
 

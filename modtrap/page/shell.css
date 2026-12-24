@@ -46,8 +46,8 @@ body.narrow { --side: 58px; }
 #side-rail:hover { color: var(--text); }
 body:has(#tabs[hidden]) .side-foot { margin-top: auto; }
 body:has(#tabs[hidden]) #side-rail { display: none; }
-@media (max-height: 890px) { #tabs button[data-tab] { min-height: 26px; padding-block: 1px; } #tabs .cap { margin-top: 5px; } .brand { padding-block: 9px 7px; } }
-@media (max-height: 790px) { #tabs button[data-tab] { min-height: 23px; font-size: 13px; } #tabs .cap { margin-top: 2px; } }
+@media (max-height: 960px) { #tabs button[data-tab] { min-height: 26px; padding-block: 1px; } #tabs .cap { margin-top: 5px; } .brand { padding-block: 9px 7px; } }
+@media (max-height: 875px) { #tabs button[data-tab] { min-height: 23px; font-size: 13px; } #tabs .cap { margin-top: 2px; } }
 /* Narrow: the pictures only, each with its name as its title. */
 body.narrow .brand { justify-content: center; padding-inline: 0; flex-wrap: wrap; row-gap: 3px; }
 body.narrow .mark, body.narrow #tabs .t, body.narrow .side-note, body.narrow #side-rail .t { display: none; }
@@ -59,7 +59,7 @@ body.narrow .sec.folded button[data-tab]:not(.on) { display: flex !important; }
 body.narrow #tabs button[data-tab] .count:not(.on, .bad, .run, .ok, .todo) { display: none; }
 body.narrow #tabs button[data-tab] :is(.count, .live-dot) { position: absolute; top: 0; right: 0; margin: 0; font-size: 10px; min-width: 14px; padding: 0 3px; line-height: 14px; }
 body.narrow #tabs button[data-tab] .live-dot { top: 3px; right: 4px; min-width: 0; padding: 0; }
-@media (max-height: 890px) { body.narrow #tabs button[data-tab] { min-height: 26px; } body.narrow .sec { margin-top: 3px; padding-top: 3px; } }
+@media (max-height: 938px) { body.narrow #tabs button[data-tab] { min-height: 26px; } body.narrow .sec { margin-top: 3px; padding-top: 3px; } }
 body.narrow #side-rail { width: 100%; justify-content: center; padding-inline: 0; }
 body.narrow #side-rail .fold { transform: rotate(-45deg); margin: 0; }
 

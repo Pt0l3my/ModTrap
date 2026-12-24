@@ -2097,3 +2097,25 @@ for each state there is; at the right the one that is chosen. "Known crashes" sh
 - **The known crashes** are drawn by one function here and beside the chat (`knownBody`), so a press does the same in both.
 - **Asking Claude** writes the question on the Chat page and sends nothing. A question the owner has begun there stays.
 - The newest 200 logs are read, each once while ModTrap runs.
+
+## 71. The User guide (MT123)
+
+**The parts.** `guide.js` holds the guides' words as data (`GUIDES`), the places they point to (`GUIDE_PLACES`), and what draws
+them; `guide.css` the looks. No guide is a page of its own to the rest of ModTrap: there is one tab, `guide`.
+
+- **A guide's text** has a small writing of its own: `{Label}` is a button by its own words, `[words](place)` goes there,
+  `(guide:x)` opens another guide, `(about)` is an address ModTrap hands over. It is made into elements, never into markup.
+- **The pictures** are drawn from lists: frames, boxes, lines, and the numbers of the steps on the boxes they act on. A step's
+  small drawing (`guideMini`) takes the column from the page itself, with the step's page marked, and rings what to press.
+- **Going there** (`guideGo`): the page is opened, the thing looked for as soon as it is drawn (2.5 seconds at most), brought into
+  view and lit up. A long list is lit up as its pane and is not scrolled. What is not there for a reason is said in words.
+  With no modlist open, a press that needs one says so and shows where to open it.
+- **What is done** (`GUIDE_DONE`) is told from what the page has anyway: the round's answer, and Home's, asked for once when
+  the guide is shown. It asks nothing by a clock (MT101), and is drawn anew only when a mark changes.
+- **The check on the Chat guide**, at a press: `POST /api/chat/setup` gives `found`, `why` and `signed` (yes, no, or null where
+  Claude Code did not say). `signed_in` runs `claude auth status` without a window, for 25 seconds at most, and keeps the one
+  word `loggedIn`. It works with Chat switched off.
+- **Without a modlist** the guide stands in the place of the welcome (`guideAlone`), with a way back.
+- The chosen guide is kept with the session; how far each was scrolled, as long as the page is open.
+- `tests/test_guide.py` holds the guides to the page: every page has its place in a guide, every place and every button named
+  is there, and every picture's numbers are steps.

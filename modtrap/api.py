@@ -3573,6 +3573,8 @@ class Api:
             return 200, self.history_events()
         if path == "/api/home":
             return 200, self.home()
+        if path == "/api/guide":
+            return 200, self.chat.guide()
         if path == "/api/crashes":
             return 200, crashpage.look(self, query.get("have", ""), seconds=1.0)
         if path == "/api/crashes/mark":

@@ -28,8 +28,8 @@ from . import NAME, VERSION, logbook, pagewatch, startlink
 HOST = "127.0.0.1"
 PAGE_DIR = Path(__file__).resolve().parent / "page"
 # The page's script and style, each assembled from these files in this order.
-PAGE_JS = ("app.js", "chat.js", "home.js", "crashes.js")
-PAGE_CSS = ("app.css", "chat.css", "shell.css", "crashes.css")
+PAGE_JS = ("app.js", "chat.js", "home.js", "crashes.js", "guide.js")
+PAGE_CSS = ("app.css", "chat.css", "shell.css", "crashes.css", "guide.css")
 TOKEN_HEADER = "X-ModTrap-Token"
 HANDOVER_PATH = "/api/handover"
 HANDOVER_HEADER = "X-ModTrap-Handover"

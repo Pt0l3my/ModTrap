@@ -29,6 +29,10 @@ MODELS = ("", "opus", "sonnet", "haiku")            # Claude Code's own short na
 KEPT = 400                                          # rows of a chat kept
 SAID_MOST = 20_000
 SILENT_MOST = 30 * 60.0                             # an answer with no word for so long is ended (an ask waits 15 minutes)
+# What the User guide shows and the owner types or opens themself (Anthropic's own pages, read 2026-12-24: MT123). The page
+# holds no address of the web, so these are handed to it.
+GUIDE = {"install": "irm https://claude.ai/install.ps1 | iex", "login": "claude auth login", "about": "https://code.claude.com/docs/en/setup"}
+STATUS_WAIT = 25.0                                  # how long it is waited for Claude Code to say whether it is signed in
 FILE = "chat.json"
 LOGIN = "Claude Code is not signed in on this PC. Open a terminal (Windows: PowerShell), run claude once and sign in there; then send this again."
 
@@ -56,6 +60,25 @@ def find_claude() -> tuple[list[str], str]:
         if node and (pack / "cli.js").is_file():
             return [node, str(pack / "cli.js")], ""
     return [], "Claude Code was not found on this PC. Install it (claude.com/claude-code), run claude once in a terminal to sign in, then press “Look again”."
+
+
+def _env() -> dict:
+    """What Claude Code is started with: this program's own surroundings, less what would tell it that it runs in another
+    Claude Code, or where another program's Python keeps its modules."""
+    return {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "PYTHONPATH"))}
+
+
+def signed_in(cmd: list[str]) -> bool | None:
+    """Whether Claude Code says that it is signed in; None when it does not say. Its answer names the account too: the yes
+    or no is all that is taken from it, and nothing of it is kept, logged or shown (MT123)."""
+    more: dict = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if sys.platform == "win32" else {}
+    try:
+        got = subprocess.run([*cmd, "auth", "status"], cwd=str(work_folder()), env=_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=STATUS_WAIT, **more)
+        said = json.loads(got.stdout.decode("utf-8", "replace"))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    yes = said.get("loggedIn") if isinstance(said, dict) else None
+    return yes if isinstance(yes, bool) else None
 
 
 def work_folder() -> Path:
@@ -109,7 +132,8 @@ class Chat:
         self.going = False
         self._stopped = False
         self._found: tuple[list[str], str] | None = None
-        self.finder = find_claude                   # replaced in tests
+        self.finder = find_claude                   # both replaced in tests
+        self.asker = signed_in
 
     # --- the rows ------------------------------------------------------------------------------------------------------
 
@@ -167,6 +191,9 @@ class Chat:
             self._found = self.finder()
         return self._found
 
+    def guide(self) -> dict:
+        return dict(GUIDE)
+
     def brief(self) -> dict:
         """What the page's round is told: whether something is going, and what waits for the owner."""
         with self._lock:
@@ -199,6 +226,9 @@ class Chat:
             self.new()
         elif what == "look":
             self.found(True)
+        elif what == "setup":                       # the User guide's own check, at a press, switched on or not
+            cmd, why = self.found(True)
+            return {"found": bool(cmd), "why": why, "signed": self.asker(cmd) if cmd else None}, None
         elif what == "terminal":
             return {"command": terminal_command()}, None
         elif what == "model":
@@ -303,7 +333,7 @@ class Chat:
                 raise Bad("Claude is still answering: wait for it, or stop it")
             folder, work = paths.home() / "chat", work_folder()
             cmd = self.command(folder)
-            env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "PYTHONPATH"))}
+            env = _env()
             env.update(CLAUDE_CODE_DISABLE_ARTIFACT="1", ENABLE_CLAUDEAI_MCP_SERVERS="false", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1", CLAUDE_CODE_DISABLE_CLAUDE_MDS="1")
             more: dict = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if sys.platform == "win32" else {"start_new_session": True}
             try:

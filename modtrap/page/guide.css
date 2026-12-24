@@ -1,0 +1,110 @@
+/* --- the User guide (MT123, DESIGN§71): guides in pictures and steps -------------------------------------------------------- */
+#tab-guide { position: relative; }
+.guide-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; padding: 5px 12px; border-bottom: 1px solid var(--line); }
+.guide-tabs button { padding: 4px 11px; border: 0; background: none; color: var(--dim); font-weight: 600; font-size: 13.5px; }
+.guide-tabs button:hover { color: var(--text); }
+.guide-tabs button[aria-pressed=true] { color: var(--accent); text-shadow: 0 0 12px rgba(var(--accent-rgb), .5); }
+#guide-back { color: var(--text); border: 1px solid var(--line); margin-right: 8px; }
+#guide-pane { padding: 14px 16px 40px; outline: none; }
+#guide { max-width: 1180px; }
+#guide p { margin: 0 0 7px; line-height: 1.55; }
+#guide p:last-child { margin-bottom: 0; }
+#guide h2 { margin: 0 0 8px; font-size: 17px; font-weight: 650; }
+.guide-intro > p { max-width: 96ch; }
+.guide-part { margin-top: 24px; }
+.guide-part > h2 { font-size: 15px !important; }
+.guide-key { padding: 0 7px 1px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel2); font-weight: 600; font-size: .94em; white-space: nowrap; }
+#guide code { font-family: Consolas, ui-monospace, monospace; font-size: 13px; background: var(--panel2); border-radius: 4px; padding: 1px 5px; }
+.guide-link, .linkish.guide-link { display: inline; color: var(--link); font-weight: 600; text-decoration: none; }
+.guide-link:hover, .linkish.guide-link:hover { color: var(--link2); text-decoration: underline; }
+
+/* A step: its number, what to do, and a small drawing of where. */
+.guide-step { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 330px); gap: 8px 24px; align-items: center; margin-bottom: 12px; }
+.guide-words { align-self: start; min-width: 0; max-width: 76ch; }
+.guide-step-head { display: flex; align-items: center; gap: 10px; margin-bottom: 7px; }
+.guide-step-head h3 { margin: 0; font-size: 15px; font-weight: 650; }
+.guide-n { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 12.5px; line-height: 24px; text-align: center; }
+.done > .guide-words .guide-n, .guide-box.done .guide-n { background: var(--good); color: var(--good-ink); }
+#guide .gtag { padding: 1px 9px; border: 1px solid var(--good); border-radius: 999px; color: var(--good); font-size: 11.5px; font-weight: 600; }
+.guide-go { margin-top: 5px; padding: 3px 12px; font-size: 13px; }
+.guide-code { max-width: 560px; }
+#guide .guide-code pre { padding-right: 68px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.guide-rows { display: grid; grid-template-columns: minmax(130px, 230px) minmax(0, 1fr); gap: 9px 20px; }
+.guide-rows > b { font-weight: 650; }
+.guide-rows > p { max-width: 90ch; margin: 0 !important; color: var(--dim); }
+.guide-rows.stops > b { color: var(--warn); }
+.guide-check { margin-top: 14px; }
+.guide-check ul { margin: 4px 0 0; padding: 0; list-style: none; line-height: 1.75; }
+.guide-check .good { color: var(--good); }
+
+/* The five steps of the start, one box after another. */
+.guide-flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 26px; margin-top: 18px; }
+.guide-box { --k: var(--line); position: relative; display: flex; flex-direction: column; padding: 11px 13px 12px; border: 2px solid var(--k); border-radius: 12px; background: var(--panel); }
+.guide-box.done { --k: var(--good); }
+.guide-box.next { --k: var(--accent); }
+.guide-box:not(:last-child)::after { content: ""; position: absolute; left: calc(100% + 5px); top: 50%; width: 12px; height: 12px; margin-top: -6px; background: var(--k); clip-path: polygon(0 38%, 45% 38%, 45% 0, 100% 50%, 45% 100%, 45% 62%, 0 62%); }
+.guide-box h3 { margin: 0 0 4px; font-size: 14.5px; font-weight: 650; }
+.guide-box p { font-size: 13px; color: var(--dim); }
+.guide-box .guide-key { white-space: normal; }
+.guide-box .guide-go { margin-top: auto; align-self: flex-start; }
+.guide-state { color: var(--dim); font-size: 12px; font-weight: 600; }
+.guide-box.done .guide-state { color: var(--good); }
+.guide-box.next .guide-state { color: var(--accent); }
+
+/* The pictures. */
+.guide-pic { display: block; width: 100%; max-width: 960px; margin: 12px 0 2px; font-family: inherit; }
+.guide-legend { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 12.5px; }
+.guide-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.gp-frame { fill: var(--bg); stroke: var(--mute); stroke-width: 1.4; }
+.gp-frame.web { stroke: var(--link); stroke-dasharray: 5 5; }
+.gp-box { fill: var(--panel2); stroke: var(--mute); stroke-width: 1.3; }
+.gp-box.main { fill: var(--sel); stroke: var(--accent); }
+.gp-box.game { stroke: var(--link); }
+.gp-ft { fill: var(--text); font-size: 14px; font-weight: 700; }
+.gp-t { fill: var(--text); font-size: 13px; font-weight: 650; }
+.gp-s { fill: var(--dim); font-size: 11.5px; }
+.gp-l { fill: var(--text); font-size: 11.5px; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
+.gp-line { fill: none; stroke-width: 1.8; stroke: var(--mute); }
+.gp-line.main { stroke: var(--accent); } .gp-head.main { fill: var(--accent); }
+.gp-line.game { stroke: var(--link); } .gp-head.game { fill: var(--link); }
+.gp-line.web { stroke: var(--link); stroke-dasharray: 4 4; } .gp-head.web { fill: var(--link); }
+.gp-dot { fill: var(--accent); }
+.gp-n { fill: var(--accent-ink); font-size: 11.5px; font-weight: 800; }
+
+/* A step's small drawing of the page. */
+.guide-mini { display: block; width: 100%; }
+.gm-win { fill: var(--bg); stroke: var(--line); stroke-width: 1.5; }
+.gm-side, .gm-bar { fill: var(--sep); }
+.gm-rule { stroke: var(--line); }
+.gm-logo, .gm-main, .gm-on { fill: var(--accent); }
+.gm-page, .gm-chip, .gm-light { fill: var(--line); }
+.gm-btn { fill: var(--panel2); stroke: var(--mute); }
+.gm-in, .gm-tick { fill: var(--panel); stroke: var(--mute); }
+.gm-sel { fill: var(--panel2); }
+.gm-check { fill: none; stroke: var(--accent-ink); stroke-width: 1.4; }
+.gm-card { fill: var(--panel); stroke: var(--line); }
+.gm-card.warn { stroke: var(--warn); } .gm-card.bad { stroke: var(--bad); } .gm-card.good { stroke: var(--good); } .gm-card.accent { stroke: var(--accent); }
+.gm-drop { fill: var(--panel); stroke: var(--mute); stroke-dasharray: 4 3; }
+.gm-tag { fill: none; stroke: var(--mute); }
+.gm-tag.good { stroke: var(--good); } .gm-tag.bad { stroke: var(--bad); } .gm-tag.accent { stroke: var(--accent); }
+.gm-text, .gm-dim, .gm-sep, .gm-accent, .gm-good { font-size: 9px; fill: var(--text); }
+.gm-dim { fill: var(--dim); }
+.gm-sep, .gm-accent { fill: var(--accent); }
+.gm-good { fill: var(--good); }
+.gm-bold { font-size: 9px; font-weight: 700; fill: var(--text); }
+.gm-title { font-size: 10.5px; font-weight: 700; fill: var(--text); }
+.gm-ink { font-size: 9px; font-weight: 700; fill: var(--accent-ink); }
+.gm-tagt { font-size: 7.8px; fill: var(--dim); }
+.gm-tagt.good { fill: var(--good); } .gm-tagt.bad { fill: var(--bad); } .gm-tagt.accent { fill: var(--accent); }
+.gm-mono { font-size: 8.5px; fill: var(--text); font-family: Consolas, ui-monospace, monospace; }
+.gm-drag { stroke: var(--accent); fill: var(--accent); stroke-dasharray: 4 3; }
+.gm-ring { fill: none; stroke: var(--accent); stroke-width: 1.8; }
+.gm-n { fill: var(--accent-ink); font-size: 8.5px; font-weight: 800; text-anchor: middle; }
+
+/* What a guide points at, lit up for a moment. */
+.guide-hit { animation: guidehit 2.4s ease-out; border-radius: 9px; }
+.guide-hit { outline-offset: 3px; }
+.guide-hit.guide-pane-hit { outline-offset: -4px; }
+@keyframes guidehit { 0%, 60% { outline: 3px solid var(--accent); } 100% { outline: 3px solid transparent; } }
+@media (max-width: 1240px) { .guide-flow { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; } .guide-box::after { display: none; } }
+@media (max-width: 980px) { .guide-step { grid-template-columns: minmax(0, 1fr); } .guide-mini { max-width: 330px; } .guide-rows { grid-template-columns: minmax(0, 1fr); gap: 2px; } .guide-rows > p { margin-bottom: 9px !important; } }

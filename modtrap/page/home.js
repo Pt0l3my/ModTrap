@@ -6,6 +6,7 @@
 const PAGE_LEAD = {
   home: "Your modlist at a glance. What needs you comes first.",
   chat: "Ask your own Claude Code about this modlist, its crashes, or ModTrap.",
+  guide: "Every function in pictures and steps. What you press here goes there and shows it.",
   mods: "Tick to enable or disable · drag a row to move it · right-click for more",
   plugins: "Tick to activate or deactivate · drag a row to move it, onto a group's line to put it in that group · Ctrl- or Shift-click picks several · right-click for groups · ⚠ on a row: press for what it stands for",
   split: "The mods and the plugins side by side. A press on one shows the other.",
@@ -158,7 +159,7 @@ function homeCards() {
   else if (m && m.state === "open") card("info", "MO2 is open", "ModTrap reads, and changes nothing in MO2's lists until MO2 is closed.", { label: "Close MO2…", run: toggleMo2 });
   return out.sort((a, b) => HOME_ORDER.indexOf(a.level) - HOME_ORDER.indexOf(b.level));
 }
-const HOME_BEGIN = [["pick", "Take a mod out", "Its dependants are demastered"], ["add", "Install a mod", "Or drop its archive on this page"], ["updates", "Update mods", "What Nexus and GitHub have newer"], ["chat", "Ask Claude Code", "About a crash, a mod, or ModTrap"]];
+const HOME_BEGIN = [["guide", "Read the User guide", "Every function in pictures and steps"], ["pick", "Take a mod out", "Its dependants are demastered"], ["add", "Install a mod", "Or drop its archive on this page"], ["updates", "Update mods", "What Nexus and GitHub have newer"], ["chat", "Ask Claude Code", "About a crash, a mod, or ModTrap"]];
 function renderHome() {
   const s = state.brief;
   if (!s || s.mods === undefined) return;

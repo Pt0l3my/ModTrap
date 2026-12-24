@@ -151,6 +151,7 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   crashes, ModTrap's own).
   MT120 (a saved session is cleaned by the same rules as what Claude reads). MT121 (the page's look and layout:
   a column of pages, a Home page, the owner's colours). MT122 (a page of its own for the crash logs).
+  MT123 (a User guide in pictures and steps, on a page of its own).
 - **Open.** MT117 (what of Concord is still to come: the look-ups at Nexus next), MT118 (the owner's own Claude Code window can reach more than the Chat tab). Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
 
@@ -3394,3 +3395,25 @@ all."
   it over.
 - Not built: an entry the owner writes by hand (MT119 has Claude write and the owner confirm), and what was changed in the
   modlist before a crash first came. No log is ever deleted.
+
+## MT123
+
+**A User guide in pictures and steps, on a page of its own** · *2026-12-24 · Decided by the owner*
+
+**Owner's words.** "can you also add user guide main tab with visual step by step guides how to use functions of modtrap
+(including how to get chat working with claude code agent)?", and, as the example to follow, the guides of another tool of
+the owner's.
+
+**Settled** (DESIGN§71, WHY§189; the owner may overrule any of it):
+
+- **A page at the top of the column**, after Home and Chat, with nine guides: Start here, Chat with Claude Code, Take a mod
+  out, Install mods, Update mods, Sort your lists, Crashes and health, Tools and the probe, Undo and get help.
+- **Each begins with a picture** of what works together, with the numbers of its steps where they act. Then the steps, each
+  with a small drawing of ModTrap's page that shows where to press, and at the end what to do if something stops.
+- **What a step names can be pressed**: it goes there and lights up the very thing on the page.
+- **"Start here" and the Chat guide tell what is done already**, from what ModTrap knows.
+- **It can be read before a modlist is open**, from the page ModTrap then shows.
+- **ModTrap does not install Claude Code and does not sign the owner in.** The guide has the lines of Anthropic's own
+  documentation to copy. A press looks whether Claude Code is there and asks it whether it is signed in; only the yes or no
+  is taken from its answer, which names the account too.
+- The guides' words and drawings are ModTrap's own. The mods in them are invented.

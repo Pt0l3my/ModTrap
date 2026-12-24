@@ -101,6 +101,10 @@ whether it came again after you called it fixed, in which mod's file it fell, an
 Each log can be read there, and copied to be shown to others with your folders, your Windows name and the description of
 your PC taken out. Skyrim writes no crash logs by itself: a crash logger, an SKSE plugin, does.
 
+The **User guide** page shows how to use all of this in pictures and steps: each step has a drawing of where to press, and a
+press that goes there. It begins with the five steps that get ModTrap ready, and one guide sets up Claude Code for the Chat.
+It can be read before a modlist is open.
+
 To try it on Windows from the package (`ModTrap-<version>-win64.zip`, built by `tools/build_exe.py`): unpack it and
 start `ModTrap.exe`, which starts it with `--allow-changes`. **It needs Python 3.10 or newer installed on the PC**
 (python.org, with "Add python.exe to PATH" ticked): the package holds no Python of its own, and nothing else needs

@@ -211,6 +211,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 186 | 2026-12-24 | The new layout measured: more room for the lists, and no slower at 3,700 mods | FACT | #page |
 | 187 | 2026-12-24 | A message of MO2's passed over in the first 20 seconds after the PC started | FACT | #mo2 |
 | 188 | 2026-12-24 | The Crashes page: marks that a session kept, "fixed" said in two places, and what 200 logs cost | FACT | #page #tools |
+| 189 | 2026-12-24 | The User guide: words held to the page by tests, no web address in the page, and a sign-in asked of Claude Code | FACT | #page #tools |
 
 ## Entries
 
@@ -5148,3 +5149,21 @@ them; the addresses were read by a session that can), and the time the second pa
 - Later, 2026-12-24: 200 invented logs of some 600 KB took 9 seconds here and 25 on another machine. They come in steps of a
   second, the newest first, so the first crashes stand there after 1.4 seconds. Rejected: a count asked for by a clock beside
   one long answer, which shows nothing sooner.
+
+### 189. The User guide: words held to the page by tests, no web address in the page, and a sign-in asked of Claude Code
+`2026-12-24` · FACT · `#page #tools` · refs: MT123, DESIGN§71, MT101, MT111, MT121
+
+- A guide goes wrong when the page moves on without it. So its words are data, and a test holds every page, place and button
+  they name to the page itself (`tests/test_guide.py`). Rejected: pictures taken of the page, which nothing can check and
+  which would show somebody's modlist; the drawings are made by the page, with its own names and its own column.
+- The page may hold no address of the web (`tests/test_page.py`). The line that installs Claude Code is one, so ModTrap
+  hands it over (`/api/guide`), as it does every other address; the rule stayed as it was.
+- FACT (Anthropic's documentation, code.claude.com, read 2026-12-24). On Windows: `irm https://claude.ai/install.ps1 | iex` in
+  PowerShell, without administrator rights; it shows nothing while it downloads. Then `claude auth login`. A free account
+  does not include Claude Code.
+- FACT (tried here, on Linux). `claude auth status` answers with JSON, `loggedIn` true or false, and with the account beside
+  it. LIKELY the same on Windows; an older Claude Code that does not know the command gives "it did not say", not "no".
+- A press that lights something up a second time lets go of the class and takes it again; the browser tells of the first
+  animation's end only after that, and a handler on that alone put the second light out at once. It goes by whether the
+  thing is still shown.
+- One more page made the column too tall for windows of 890 to 960 pixels: its two steps to smaller rows come earlier now.

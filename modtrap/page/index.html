@@ -13,6 +13,7 @@
   <nav id="tabs" hidden aria-label="Pages">
     <button data-group="home" data-tab="home" class="on" title="Your modlist at a glance: what needs you, what is worth a look, and what is in order"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.3 8 2.8l5.5 4.5v6h-4V9.6h-3v3.7h-4z"/></svg><span class="t">Home</span></button>
     <button data-group="chat" data-tab="chat" title="Talk with your own Claude Code about this modlist: it reads the modlist, ModTrap and Skyrim's logs, and asks before anything is changed"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.2h11v7.6H7.4l-3 2.6v-2.6H2.5z"/></svg><span class="t">Chat</span><span id="chat-dot" class="live-dot" hidden></span></button>
+    <button data-group="guide" data-tab="guide" title="Every function of ModTrap in pictures and steps, setting up Claude Code among them"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4.2C6.6 3.1 4.6 2.8 2.4 3v9.4c2.2-.2 4.2.1 5.6 1.2 1.4-1.1 3.4-1.4 5.6-1.2V3C11.4 2.8 9.4 3.1 8 4.2zM8 4.2v9.4"/></svg><span class="t">User guide</span></button>
     <div class="sec" data-sec="modlist">
     <button type="button" class="cap" data-fold="modlist" aria-expanded="true" title="Press to fold this part of the list, or to unfold it. Look at the modlist: its mods, its plugins, the health check, its tools"><span class="t">Modlist</span><span class="fold" aria-hidden="true"></span></button>
     <button data-group="modlist" data-tab="mods" title="MO2's own list: tick a mod to enable or disable it, drag a row to move it, right-click for more"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.6M2.5 8h.6M2.5 12h.6"/></svg><span class="t">Mods</span></button>
@@ -121,6 +122,7 @@
         <li><strong>Run a dry run.</strong> Your own xEdit lists exactly what would be taken out of each of those plugins.</li>
       </ol>
       <div class="bigdrop" aria-hidden="true">Drop the modlist folder anywhere on this page</div>
+      <p><button id="guide-read" type="button" title="Every function of ModTrap in pictures and steps">New here? Read the User guide</button></p>
       <div id="recent" hidden>
         <h3>Opened before</h3>
         <div id="recent-list" class="recent-list"></div>
@@ -449,6 +451,11 @@
       </div>
       <aside id="chat-side" class="detail" aria-label="About this chat"></aside>
     </div>
+  </section>
+
+  <section id="tab-guide" class="tab" hidden>
+    <div class="guide-tabs"><button id="guide-back" type="button" title="Back to where a modlist is opened" hidden>← Back</button><div id="guide-tabs" class="chips-none" role="group" aria-label="The guides"></div></div>
+    <div id="guide-pane" class="scroll" tabindex="-1"><div id="guide"></div></div>
   </section>
 
   <section id="tab-settings" class="tab" hidden>
