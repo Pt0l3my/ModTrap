@@ -186,18 +186,18 @@ def like(sign: dict, p: dict, place: tuple[str, str] | None = None) -> dict | No
 _ORDER = {SAME: 0, ALIKE: 1, MAYBE: 2}
 
 
-def _rank(x: dict) -> tuple:
+def rank(x: dict) -> tuple:
     return _ORDER[x["level"]], -x["alike"]
 
 
 def _best(e: dict, p: dict, place: tuple[str, str] | None = None) -> dict | None:
-    return min((x for x in (like(s, p, place) for s in e["signs"]) if x is not None), key=_rank, default=None)
+    return min((x for x in (like(s, p, place) for s in e["signs"]) if x is not None), key=rank, default=None)
 
 
 def matches(p: dict, rows: list[dict]) -> list[tuple[dict, dict]]:
     """The entries a crash is like, the likest first and a confirmed one before another: [(entry, how)]."""
     got = [(e, how) for e in rows if (how := _best(e, p)) is not None]
-    return sorted(got, key=lambda x: (_rank(x[1])[0], not x[0]["confirmed"], _rank(x[1])[1]))
+    return sorted(got, key=lambda x: (rank(x[1])[0], not x[0]["confirmed"], rank(x[1])[1]))
 
 
 def seen(rows: list[dict], groups: list[dict]) -> dict[str, dict]:
@@ -278,4 +278,4 @@ def forget(ident: object) -> dict:
         return e
 
 
-__all__ = ["ALIKE", "FILE", "MAYBE", "Refused", "SAME", "brief", "confirm", "entries", "forget", "learn", "like", "matches", "seen", "sign_of"]
+__all__ = ["ALIKE", "FILE", "MAYBE", "Refused", "SAME", "brief", "confirm", "entries", "forget", "learn", "like", "matches", "rank", "seen", "sign_of"]

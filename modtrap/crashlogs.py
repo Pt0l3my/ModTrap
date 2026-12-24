@@ -180,23 +180,29 @@ def without_machine(text: str) -> str:
     return "\n".join(out)
 
 
-def groups(inst: Instance, keep: Path | None = None, docs: Path | None = None, memo: dict | None = None) -> dict:
-    """Every crash log read, as different crashes, the latest first. `memo` keeps what was read, for the next time."""
+def groups(inst: Instance, keep: Path | None = None, docs: Path | None = None, memo: dict | None = None, seconds: float = 0.0) -> dict:
+    """Every crash log read, as different crashes, the latest first. `memo` keeps what was read, for the next time. With
+    `seconds`, no log is opened after that time: `read` says how many of the newest it speaks of."""
     logs = gamelogs.listing(inst, "crash", docs)
     fixed = marks(keep)
     out: dict[str, dict] = {}
     unread: list[str] = []
+    began, opened, read = time.monotonic(), 0, 0
     for row in logs[:READ]:
         known = ("crash", str(row["path"]), row["size"], row["when"])
         if memo is not None and known in memo:
             p = memo[known]
+        elif seconds and opened and time.monotonic() - began > seconds:
+            break
         else:
+            opened += 1
             try:
                 p = parse(gamelogs.text(row["path"])[0])
             except OSError:
                 p = None
             if memo is not None:
                 memo[known] = p
+        read += 1
         if p is None:
             unread.append(row["id"])
             continue
@@ -216,7 +222,7 @@ def groups(inst: Instance, keep: Path | None = None, docs: Path | None = None, m
         g["state"] = "" if f is None else "came back" if g["last"] > g["fixed"] else "marked fixed"
         if f and isinstance(f.get("note"), str) and f["note"]:
             g["note"] = f["note"]
-    return {"crashes": sorted(out.values(), key=lambda g: -g["last"]), "logs": len(logs), "read": min(len(logs), READ), "not_understood": unread}
+    return {"crashes": sorted(out.values(), key=lambda g: -g["last"]), "logs": len(logs), "read": read, "not_understood": unread}
 
 
 __all__ = ["anchor", "groups", "mark", "marks", "parse", "set_mark", "suspects", "without_machine"]

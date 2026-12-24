@@ -3574,7 +3574,7 @@ class Api:
         if path == "/api/home":
             return 200, self.home()
         if path == "/api/crashes":
-            return 200, crashpage.look(self, query.get("have", ""))
+            return 200, crashpage.look(self, query.get("have", ""), seconds=1.0)
         if path == "/api/crashes/mark":
             return 200, crashpage.mark(self)
         if path == "/api/crashes/log":

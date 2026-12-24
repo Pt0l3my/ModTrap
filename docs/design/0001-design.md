@@ -2080,10 +2080,16 @@ for each state there is; at the right the one that is chosen. "Known crashes" sh
   `GET /api/crashes/mark` gives the mark alone: the logs' names, sizes and times, the owner's marks, the known crashes, the
   reading of the modlist, and the day. It opens no log, and it is what the page's waiting question looks at (MT101).
   `GET /api/crashes/log?log=ID` gives one log as it stands, `clean=1` as it may be shown to others; the id must be one
-  of a crash log that is there. `POST /api/crashes/fixed` marks a crash, or takes the mark back.
+  of a crash log that is there, and a very long log is cut at a line's end before it is cleaned. `POST /api/crashes/fixed` marks a crash, or takes the mark back.
 - **The states.** `back`: a log is newer than the word that it is fixed. `fixed`: none is. `found`: it is the same as a known
   crash that has a fix, or alike. `again`: more than once, the last within 30 days. `quiet`: more than once, but not in
   that time. `once`. The first that fits.
+- **One place, several causes** (`_causes`). Every log is judged by itself, as `seen` does: those that are the same as a known
+  crash, and the others together. A confirmed fix speaks for its own logs only, the owner's mark for all at the place.
+  The crash as a whole is `back` if any cause is, `fixed` only if all are, and else stands as what is still open. With
+  more than one cause the page lists them, and the crash goes by its place, not by a known crash's title.
+- **Many logs** are read in steps of about a second, the newest first (`more`, and no mark): the page shows what is there,
+  says how far it is, and asks on. A press waits for all of them. A box is drawn anew only where what it says differs.
 - **The marks** (`crashes.json`) lie beside the notes on the modlist, under the modlist's own key. They lay in the session's
   folder until 0.3.104; `crash_keep` copies those of the session in use the first time.
 - **Whose file it is.** `dll_mods` lists the `SKSE/Plugins/*.dll` in force once for each reading of the modlist, for the page

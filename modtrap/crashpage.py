@@ -45,16 +45,53 @@ def mark(api) -> dict:
     return {"mark": hashlib.blake2b(json.dumps(parts).encode("utf-8", "surrogatepass"), digest_size=10).hexdigest()}
 
 
-def _state(g: dict, like: list) -> tuple[str, float, str]:
-    """How a crash stands: (the state, since when it is called fixed, by which word). The later of the owner's two words
-    counts: this crash marked fixed, or the fix of a known crash that it is confirmed."""
-    confirmed = max((e["confirmed"] for e, how in like if how["level"] == knowncrashes.SAME), default=0.0)
-    fixed, by = max((g["fixed"], "mark"), (confirmed, "known"))
-    if fixed:
-        return ("back" if any(when > fixed for when, _p in g["each"]) else "fixed"), fixed, by
-    if any(how["level"] != knowncrashes.MAYBE and e["fix"] for e, how in like):
-        return "found", 0.0, ""
-    return ("once" if g["times"] < 2 else "again" if time.time() - g["last"] < LATELY else "quiet"), 0.0, ""
+def _causes(g: dict, known: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(what ended at this crash's place, the latest first; the known crashes it is like, the likest first). One place in the
+    game can be reached in several ways, by faults that have nothing to do with each other, so every log is judged by
+    itself: those that are the same as a known crash are told as that, the others together. The owner's mark is of
+    the place and speaks for all of them, the confirmed fix of a known crash for its own logs alone; the later of the two
+    counts."""
+    out: dict[str, dict] = {}
+    told: dict[str, dict] = {}
+    for when, p in g["each"]:                                # the latest first
+        like = knowncrashes.matches(p, known)
+        same = [e for e, how in like if how["level"] == knowncrashes.SAME]
+        mine = max(same, key=lambda e: e["confirmed"], default=None)      # of equals the first, which is the likest
+        ident = mine["id"] if mine is not None else ""
+        c = out.setdefault(ident, {"id": ident, "times": 0, "last": when, "since": 0, "fixed": 0.0, "by": "", "found": False})
+        c["times"] += 1
+        c["fixed"], c["by"] = max((g["fixed"], "mark"), (mine["confirmed"] if mine is not None else 0.0, ident))
+        c["since"] += bool(c["fixed"]) and when > c["fixed"]
+        c["found"] = c["found"] or any(how["level"] != knowncrashes.MAYBE and e["fix"] for e, how in like)
+        for e, how in like:
+            k = told.get(e["id"])
+            if k is None or knowncrashes.rank(how) < knowncrashes.rank(k["how"]):
+                k = told[e["id"]] = {"e": e, "how": how, "logs": 0 if k is None or how["level"] != k["how"]["level"] else k["logs"]}
+            k["logs"] += how["level"] == k["how"]["level"]
+    for c in out.values():
+        c["state"] = ("back" if c["since"] else "fixed") if c["fixed"] else "found" if c.pop("found") else _often(c["times"], c["last"])
+        c.pop("found", None)
+        if not c["fixed"]:
+            c["by"] = ""
+    ways = sorted(told.values(), key=lambda k: (knowncrashes.rank(k["how"])[0], not k["e"]["confirmed"], knowncrashes.rank(k["how"])[1]))
+    sure = [k for k in ways if k["how"]["level"] != knowncrashes.MAYBE]
+    ways = sure + [k for k in ways if k["how"]["level"] == knowncrashes.MAYBE][:max(0, 3 - len(sure))]
+    return list(out.values()), [{"id": k["e"]["id"], "level": k["how"]["level"], "words": k["how"]["words"], "logs": k["logs"]} for k in ways]
+
+
+def _often(times: int, last: float) -> str:
+    return "once" if times < 2 else "again" if time.time() - last < LATELY else "quiet"
+
+
+def _state(causes: list[dict]) -> dict:
+    """How the crash stands as a whole: what came back first of all; else what is still open; "fixed" only where all of it is."""
+    back = next((c for c in causes if c["state"] == "back"), None)
+    if back is not None:                                     # the owner's mark is of the place, so all that came after it counts
+        return back if back["by"] != "mark" else {**back, "since": sum(c["since"] for c in causes if c["by"] == "mark")}
+    still = [c for c in causes if c["state"] != "fixed"]
+    if not still:
+        return causes[0]
+    return still[0] if still[0]["state"] == "found" else {**still[0], "state": _often(sum(c["times"] for c in still), still[0]["last"])}
 
 
 def _where(at: str) -> str:
@@ -62,8 +99,9 @@ def _where(at: str) -> str:
     return "" if not file else "windows" if crashlogs.SYSTEM.match(file) else "game" if crashlogs.GAME.match(file) else "file"
 
 
-def look(api, have: str = "") -> dict:
-    """What the page shows. With the mark the page has already and nothing new since, only that."""
+def look(api, have: str = "", seconds: float = 0.0) -> dict:
+    """What the page shows. With the mark the page has already and nothing new since, only that. With `seconds`, what could be
+    read in about that time, the newest logs first: it then has no mark and says so in `more`, and asked again it goes on."""
     now = mark(api)["mark"]
     if have == now:
         return {"mark": now, "same": True}
@@ -72,7 +110,7 @@ def look(api, have: str = "") -> dict:
         return held[1]
     m, agent = api._need(), api.agent
     inst = m.instance
-    got = crashlogs.groups(inst, agenttools.crash_keep(api), memo=agent.memo)
+    got = crashlogs.groups(inst, agenttools.crash_keep(api), memo=agent.memo, seconds=seconds)
     try:
         known, trouble = knowncrashes.entries(), ""
     except knowncrashes.Refused as e:                       # the logs are told all the same
@@ -81,8 +119,9 @@ def look(api, have: str = "") -> dict:
     week = time.time() - 7 * DAY
     rows = []
     for g in got["crashes"]:
-        p, like = g["parsed"], knowncrashes.matches(g["parsed"], known)[:3]
-        state, fixed, by = _state(g, like)
+        p = g["parsed"]
+        causes, like = _causes(g, known)
+        now_is = _state(causes)
         at, function = crashlogs.anchor(p)
         named = []
         for name in g["plugins_named"]:
@@ -90,15 +129,17 @@ def look(api, have: str = "") -> dict:
             named.append({"plugin": name, "mod": r.source if r is not None and r.source else "", "active": bool(r is not None and r.active)})
         file = at.partition("+")[0]
         rows.append({
-            "crash": g["crash"], "state": state, "fixed": fixed, "by": by, "marked": bool(g["fixed"]), "note": g.get("note", ""), "since": sum(when > fixed for when, _p in g["each"]) if fixed else 0,
+            "crash": g["crash"], "state": now_is["state"], "fixed": now_is["fixed"], "by": now_is["by"], "since": now_is["since"], "causes": causes, "marked": bool(g["fixed"]), "note": g.get("note", ""),
             "times": g["times"], "week": sum(when > week for when, _p in g["each"]), "first": g["first"], "last": g["last"], "exception": g["exception"],
             "at": at, "fault": p["at"] if p["at"].lower() != at.lower() else "", "function": function, "where": _where(at), "file": file, "mod": mods.get(file.lower(), ""),
             "way": [{"file": f, "mod": mods.get(f.lower(), "")} for f in g["extender_plugins"][:12]], "plugins": named, "calls": [list(x) for x in zip(p["calls"], p["functions"])][:24],
             "game": g["game"], "logger": g["logger"], "logs": [{"id": i, "when": when} for i, (when, _p) in zip(g["logs"], g["each"])],
-            "known": [{"id": e["id"], "level": how["level"], "words": how["words"]} for e, how in like]})
-    out = {"mark": now, "crashes": rows, "logs": got["logs"], "read": got["read"], "unread": got["not_understood"], "known": known_rows(known), "seen": knowncrashes.seen(known, got["crashes"]), "trouble": trouble,
+            "known": like})
+    more = max(0, min(got["logs"], crashlogs.READ) - got["read"])
+    out = {"mark": "" if more else now, "more": more, "crashes": rows, "logs": got["logs"], "read": got["read"], "unread": got["not_understood"], "known": known_rows(known), "seen": knowncrashes.seen(known, got["crashes"]), "trouble": trouble,
            "logger": next((mod for f, mod in sorted(mods.items()) if LOGGER.search(f)), ""), "looked": sorted({str(f) for f in gamelogs.places(inst)["crash"] if f.is_dir()}) if not got["logs"] else []}
-    api._crash_page = (now, out)
+    if not more:
+        api._crash_page = (now, out)
     return out
 
 
@@ -111,9 +152,12 @@ def text(api, ident: str, clean: bool) -> dict:
         body = gamelogs.text(row["path"])[0]
     except OSError as e:
         raise Bad("the crash log could not be read: %s" % logbook.why(e)) from None
+    cut = len(body) > SHOWN
+    if cut:                                                 # before it is cleaned, which takes its time, and never within a line: half a name is not known for one
+        body = body[:SHOWN].rpartition("\n")[0]
     if clean:
         body = api.agent.clean().text(crashlogs.without_machine(body))
-    return {"name": row["name"], "when": row["when"], "text": body[:SHOWN], "cut": len(body) > SHOWN}
+    return {"name": row["name"], "when": row["when"], "text": body, "cut": cut}
 
 
 def set_fixed(api, body: dict) -> dict:

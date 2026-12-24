@@ -5140,3 +5140,11 @@ them; the addresses were read by a session that can), and the time the second pa
   the one marked. The view now goes back to all, with the crash still chosen.
 - Not tried: a real crash log, Firefox, Windows. The owner's picture of Concord's page was no longer to hand, so the layout
   follows what was offered in words and ModTrap's own pages.
+- Later, 2026-12-24 (0.3.107): the first build weighed the newest log for all of a crash's logs, the fault WHY§184 had found
+  in the count beside the chat. With two causes at one place in the game, a confirmed fix "came again 2 times" where it
+  was once, or its coming back was not told at all when the other cause came last. The check of the page before the
+  merge found it. Every log is judged by itself now, and the causes are listed. A mark for the place and a fix for one
+  cause are two kinds of word: only the first may speak for every log there.
+- Later, 2026-12-24: 200 invented logs of some 600 KB took 9 seconds here and 25 on another machine. They come in steps of a
+  second, the newest first, so the first crashes stand there after 1.4 seconds. Rejected: a count asked for by a clock beside
+  one long answer, which shows nothing sooner.

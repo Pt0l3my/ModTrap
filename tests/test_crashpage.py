@@ -129,7 +129,7 @@ class TheCrashesPage(Base):
         self.assertEqual((got["known"][0]["title"], got["seen"][ident]["times"]), ("The pen runs dry", 1))
         self.api.post("/api/chat/known/confirm", {"id": ident, "yes": True})
         c = self.one()
-        self.assertEqual((c["state"], c["by"], c["marked"]), ("fixed", "known", False))
+        self.assertEqual((c["state"], c["by"], c["marked"]), ("fixed", ident, False))
         self.crash("crash-2.log", -60)
         c = self.one()
         self.assertEqual((c["state"], c["since"]), ("back", 1))
@@ -144,6 +144,82 @@ class TheCrashesPage(Base):
         self.crash("crash-2.log", DAY, "QuillPen.dll+0FFF")
         got = self.one()
         self.assertEqual((got["state"], got["known"][0]["level"]), ("once", knowncrashes.MAYBE))
+
+    # One place in the game, reached in two ways: A is the known crash, B another that ends there too.
+    PLACE = "SkyrimSE.exe+0ABCDEF"
+    A = ("LanternGlow.dll+01A2B3", "SkyrimSE.exe+0111111", "SkyrimSE.exe+0222222")
+    B = ("BrambleBones.dll+0777", "SkyrimSE.exe+0333333", "SkyrimSE.exe+0444444")
+
+    def confirmed(self, ago: float) -> str:
+        """A is on the list, and its fix was confirmed that long ago."""
+        self.crash("crash-0.log", 9 * DAY, self.PLACE, *self.A)
+        ident = self.learnt()
+        with mock.patch.object(knowncrashes.time, "time", return_value=self.now - ago):
+            self.api.post("/api/chat/known/confirm", {"id": ident, "yes": True})
+        return ident
+
+    def test_a_known_crash_that_came_back_is_not_counted_with_another_at_its_place(self) -> None:
+        ident = self.confirmed(5 * DAY)
+        self.crash("crash-1.log", 3 * DAY, self.PLACE, *self.B)
+        self.crash("crash-2.log", DAY, self.PLACE, *self.A)                          # A is the newest
+        got = self.page()
+        c = got["crashes"][0]
+        self.assertEqual((c["times"], c["state"], c["by"], c["since"]), (3, "back", ident, 1))
+        self.assertEqual(got["seen"][ident]["since"], 1)                            # both halves of the page say the same
+
+    def test_a_known_crash_that_came_back_is_told_when_another_is_the_newest(self) -> None:
+        ident = self.confirmed(5 * DAY)
+        self.crash("crash-1.log", 3 * DAY, self.PLACE, *self.A)
+        self.crash("crash-2.log", DAY, self.PLACE, *self.B)
+        got = self.page()
+        c = got["crashes"][0]
+        self.assertEqual((c["state"], c["by"], c["since"], got["seen"][ident]["since"]), ("back", ident, 1, 1))
+        self.assertEqual([(k["id"], k["level"], k["logs"]) for k in c["known"]], [(ident, knowncrashes.SAME, 2)])
+
+    def test_a_fix_that_held_does_not_call_the_other_crash_at_its_place_fixed(self) -> None:
+        ident = self.confirmed(5 * DAY)
+        self.crash("crash-1.log", DAY, self.PLACE, *self.B)
+        c = self.one()
+        self.assertEqual((c["state"], c["by"], c["since"]), ("once", "", 0))
+        self.assertEqual([(x["id"], x["state"], x["times"]) for x in c["causes"]], [("", "once", 1), (ident, "fixed", 1)])
+        self.crash("crash-2.log", 60, self.PLACE, *self.B)
+        self.assertEqual(self.one()["state"], "again")
+
+    def test_the_owners_mark_is_of_the_place_and_speaks_for_all_that_ends_there(self) -> None:
+        ident = self.confirmed(5 * DAY)
+        self.crash("crash-1.log", 4 * DAY, self.PLACE, *self.B)
+        with mock.patch.object(crashlogs.time, "time", return_value=self.now - 3 * DAY):
+            self.assertEqual(self.fixed(self.one()["crash"])["crashes"][0]["state"], "fixed")
+        self.crash("crash-2.log", 2 * DAY, self.PLACE, *self.A)
+        self.crash("crash-3.log", DAY, self.PLACE, *self.B)
+        c = self.one()
+        self.assertEqual((c["state"], c["by"], c["since"], len(c["causes"])), ("back", "mark", 2, 2))
+        self.api.post("/api/chat/known/confirm", {"id": ident, "yes": False})
+        self.api.post("/api/chat/known/confirm", {"id": ident, "yes": True})              # a later word, for A alone
+        c = self.one()
+        self.assertEqual((c["state"], c["by"], c["since"]), ("back", "mark", 1))
+
+    def test_many_logs_are_read_in_steps_the_newest_first(self) -> None:
+        for i in range(6):
+            self.crash("crash-%d.log" % i, i * DAY + 60)
+        got = crashpage.look(self.api, seconds=1e-9)
+        self.assertEqual((got["read"], got["more"], got["mark"], got["crashes"][0]["logs"][0]["id"]), (1, 5, "", "crash/crash-0.log"))
+        with mock.patch.object(crashlogs, "parse", wraps=crashlogs.parse) as parse:
+            got = crashpage.look(self.api, seconds=1e-9)
+            self.assertEqual((got["read"], got["more"], parse.call_count), (2, 4, 1))      # it goes on, and reads none twice
+            self.assertEqual(self.fixed(got["crashes"][0]["crash"])["crashes"][0]["times"], 6)      # a press waits for them all
+            got = self.page()
+            self.assertEqual((got["read"], got["more"], parse.call_count), (6, 0, 5))
+        self.assertTrue(got["mark"])
+
+    def test_a_very_long_log_is_cut_at_a_lines_end_before_it_is_cleaned(self) -> None:
+        self.crash("crash-1.log", DAY, more="\n".join("line %04d of an invented part" % i for i in range(200)))
+        with mock.patch.object(crashpage, "SHOWN", 2000), mock.patch.object(crashlogs, "without_machine", wraps=crashlogs.without_machine) as cleaned:
+            for clean in ("", "1"):
+                got = self.api.get("/api/crashes/log", {"log": "crash/crash-1.log", "clean": clean})[1]
+                self.assertTrue(got["cut"])
+                self.assertRegex(got["text"], r"line \d{4} of an invented part$")
+        self.assertLessEqual(len(cleaned.call_args.args[0]), 2000)
 
     def test_a_damaged_list_of_known_crashes_hides_no_log(self) -> None:
         self.crash("crash-1.log", DAY)
@@ -191,8 +267,10 @@ class TheCrashesPage(Base):
     def test_the_page_has_a_word_for_every_state_the_server_tells(self) -> None:
         root = Path(crashpage.__file__).parent
         words = (root / "page" / "crashes.js").read_text(encoding="utf-8").partition("const CRASH_STATE = {")[2].partition("\n};")[0]
-        body = Path(crashpage.__file__).read_text(encoding="utf-8").partition("def _state(")[2].partition("\ndef ")[0]
-        self.assertEqual(set(re.findall(r"^  (\w+): \[", words, re.MULTILINE)), set(re.findall(r'return \(?"(\w+)"', body)) | set(re.findall(r'else "(\w+)"', body)))
+        body = Path(crashpage.__file__).read_text(encoding="utf-8")
+        told = {w for line in body.splitlines() if 'c["state"] = ' in line or 'return "once" if' in line for w in re.findall(r'(?:\(|return |else )"(\w+)"', line)}
+        self.assertEqual(told, {"back", "fixed", "found", "once", "again", "quiet"})
+        self.assertEqual(set(re.findall(r"^  (\w+): \[", words, re.MULTILINE)), told)
 
     def test_a_modlist_must_be_open(self) -> None:
         self.api.model = None

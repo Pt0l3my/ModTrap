@@ -30,6 +30,7 @@ async function crashTick(shown) {
     const d = await api("/api/crashes?have=" + encodeURIComponent(crash.d ? crash.d.mark : ""));
     crash.trouble = "";
     if (!d.same && crash.of === of) crash.d = d;
+    if (d.more) crash.again = true;                        // many logs are read in steps, the newest first
   } catch (e) { crash.trouble = e.message; }
   crash.busy = false;
   if (state.tab === "crashes" && state.status === "ready") renderCrashes();
@@ -41,15 +42,26 @@ function crashMod(name) {
   b.addEventListener("click", () => webOpen(name));
   return b;
 }
-const crashKnown = (c, level) => { const k = c.known.find((x) => !level || x.level === level); return k ? crash.d.known.find((e) => e.id === k.id) : null; };
+const crashKnown = (id) => crash.d.known.find((e) => e.id === id);
 function crashTitle(c) {
-  const e = crashKnown(c, "the same crash");
-  if (e) return e.title;
+  const k = c.known.find((x) => x.level === "the same crash" && x.logs === c.times);      // every one of its logs, or it goes by its place
+  if (k) return crashKnown(k.id).title;
   if (c.where === "file") return "Inside " + c.file + (c.mod ? ", of “" + c.mod + "”" : "");
   return c.where === "game" ? "Inside the game itself" : c.where === "windows" ? "Inside Windows or the graphics driver" : "At no place its log names";
 }
 const crashTag = (s) => el("span", { class: "gtag l-" + (CRASH_STATE[s][1] || "none"), text: CRASH_STATE[s][0], title: CRASH_STATE[s][2] });
 const crashWhen = (c) => plural(c.times, "time") + (c.times > 1 ? ", the last " : ", ") + dayAndTime(c.last) + (c.week && c.times > 1 ? " · " + c.week + " in the last 7 days" : "");
+// What is in a box, drawn anew only where it says something else: a day later "today" is another word. The place in it stays,
+// and so does the keyboard, as long as it is about the same thing.
+function crashDraw(box, about, key, kids) {
+  if (!fresh(box, JSON.stringify([new Date().toDateString(), about, key]))) return;
+  const top = box.shownFor === about ? box.scrollTop : 0, on = box.contains(document.activeElement) ? document.activeElement.dataset.id : "";
+  box.shownFor = about;
+  box.replaceChildren(...kids().filter(Boolean));
+  box.scrollTop = top;
+  const again = on && box.querySelector('[data-id="' + on + '"]');
+  if (again) again.focus({ preventScroll: true });
+}
 function crashFits(c, text) {
   return !text || [crashTitle(c), c.crash, c.at, c.fault, c.exception, c.mod, c.note, ...c.way.flatMap((w) => [w.file, w.mod]), ...c.plugins.flatMap((p) => [p.plugin, p.mod]), ...c.logs.map((l) => l.id)].some((x) => (x || "").toLowerCase().includes(text));
 }
@@ -61,9 +73,8 @@ function crashChip(on, label, count, title, run) {
 function renderCrashes() {
   const d = crash.d, list = $("crash-list"), side = $("crash-detail"), chips = $("crash-chips");
   if (!d) {
-    if (fresh(list, "wait" + crash.trouble)) list.replaceChildren(el("p", { class: "empty", text: crash.trouble || "Reading your crash logs. The first time takes longest." }));
+    crashDraw(list, "", crash.trouble, () => [el("p", { class: "empty", text: crash.trouble || "Reading your crash logs. The first time takes longest." })]);
     if (fresh(chips, "")) chips.replaceChildren();
-    if (fresh(side, "")) side.replaceChildren();
     side.hidden = true;
     return;
   }
@@ -87,13 +98,13 @@ function crashHere(d, text, list, side) {
   const rows = d.crashes.filter((c) => (!crash.filter || c.state === crash.filter) && crashFits(c, text));
   const c = rows.find((x) => x.crash === crash.sel) || rows[0] || null;
   crash.sel = c ? c.crash : crash.sel;
-  put($("crash-shown"), !d.crashes.length ? "" : plural(d.crashes.length, "different crash", "different crashes") + " in " + (d.read < d.logs ? "the newest " + d.read + " of " + d.logs + " logs" : plural(d.logs, "log")));
-  if (fresh(list, JSON.stringify([d.mark, rows.map((x) => x.crash), crash.sel, crash.trouble]))) list.replaceChildren(
+  put($("crash-shown"), d.more ? "Reading the logs, the newest first: " + d.read + " of " + (d.read + d.more) : !d.crashes.length ? "" : plural(d.crashes.length, "different crash", "different crashes") + " in " + (d.read < d.logs ? "the newest " + d.read + " of " + d.logs + " logs" : plural(d.logs, "log")));
+  crashDraw(list, "crashes " + crash.filter + "\n" + text, [rows, d.unread, d.logs, d.known, crash.sel, crash.trouble], () => [
     crash.trouble ? el("p", { class: "would-needs pad", text: crash.trouble }) : "",
-    ...(!d.logs ? crashNone(d) : rows.length ? rows.map((x) => crashRow(x.crash, x === c, crashTag(x.state), crashTitle(x), [crashWhen(x), x.at], (id) => { crash.sel = id; }))
+    ...(!d.logs ? crashNone(d) : rows.length ? rows.map((x) => crashRow(x.crash, x === c, crashTag(x.state), crashTitle(x), [crashWhen(x), x.at + (x.causes.length > 1 ? " · perhaps more than one crash" : "")], (id) => { crash.sel = id; }))
       : d.crashes.length ? [el("p", { class: "empty", text: "No crash fits the search." })] : []),
-    d.unread.length ? el("div", { class: "pad" }, el("p", { class: "dim", text: "ModTrap finds no fault in " + (d.unread.length === 1 ? "this log" : "these logs") + ": a kind it does not know, or one that was cut short." }), crashLogs(d.unread.map((id) => ({ id })), "unread")) : "");
-  if (fresh(side, c ? d.mark + c.crash : "none" + d.logs)) { side.replaceChildren(...(c ? crashDetail(d, c) : [])); side.scrollTop = 0; }
+    d.unread.length ? el("div", { class: "pad" }, el("p", { class: "dim", text: "ModTrap finds no fault in " + (d.unread.length === 1 ? "this log" : "these logs") + ": a kind it does not know, or one that was cut short." }), crashLogs(d.unread.map((id) => ({ id })), "unread")) : ""]);
+  if (c) crashDraw(side, c.crash, [c, d.known, d.seen, d.trouble], () => crashDetail(d, c));
   side.hidden = !c;
 }
 function crashNone(d) {
@@ -123,9 +134,11 @@ async function crashRead(id) {
 async function crashFixed(c, fixed, note) {
   try { crash.d = await api("/api/crashes/fixed", { crash: c.crash, fixed, note: note || "" }); } catch (e) { toast(e.message); }
   renderCrashes();
+  const on = $("crash-list").querySelector(".crash-row.on");
+  if (on) on.scrollIntoView({ block: "nearest" });
 }
 function crashStands(c) {
-  const who = (c.by === "known" ? "You confirmed its fix " : "It was marked as fixed ") + dayOf(c.fixed, "on ");
+  const e = crashKnown(c.by), who = (e ? "You confirmed " + (e.title === crashTitle(c) ? "its fix " : "the fix of “" + e.title + "” ") : "It was marked as fixed ") + (c.fixed ? dayOf(c.fixed, "on ") : "");
   if (c.state === "back") return who + ", and it came again " + plural(c.since, "time") + " since. So that was not all of it.";
   if (c.state === "fixed") return who + ", and it has not come again since.";
   if (c.state === "found") return "What it was is on your list, below. Whether its fix holds here is yours to say.";
@@ -157,8 +170,8 @@ function crashDetail(d, c) {
   };
   const known = (title, which) => {
     const cards = c.known.filter(which).map((k) => {
-      const e = d.known.find((x) => x.id === k.id), same = k.level === "the same crash";
-      return el("div", { class: "card" }, same && e.title === crashTitle(c) ? null : el("h4", { text: e.title }), el("p", { class: "dim", text: k.words[0].toUpperCase() + k.words.slice(1) + "." }), ...knownBody(e, d, () => crashTick(false), same));
+      const e = crashKnown(k.id), some = k.level === "the same crash" && k.logs < c.times ? " That holds for " + k.logs + " of its " + c.times + " logs." : "";
+      return el("div", { class: "card" }, e.title === crashTitle(c) ? null : el("h4", { text: e.title }), el("p", { class: "dim", text: k.words[0].toUpperCase() + k.words.slice(1) + "." + some }), ...knownBody(e, d, () => crashTick(false), e.id === c.by));
     });
     return cards.length ? part(title, ...cards) : null;
   };
@@ -168,6 +181,8 @@ function crashDetail(d, c) {
       stands ? el("p", { class: c.state === "back" ? "would-needs" : c.state === "fixed" ? "good" : "", text: stands }) : null, c.note ? el("p", {}, el("span", { class: "dim", text: "What fixed it: " }), c.note) : null),
     el("div", { class: "actions chat-wrap" }, ask, word, read),
     ...(d.trouble ? [el("p", { class: "would-needs", text: d.trouble + "." })] : []),
+    c.causes.length > 1 ? part("Perhaps more than one crash", el("p", { text: "What ends at this place did not come there in one way only, so these need not be the same crash. ModTrap tells them apart by the steps before it." }),
+      el("ul", {}, ...c.causes.map((x) => { const e = crashKnown(x.id); return el("li", {}, crashTag(x.state), " " + (e ? "“" + e.title + "”" : "Like no known crash") + ": " + plural(x.times, "time") + ", the last " + dayAndTime(x.last)); }))) : null,
     known("What is known of it", (k) => k.level !== "perhaps"), known("Perhaps the same", (k) => k.level === "perhaps"),
     part("Where it fell", ...place),
     part("SKSE plugins on the way there", c.way.length ? el("ul", {}, ...c.way.map((w) => el("li", {}, el("span", { class: "mono", text: w.file }), w.mod ? " of " : "", w.mod ? crashMod(w.mod) : el("span", { class: "dim", text: " in no enabled mod" }))))
@@ -185,12 +200,12 @@ function crashKnownList(d, text, list, side) {
   const e = rows.find((x) => x.id === crash.known) || rows[0] || null;
   crash.known = e ? e.id : crash.known;
   put($("crash-shown"), "For every modlist on this PC");
-  if (fresh(list, JSON.stringify(["known", d.mark, rows.map((x) => x.id), crash.known]))) list.replaceChildren(d.trouble ? el("p", { class: "would-needs pad", text: d.trouble + "." }) : "",
+  crashDraw(list, "known", [rows, d.seen, d.trouble, crash.known], () => [d.trouble ? el("p", { class: "would-needs pad", text: d.trouble + "." }) : "",
     ...(rows.length ? rows.map((x) => {
       const s = d.seen[x.id], back = x.confirmed && s && s.since;
       return crashRow(x.id, x === e, el("span", { class: "gtag l-" + (back ? "bad" : x.confirmed ? "good" : "yours"), text: back ? "came back" : x.confirmed ? "you confirmed it" : "not confirmed yet" }), x.title, [s && s.times ? "In this modlist " + plural(s.times, "time") + ", the last " + dayAndTime(s.last) : "Not in this modlist's crash logs"], (id) => { crash.known = id; });
-    }) : d.trouble ? [] : [el("p", { class: "empty", text: d.known.length ? "No known crash fits the search." : KNOWN_NONE })]));
-  if (fresh(side, e ? "known" + d.mark + e.id : "known none")) { side.replaceChildren(...(e ? [el("div", { class: "crash-head" }, el("h2", { text: e.title })), ...knownBody(e, d, () => crashTick(false))] : [])); side.scrollTop = 0; }
+    }) : d.trouble ? [] : [el("p", { class: "empty", text: d.known.length ? "No known crash fits the search." : KNOWN_NONE })])]);
+  if (e) crashDraw(side, e.id, ["known", e, d.seen[e.id]], () => [el("div", { class: "crash-head" }, el("h2", { text: e.title })), ...knownBody(e, d, () => crashTick(false))]);
   side.hidden = !e;
 }
 $("crash-search").addEventListener("input", () => { if (state.tab === "crashes" && crash.d) renderCrashes(); });
