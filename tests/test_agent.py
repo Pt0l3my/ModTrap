@@ -15,7 +15,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from modtrap import agent, agentdefs, agenttools, api, changes, chat, gamelogs, handover, logbook, mcp, paths, selfupdate, server, version, workshop
+from modtrap import agent, agentdefs, agenttools, api, changes, chat, gamelogs, handover, loadcheck, logbook, mcp, paths, selfupdate, server, version, workshop
 from modtrap.server import Bad
 from tests import _fixtures as fx
 
@@ -111,13 +111,17 @@ class Base(unittest.TestCase):
     def lists(self) -> dict[str, bytes]:
         return {str(p): p.read_bytes() for p in sorted((self.root / "profiles").rglob("*.txt"))}
 
-    def acting(self, allow: bool | None, **args) -> tuple[dict, dict]:
-        """An ask, answered as the owner would on the page. (what the tool said, what the owner was shown)"""
+    def acting(self, allow: bool | None, meanwhile=None, **args) -> tuple[dict, dict]:
+        """An ask, answered as the owner would on the page. (what the tool said, what the owner was shown)
+        `meanwhile` is done while it waits."""
         shown: list[dict] = []
 
         def owner() -> None:
             self.until(lambda: self.api.agent.asks.waiting())
             shown.append(next(r for r in self.api.agent.asks.public() if r["state"] == "waiting"))
+            if meanwhile is not None:
+                meanwhile()
+                self.until(lambda: self.api.status != "reading")
             if allow is not None:
                 self.api.agent.asks.decide(shown[0]["id"], allow)
         t = threading.Thread(target=owner)
@@ -210,23 +214,141 @@ class TheOwnersAllow(Base):
         self.assertFalse(self.acting(True, do="deactivate_plugins", plugins=["Lantern.esp"])[0]["error"])
         self.assertIn(b"\r\nLantern.esp", (self.root / "profiles/Default/plugins.txt").read_bytes())
 
+    def page(self, path: str, **body) -> dict:
+        """A press on the page itself."""
+        got = self.api.post(path, body)[1]
+        self.until(lambda: self.api.status != "reading")
+        return got
+
+    def not_asked(self, word: str, **args) -> None:
+        before = len(self.api.agent.asks.public())
+        got = self.tool("ask_to_do", why="x", **args)
+        self.assertIn(word, got["text"], args)
+        self.assertEqual(len(self.api.agent.asks.public()), before, args)
+
     def test_what_changed_since_it_was_shown_is_not_done(self) -> None:
-        real, looks = self.api.post, []
+        """The plan is worked out again at the Allow, whatever the change is."""
+        turn = [True]
+        for args in ({"do": "disable_mods", "mods": ["Bramble"]}, {"do": "move_mods", "mods": ["Quill"], "before": ""}, {"do": "deactivate_plugins", "plugins": ["Bramble.esp"]}):
+            def meanwhile() -> None:
+                turn[0] = not turn[0]
+                self.page("/api/list/set", mods=["Lantern"], on=turn[0], sure=True)
+                self.after = self.lists()
+            got, _ = self.acting(True, meanwhile, **args)
+            self.assertTrue(got["error"], args)
+            self.assertIn("changed since", got["text"])
+            self.assertEqual(self.lists(), self.after, args)
+            self.assertEqual(self.api.agent.asks.public()[-1]["state"], "failed")
+
+    def test_an_undo_is_of_the_change_that_was_shown(self) -> None:
+        self.page("/api/list/set", mods=["Quill"], on=False, sure=True)
+
+        def meanwhile() -> None:
+            self.page("/api/list/set", mods=["Lantern"], on=False, sure=True)
+            self.after = self.lists()
+        got, shown = self.acting(True, meanwhile, do="undo")
+        self.assertIn("Quill", shown["lines"][0])
+        self.assertTrue(got["error"])
+        self.assertIn("changed since", got["text"])
+        self.assertEqual(self.lists(), self.after)
+        got, shown = self.acting(True, do="undo")                                     # asked anew: the one that is the newest now
+        self.assertIn("Lantern", shown["lines"][0])
+        self.assertFalse(got["error"], got["text"])
+
+    def test_an_undo_by_line_says_so_before_and_after(self) -> None:
+        self.page("/api/list/set", mods=["Quill"], on=False, sure=True)
+        f = self.root / "profiles/Default/modlist.txt"
+        f.write_bytes(f.read_bytes().replace(b"+Lantern\r\n", b"-Lantern\r\n"))            # by MO2, say
+        self.page("/api/rescan")
+        got, shown = self.acting(True, do="undo")
+        self.assertIn("changed since by something else", shown["lines"][1])
+        self.assertFalse(got["error"], got["text"])
+        self.assertIn("Only this change's own lines", got["text"])
+        self.assertIn(b"-Lantern\r\n", f.read_bytes())
+        self.assertIn(b"+Quill\r\n", f.read_bytes())
+
+    def test_what_was_not_turned_back_is_told(self) -> None:
+        self.page("/api/list/set", mods=["Quill"], on=False, sure=True)
+        real = self.api.post
 
         def post(path, body):
             got = real(path, body)
-            if path == "/api/list/set" and body.get("look"):
-                looks.append(1)
-                if len(looks) > 1:
-                    got = (got[0], {"plan": dict(got[1]["plan"], mods=["another"])}, None)
-            return got
+            return (got[0], dict(got[1], notes=["a line that is gone"], how="by line"), got[2]) if path == "/api/list/undo" and not body.get("look") else got
         self.api.post = post
-        before = self.lists()
-        got, _ = self.acting(True, do="disable_mods", mods=["Bramble"])
-        self.assertTrue(got["error"])
-        self.assertIn("changed since", got["text"])
+        self.assertIn("Not turned back: a line that is gone.", self.acting(True, do="undo")[0]["text"])
+
+    def test_activating_warns_of_masters_and_of_the_limit(self) -> None:
+        self.page("/api/list/plugins/set", plugins=["Bramble.esp", "Lantern.esp"], on=False)
+        _, shown = self.acting(False, do="activate_plugins", plugins=["Lantern.esp"])
+        self.assertEqual(shown["warnings"], [{"level": "bad", "text": "Lantern.esp needs Bramble.esp, which is not active."}])
+        _, shown = self.acting(False, do="activate_plugins", plugins=["Lantern.esp", "Bramble.esp"])
+        self.assertEqual(shown["warnings"], [])                                       # each other's masters come with them
+        with mock.patch.object(loadcheck, "FULL_SLOTS", 10):
+            _, shown = self.acting(False, do="activate_plugins", plugins=["Lantern.esp", "Bramble.esp"])
+        self.assertEqual([w["level"] for w in shown["warnings"]], ["warn"])
+        self.assertIn("11 full plugins would be active: the game loads 10 at most", shown["warnings"][0]["text"])
+        self.page("/api/list/plugins/set", plugins=["Lantern.esp", "Bramble.esp"], on=True)
+        self.page("/api/list/set", mods=["Bramble"], on=False, sure=True)
+        self.page("/api/list/plugins/set", plugins=["Lantern.esp"], on=False)
+        _, shown = self.acting(False, do="activate_plugins", plugins=["Lantern.esp"])
+        self.assertIn("which no enabled mod provides: the disabled mod “Bramble” has it", shown["warnings"][0]["text"])
+
+    def test_a_move_is_shown_in_the_order_it_will_have(self) -> None:
+        got, shown = self.acting(True, do="move_mods", mods=["Quill", "Bramble"], before="")
+        self.assertEqual(shown["lines"][:3], ["“Bramble”: from priority 1 to 7", "“Quill”: from priority 4 to 8", "Among themselves they keep the order they have now."])
+        self.assertFalse(got["error"], got["text"])
+        self.assertEqual((self.root / "profiles/Default/modlist.txt").read_bytes().split(b"\r\n")[1:3], [b"+Quill", b"+Bramble"])
+
+    def test_what_cannot_be_done_never_reaches_the_owner(self) -> None:
+        game = next(x.name for x in self.api.model.instance.mods if x.kind == "game")
+        self.not_asked("not in the mod list", do="move_mods", mods=[game], before="")
+        self.not_asked("cannot be moved", do="move_mods", mods=["DLC: Dawnguard"], before="")
+        self.not_asked("there already", do="move_mods", mods=["Tool Output"], before="")
+        self.not_asked("before itself", do="move_mods", mods=["Quill"], before="Quill")
+        self.not_asked("always active", do="deactivate_plugins", plugins=["Skyrim.esm"])
+        self.not_asked("so already", do="activate_plugins", plugins=["Quill.esp"])
+        self.not_asked("so already", do="enable_mods", mods=["Quill"])
+        self.not_asked("no change", do="undo")
+        self.not_asked("names like it: “Quill”", do="move_mods", mods=["Quil"], before="")
+        self.page("/api/list/set", mods=["Quill"], on=False, sure=True)
+        self.not_asked("enable its mod first", do="activate_plugins", plugins=["Quill.esp"])
+        self.api.updating.work["state"] = "going"
+        self.not_asked("going already", do="check_updates")
+        self.api.updating.work["state"] = "idle"
+        with mock.patch.object(self.api, "unsettled", lambda: "ModTrap is still at work (reading)"):
+            self.not_asked("still at work", do="dry_run", mods=["Bramble"])
+
+    def test_all_an_allow_covers_can_be_read_and_what_is_bad_comes_first(self) -> None:
+        asks = agent.Asks()
+        warnings = [{"level": "warn", "text": "w%d" % i} for i in range(30)] + [{"level": "bad", "text": "the worst"}]
+        t = threading.Thread(target=lambda: asks.ask("Many", ["line %d" % i for i in range(500)], warnings, "x"))
+        t.start()
+        self.until(asks.waiting)
+        row = asks.public()[0]
+        self.assertEqual((len(row["lines"]), len(row["warnings"]), row["warnings"][0]["text"]), (500, 31, "the worst"))
+        asks.stop()
+        t.join()
+        self.assertNotIn("lines", asks.public()[0])                                    # answered: only what became of it
+
+    def test_an_ask_nobody_waits_for_any_more_is_taken_back(self) -> None:
+        before, gone = self.lists(), [False]
+
+        def ask(allow_late: bool) -> str:
+            gone[0] = False
+            out: list[dict] = []
+            t = threading.Thread(target=lambda: out.append(self.api.agent.call({"tool": "ask_to_do", "args": {"do": "disable_mods", "mods": ["Bramble"], "why": "x"}}, lambda: gone[0])))
+            with mock.patch.object(agent, "ASK_LOOK", 5.0 if allow_late else 0.02):
+                t.start()
+                self.until(self.api.agent.asks.waiting)
+                gone[0] = True
+                if allow_late:                                                         # Allow pressed after the caller left, before it was noticed
+                    self.api.agent.asks.decide(next(r["id"] for r in self.api.agent.asks.public() if r["state"] == "waiting"), True)
+                t.join(10)
+            return out[0]["text"]
+        for late in (False, True):
+            self.assertIn("given up", ask(late))
+            self.assertEqual(self.api.agent.asks.public()[-1]["state"], "left")
         self.assertEqual(self.lists(), before)
-        self.assertEqual(self.api.agent.asks.public()[-1]["state"], "failed")
 
     def test_with_mo2_open_nothing_is_written_even_when_allowed(self) -> None:
         self.assertFalse(self.acting(True, do="disable_mods", mods=["Lantern"])[0]["error"])
@@ -295,6 +417,34 @@ class TheBridge(Base):
         self.assertFalse(got[3]["result"]["isError"])
         self.assertIn('"mods":7', got[3]["result"]["content"][0]["text"])
         self.assertEqual((got[4]["error"]["code"], got[5]["error"]["code"], got[None]["error"]["code"]), (-32602, -32601, -32700))
+
+    def asking(self) -> bytes:
+        return json.dumps({"tool": "ask_to_do", "args": {"do": "disable_mods", "mods": ["Bramble"], "why": "x"}}).encode()
+
+    def test_a_bridge_that_is_gone_takes_its_ask_with_it(self) -> None:
+        conn = http.client.HTTPConnection("127.0.0.1", self.httpd.port, timeout=10)
+        conn.request("POST", mcp.PATH, self.asking(), {"Content-Type": "application/json", mcp.HEADER: self.app.agent})
+        self.until(self.api.agent.asks.waiting)
+        time.sleep(agent.ASK_LOOK + 0.2)
+        self.assertEqual(self.api.agent.asks.waiting(), 1)                             # it is still there: the ask stays
+        conn.close()
+        self.until(lambda: self.api.agent.asks.public()[-1]["state"] == "left", 5)
+
+    def test_a_call_claude_code_gives_up_is_hung_up_on(self) -> None:
+        handover.note(self.httpd.port, self.app.handover, self.app.agent)
+        r, w = os.pipe()
+        out = io.BytesIO()
+        with os.fdopen(r, "rb") as source, os.fdopen(w, "wb", buffering=0) as sink:
+            t = threading.Thread(target=mcp.serve, args=(source, out))
+            t.start()
+            sink.write(json.dumps({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "ask_to_do", "arguments": json.loads(self.asking())["args"]}}).encode() + b"\n")
+            self.until(self.api.agent.asks.waiting)
+            sink.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 7}}).encode() + b"\n")
+            self.until(lambda: self.api.agent.asks.public()[-1]["state"] == "left", 5)
+            sink.write(json.dumps({"jsonrpc": "2.0", "id": 8, "method": "ping"}).encode() + b"\n")
+            sink.close()
+            t.join(10)
+        self.assertEqual([json.loads(x)["id"] for x in out.getvalue().splitlines()], [8])      # no answer to what was given up
 
     def test_with_no_modtrap_running_it_says_so(self) -> None:
         self.assertEqual(mcp.ask("status", {}), {"text": mcp.CLOSED, "error": True})

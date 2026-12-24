@@ -732,6 +732,13 @@ class Changes:
             raise Bad("which mods was not said")
         return names
 
+    @staticmethod
+    def _as_shown(body: dict, plan: dict) -> None:
+        """A change that waited for the owner's Allow (MT114) brings the plan they were shown: `look` gave it, and
+        `expect` brings it back. It is done only while ModTrap comes to that same plan."""
+        if body.get("expect") is not None and body["expect"] != plan:
+            raise Bad("the modlist has changed since this was shown, so nothing was done: look again and ask anew")
+
     def list_set(self, body: dict) -> dict:
         """Enables or disables mods as MO2 does (MT56): the mods' lines, and their plugins by MO2's own rule
         (MO03). Without `sure`, a change with something unsafe about it is only told, for the owner to say yes."""
@@ -746,6 +753,7 @@ class Changes:
                 plan = loadcheck.plan_set(m, names, on, read=api._cache.read)
             except loadcheck.Refused as e:
                 raise Bad(str(e)) from None
+            self._as_shown(body, plan)
             if not plan["mods"]:
                 return {"done": False, "nothing": True, "plan": plan}
             if body.get("look") or (plan["ask"] and body.get("sure") is not True):
@@ -766,7 +774,7 @@ class Changes:
 
     def list_move(self, body: dict) -> dict:
         """Moves mods or separators to another place in MO2's list (MT56): directly before `before`, or with ""
-        to the highest priority."""
+        to the highest priority. With `look`, only what would be done is told."""
         self.api.wait_mo2_gone()
         api = self.api
         names, before = self._names(body), body.get("before")
@@ -774,10 +782,18 @@ class Changes:
             raise Bad("where to was not said")
         with self._lock:
             _m, job = self._list_job()
+            plans: list[dict] = []
+
+            def look(plan: dict) -> bool:
+                plans.append(plan)
+                self._as_shown(body, plan)
+                return not body.get("look")
             try:
-                done = job.move(names, before)
+                done = job.move(names, before, look)
             except listjob.Refused as e:
                 raise Bad(str(e)) from None
+            if not done:
+                return {"done": False, "plan": plans[0]}
         api.open(api.folder, api.profile or None, session=api.session)
         return {"done": True, **done}
 
@@ -867,7 +883,8 @@ class Changes:
 
     def plugins_set(self, body: dict) -> dict:
         """Activates or deactivates plugins on the Plugins tab (MT58), as their tick in MO2 does. Nothing is asked:
-        what follows from it (plugins that now lack a master) is told, and shows on the rows."""
+        what follows from it (plugins that now lack a master) is told, and shows on the rows. With `look`, only what
+        would be done and what is not safe about it is told."""
         self.api.wait_mo2_gone()
         api = self.api
         names, on = self._names(body, "plugins"), body.get("on")
@@ -875,17 +892,15 @@ class Changes:
             raise Bad("activate or deactivate was not said")
         with self._lock:
             m, job = self._list_job()
+            try:
+                plan = loadcheck.plan_plugins(m, names, on)
+            except loadcheck.Refused as e:
+                raise Bad(str(e)) from None
+            self._as_shown(body, plan)
+            if body.get("look"):
+                return {"done": False, "nothing": not plan["plugins"], "plan": plan}
             rows, new = [], []
-            for name in names:
-                r = m.row(name)
-                if r is None:
-                    raise Bad("%s is not a plugin of this modlist" % name)
-                if r.primary:
-                    raise Bad("%s is one of the game's own plugins: it is always active" % r.name)
-                if on and r.source is None:
-                    raise Bad("%s has no file in an enabled mod: enable its mod first" % r.name)
-                if r.active == on or any(x["name"] == r.name for x in rows):
-                    continue
+            for r in (m.row(x["name"]) for x in plan["plugins"]):
                 rows.append({"name": r.name, "kind": r.kind, "mod": r.source or "", "listed": r.position is not None, "before": ""})
                 if on and r.position is None:
                     new.append({"name": r.name, "master": loadcheck._is_master(r), "masters": r.masters, "listed": False})
@@ -1011,7 +1026,9 @@ class Changes:
         return [x for x in (listjob.ListJob.summary(p) for p in folders[:200]) if x is not None]
 
     def list_undo(self, body: dict) -> dict:
-        """Undoes a change made on the Modlist page: the newest one that still stands, or the one named."""
+        """Undoes a change made on the Modlist page: the newest one that still stands, or the one named. With `look`,
+        only which one it would be is told, and whether the lists were changed since (`by_line`: then only that
+        change's own lines are turned back). `expect` brings that back: it must still be the newest one."""
         self.api.wait_mo2_gone()
         api = self.api
         name = body.get("job")
@@ -1023,15 +1040,22 @@ class Changes:
                 raise Bad("something else is going; wait for it to end")
             if api.status != "ready":
                 raise Bad("the modlist is being read; try again in a moment")
-            if name is None:
-                name = next((j["job"] for j in self.list_jobs() if not j["undone"] and j["profile"] in ("", m.instance.profile)), None)
-                if name is None:
+            newest = None
+            if name is None or body.get("look") or body.get("expect") is not None:
+                newest = next((j for j in self.list_jobs() if not j["undone"] and j["profile"] in ("", m.instance.profile)), None)
+                if newest is None:
                     raise Bad("there is no change of the mod list to undo")
+                name = newest["job"]
             work = self._jobs_dir() / name
             if not work.is_dir():
                 raise Bad("that change is not in this session")
             try:
                 job = listjob.ListJob(m.instance, m, work, api.store.dir(api.session.id), self.closed)
+                if newest is not None and (body.get("look") or body.get("expect") is not None):
+                    plan = {"job": name, "text": newest["text"] or newest["op"], "when": newest["when"], "by_line": bool(job.safe.check()["foreign"])}
+                    self._as_shown(body, plan)
+                    if body.get("look"):
+                        return {"done": False, "plan": plan}
                 done = job.undo()
             except listjob.Refused as e:
                 raise Bad(str(e)) from None

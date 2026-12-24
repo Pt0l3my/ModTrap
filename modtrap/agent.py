@@ -18,6 +18,7 @@ import secrets
 import tempfile
 import threading
 import time
+from typing import Callable
 
 from . import agentdefs, logbook, paths, savelog, workshop
 from .server import Bad
@@ -25,6 +26,7 @@ from .server import Bad
 log = logbook.get("chat")
 MOST = 45_000                           # characters of one answer: Claude Code puts longer ones aside in a file
 ASK_WAIT = 15 * 60.0                    # seconds an ask waits for the owner
+ASK_LOOK = 0.5                          # and how often it is looked whether the one who asked is still there
 ASKS_KEPT = 30
 
 
@@ -131,10 +133,13 @@ class Asks:
         self._events: dict[str, threading.Event] = {}
         self.wait = ASK_WAIT                    # shorter in tests
 
-    def ask(self, title: str, lines: list[str], warnings: list[dict], why: str, button: str = "Allow", lists: bool = False) -> dict:
-        """Shows an ask and waits for the answer. The row that comes back has the state: allowed, refused, late, stopped.
-        `lists`: it changes MO2's lists, which needs MO2 closed; the page says so and greys Allow while it is open."""
-        row = {"id": secrets.token_hex(6), "when": time.time(), "title": title, "lines": lines[:60], "more": max(0, len(lines) - 60), "warnings": warnings[:20],
+    def ask(self, title: str, lines: list[str], warnings: list[dict], why: str, button: str = "Allow", lists: bool = False, gone: Callable[[], bool] | None = None) -> dict:
+        """Shows an ask and waits for the answer. The row that comes back has the state: allowed, refused, late, stopped,
+        or left (`gone` says that the one who asked is no longer there to be answered: then nothing is done, even
+        where Allow was pressed at that moment). `lists`: it changes MO2's lists, which needs MO2 closed; the page says so
+        and greys Allow while it is open. Every line and warning goes to the page, what is bad first: an Allow covers
+        all of it, so all of it can be read."""
+        row = {"id": secrets.token_hex(6), "when": time.time(), "title": title, "lines": list(lines), "warnings": sorted(warnings, key=lambda w: w["level"] != "bad"),
                "why": why, "button": button, "lists": lists, "state": "waiting", "result": ""}
         event = threading.Event()
         with self._lock:
@@ -142,13 +147,18 @@ class Asks:
             self._rows.append(row)
             self._events[row["id"]] = event
         log.info("Claude Code asks: %s. It waits for Allow or Refuse on the Chat tab", title)
-        event.wait(self.wait)
+        end, left = time.monotonic() + self.wait, False
+        while not event.wait(max(0.0, min(ASK_LOOK, end - time.monotonic()))) and time.monotonic() < end and not left:
+            left = gone is not None and gone()
+        left = left or gone is not None and gone()
         with self._lock:
             self._events.pop(row["id"], None)
-            if row["state"] == "waiting":
+            if left and row["state"] in ("waiting", "allowed"):
+                row["state"] = "left"
+            elif row["state"] == "waiting":
                 row["state"] = "late"
-        if row["state"] == "late":
-            log.info("nobody answered “%s”: nothing was done", title)
+        if row["state"] in ("late", "left"):
+            log.info("%s “%s”: nothing was done", "nobody answered" if row["state"] == "late" else "Claude Code gave up waiting for", title)
         return row
 
     def decide(self, ask_id: object, allow: object) -> dict:
@@ -183,8 +193,9 @@ class Asks:
             return sum(r["state"] == "waiting" for r in self._rows)
 
     def public(self) -> list[dict]:
+        """As the page shows them; of one that is answered, only what became of it."""
         with self._lock:
-            return [dict(r) for r in self._rows]
+            return [dict(r) if r["state"] == "waiting" else {k: r[k] for k in ("id", "when", "title", "state", "result")} for r in self._rows]
 
 
 # --- the tools by name -----------------------------------------------------------------------------------------------
@@ -196,6 +207,7 @@ class Agent:
         self.workshop = workshop.Workshop()
         self.memo: dict = {}                    # logs and files already read, by path, size and time
         self.acting = threading.Lock()          # one change at a time
+        self.here = threading.local()           # .gone: whether the one who asked on this thread is still there
         self.last = 0.0                         # when a tool was last called, from anywhere
 
     def on(self) -> bool:
@@ -206,9 +218,11 @@ class Agent:
         names = "" if m is None else "\n".join([x.name for x in m.instance.mods] + [r.name for r in m.plugins.values()])
         return Clean(folders_of(self.api), names=names)
 
-    def call(self, body: dict) -> dict:
-        """One tool, as the bridge asks for it: {"tool", "args"} -> {"text", "error"}."""
+    def call(self, body: dict, gone: Callable[[], bool] | None = None) -> dict:
+        """One tool, as the bridge asks for it: {"tool", "args"} -> {"text", "error"}. `gone` says whether the bridge has
+        hung up meanwhile: an ask it can no longer be answered about is taken back."""
         from . import agenttools
+        self.here.gone = gone
         if not self.on():
             return {"text": "ModTrap's tools for Claude Code are switched off. The owner switches them on in ModTrap, on its Chat tab.", "error": True}
         name, args = body.get("tool"), body.get("args")

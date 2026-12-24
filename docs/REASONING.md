@@ -203,6 +203,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 178 | 2026-12-24 | Concord looked at: what ModTrap takes up from it, and what not | LIKELY | #tools #process |
 | 179 | 2026-12-24 | Claude Code run for each message, and what it sends by itself | FACT | #server #safety |
 | 180 | 2026-12-24 | The account's name left ModTrap where it stood outside a path | FACT | #safety |
+| 181 | 2026-12-24 | The Allow read by a second pair of eyes: five gaps, one shape for all four changes | FACT | #safety #page |
 
 ## Entries
 
@@ -5016,3 +5017,19 @@ them; the addresses were read by a session that can), and the time the second pa
   "user" in a session's file. For what goes to Claude that is too little; a test of a plain sentence showed it.
 - `agent.Clean` takes it out as a word of its own too, but not an everyday word, nor one that stands in a mod's name.
 - Left as it is: "Save this session" still cleans paths only. That file goes where the owner sends it.
+
+### 181. The Allow read by a second pair of eyes: five gaps, one shape for all four changes
+`2026-12-24` · FACT · `#safety #page` · refs: MT114, MT102, DESIGN§65
+
+- Another session read the Allow at 0.3.98 and reproduced its findings on invented mods. Each held:
+  1. Activating plugins warned of nothing: not of a master that is missing or off, nor of the game's limit.
+  2. An undo ran on the change that was shown, though a newer one had been made meanwhile on the page; and what could not
+     be turned back was not passed on.
+  3. An ask showed 20 warnings at most without saying so, in no order: a bad one could go unseen.
+  4. A move listed the mods as Claude named them, not in the order they would stand.
+  5. What could only be refused was asked first.
+  And an ask outlived the Claude Code window that made it: an Allow then still acted, with nobody to read the outcome.
+- Why it came to this: each change had its own way of looking and checking again, and only one of the four was whole.
+  So the check moved to where the change is made: `look` and `expect` at the page's own endpoints, the same for all.
+- `loadcheck.plan_plugins` is the plan that was missing. The Plugins tab still asks nothing (MT58): only the Allow uses
+  the warnings.

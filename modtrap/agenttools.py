@@ -495,10 +495,10 @@ def _ready(api) -> str:
 
 def _asked(a, title: str, lines: list[str], warnings: list[dict], args: dict, button: str, do, lists: bool = True) -> str:
     """Shows the ask, waits, and does it when allowed. Exactly what was shown is done, or nothing."""
-    row = a.asks.ask(title, lines, warnings, a.clean().text(args["why"].strip())[:400], button, lists)
+    row = a.asks.ask(title, lines, warnings, a.clean().text(args["why"].strip())[:400], button, lists, getattr(a.here, "gone", None))
     if row["state"] != "allowed":
         raise ToolError({"refused": "The owner refused. Nothing was done; do not ask for the same again.", "late": "Nobody answered within %d minutes, so nothing was done." % (a.asks.wait // 60),
-                         "stopped": "It was stopped before an answer. Nothing was done."}[row["state"]])
+                         "stopped": "It was stopped before an answer. Nothing was done.", "left": "The call was given up before an answer. Nothing was done."}[row["state"]])
     with a.acting:
         try:
             said = do()
@@ -507,6 +507,27 @@ def _asked(a, title: str, lines: list[str], warnings: list[dict], args: dict, bu
             raise
         a.asks.done(row, "done", said)
         return "Allowed and done. " + said
+
+
+def _list_change(a, path: str, body: dict, args: dict, button: str, show) -> str:
+    """A change of MO2's lists through the page's own endpoint. It is looked at first, so what cannot be done is refused
+    before the owner is asked; `show(plan)` gives the ask's title and lines, or None where there is nothing to do;
+    and what is done at the Allow is that very plan, or nothing (changes.Changes._as_shown)."""
+    api = a.api
+    plan = api.post(path, dict(body, look=True))[1]["plan"]
+    shown = show(plan)
+    if shown is None:
+        return "Nothing to do: it is so already."
+
+    def go() -> str:
+        got = api.post(path, dict(body, expect=plan, sure=True))[1]
+        if not got.get("done"):
+            raise ToolError("nothing was changed")
+        said = ["Only this change's own lines were turned back: the lists were changed since."] if got.get("how") == "by line" else []
+        if path == "/api/list/undo" and got.get("notes"):
+            said.append("Not turned back: %s." % "; ".join(got["notes"]))
+        return " ".join(said + [_ready(api)])
+    return _asked(a, shown[0], shown[1], plan.get("warnings", []), args, button, go)
 
 
 def _some(names: list[str], n: int = 4) -> str:
@@ -523,6 +544,8 @@ def ask_to_do(a, args: dict) -> str:
         return "The health scan of every mod's files is going; modlist show=problems has its findings when it is done."
     m = api._need()
     if do == "check_updates":
+        if api.updating.work.get("state") == "going":
+            return "An update check is going already: updates shows what it finds."
         def go() -> str:
             api.post("/api/updates/scan", {})
             return "The update check is going: updates shows what it finds."
@@ -531,74 +554,55 @@ def ask_to_do(a, args: dict) -> str:
         names = [_mod(m, n).name for n in args.get("mods", [])]
         if not names:
             raise ToolError("name the mods to demaster")
+        def can() -> None:
+            """What would refuse the dry run, said before the owner is asked."""
+            why = "something else is going; wait for it to end" if api._busy() else api.unsettled()
+            if why:
+                raise ToolError(why)
+            api.dry_plan({"mods": names})
+        can()
         def dry() -> str:
             api.post("/api/dryrun/start", {"mods": names})
             return "The dry run is going, through MO2 and xEdit; it changes no plugin. log show=job tells how it goes."
-        return _asked(a, "Start a dry run for %s" % _some(names), ["It opens MO2 and xEdit for a while and changes nothing in the modlist."], [], args, "Allow", dry, False)
+        return _asked(a, "Start a dry run for %s" % _some(names), ["“%s”" % n for n in names] + ["It opens MO2 and xEdit for a while and changes nothing in the modlist."], [], args, "Allow", dry, False)
     if api.changes is None:
         raise ToolError("this ModTrap was started without the leave to change a modlist (--allow-changes), so it cannot do that")
     if do == "undo":
-        last = next((j for j in api.changes.list_jobs() if not j["undone"] and j["profile"] in ("", m.instance.profile)), None)
-        if last is None:
-            raise ToolError("there is no change of the lists to undo")
-        def undo() -> str:
-            api.post("/api/list/undo", {"job": last["job"]})
-            return _ready(api)
-        return _asked(a, "Undo the last change to the lists", ["%s (%s)" % (last["text"] or last["op"], last["when"])], [], args, "Allow: undo it", undo)
+        return _list_change(a, "/api/list/undo", {}, args, "Allow: undo it", lambda p: (
+            "Undo the last change to the lists", ["%s (%s)" % (p["text"], p["when"].replace("T", " "))]
+            + (["The lists were changed since by something else, so only this change's own lines are turned back."] if p["by_line"] else [])))
     if do in ("enable_mods", "disable_mods"):
         names, on = [_mod(m, n).name for n in args.get("mods", [])], do == "enable_mods"
-        body = {"mods": names, "on": on}
-        def look() -> dict:
-            return api.post("/api/list/set", dict(body, look=True))[1]["plan"]
         if not names:
             raise ToolError("name the mods")
-        plan = look()
-        if not plan["mods"]:
-            return "Nothing to do: %s already %s." % ("it is" if len(names) == 1 else "they are", "enabled" if on else "disabled")
-        def change() -> str:
-            if look() != plan:
-                raise ToolError("the modlist has changed since this was shown, so nothing was done; look again and ask anew")
-            got = api.post("/api/list/set", dict(body, sure=True))[1]
-            if not got.get("done"):
-                raise ToolError("nothing was changed")
-            return _ready(api)
         word = "Enable" if on else "Disable"
-        what = [x["name"] for x in plan["mods"]]
-        return _asked(a, "%s %s" % (word, _some(what)), ["%s “%s” (priority %d)" % (word, x["name"], x["priority"]) for x in plan["mods"]]
-                      + ["%s: %s, %s" % (x["name"], x["how"], x["why"]) for x in plan["plugins"]] + plan["notes"], plan["warnings"], args, "Allow: %s" % word.lower(), change)
+        return _list_change(a, "/api/list/set", {"mods": names, "on": on}, args, "Allow: %s" % word.lower(), lambda p: (
+            "%s %s" % (word, _some([x["name"] for x in p["mods"]])),
+            ["%s “%s” (priority %d)" % (word, x["name"], x["priority"]) for x in p["mods"]] + ["%s: %s, %s" % (x["name"], x["how"], x["why"]) for x in p["plugins"]] + p["notes"]) if p["mods"] else None)
     if do == "move_mods":
         inst, before = m.instance, args.get("before")
         if before is None:
             raise ToolError("say where to: before = the entry it is to stand directly before, or \"\" for the highest priority")
-        names = [n for n in args.get("mods", [])]
-        rows = [inst.mod(n) for n in names]
-        if not names or any(r is None for r in rows):
-            raise ToolError("name mods of the list")
+        names = args.get("mods", [])
+        wrong = next((n for n in names + ([before] if before else []) if inst.mod(n) is None), None)
+        if not names or wrong is not None:
+            raise ToolError("name mods of the list" + ("; there is no “%s”%s" % (wrong, _near(wrong, [x.name for x in inst.mods])) if wrong is not None else ""))
         to = inst.mod(before) if before else None
-        if before and to is None:
-            raise ToolError("there is no “%s” in the list to move before%s" % (before, _near(before, [x.name for x in inst.mods])))
-        def move() -> str:
-            if api.model is not m:
-                raise ToolError("the modlist was read again since this was shown, so nothing was done; look again and ask anew")
-            api.post("/api/list/move", {"mods": [r.name for r in rows], "before": to.name if to else ""})
-            return _ready(api)
-        place = "directly before “%s” (priority %d)" % (to.name.replace("_separator", ""), to.priority) if to else "to the end, the highest priority"
-        return _asked(a, "Move %s" % _some([r.name for r in rows]), ["“%s”, now at priority %d, %s" % (r.name, r.priority, place) for r in rows] + ["Which mod's files win can change with this."], [], args, "Allow: move", move)
+
+        def bare(n: str) -> str:
+            return n.replace("_separator", "")
+        place = "directly before “%s” (priority %d now)" % (bare(to.name), to.priority) if to else "to the end, the highest priority"
+        return _list_change(a, "/api/list/move", {"mods": names, "before": to.name if to else ""}, args, "Allow: move", lambda p: (
+            "Move %s %s" % (_some([bare(x["name"]) for x in p["mods"]]), place),
+            ["“%s”: from priority %d to %d" % (bare(x["name"]), x["priority"], x["to"]) for x in p["mods"]]
+            + (["Among themselves they keep the order they have now."] if len(p["mods"]) > 1 else []) + ["Which mod's files win can change with this."]))
     names, on = args.get("plugins", []), do == "activate_plugins"
-    rows = [m.row(n) for n in names]
-    if not names or any(r is None for r in rows):
-        bad = next((n for n, r in zip(names, rows) if r is None), "")
-        raise ToolError("name plugins of this profile%s" % (_near(bad, [x.name for x in m.plugins.values()]) if bad else ""))
-    off = {fold(r.name) for r in rows}
-    warn = [] if on else [{"level": "bad", "text": "%s is a master of %d active plugin(s), which would then lack it: %s" % (r.name, len(d), ", ".join(d[:6]))}
-                          for r in rows if (d := [x for x in r.dependants if fold(x) not in off and (dr := m.row(x)) is not None and dr.active])]
-    def switch() -> str:
-        if api.model is not m:
-            raise ToolError("the modlist was read again since this was shown, so nothing was done; look again and ask anew")
-        got = api.post("/api/list/plugins/set", {"plugins": [r.name for r in rows], "on": on})[1]
-        return "They were so already." if got.get("nothing") else _ready(api)
+    wrong = next((n for n in names if m.row(n) is None), None)
+    if not names or wrong is not None:
+        raise ToolError("name plugins of this profile" + ("; there is no “%s”%s" % (wrong, _near(wrong, [x.name for x in m.plugins.values()])) if wrong is not None else ""))
     word = "Activate" if on else "Deactivate"
-    return _asked(a, "%s %s" % (word, _some([r.name for r in rows])), ["%s %s, of “%s”" % (word, r.name, r.source or "no mod") for r in rows], warn, args, "Allow: %s" % word.lower(), switch)
+    return _list_change(a, "/api/list/plugins/set", {"plugins": names, "on": on}, args, "Allow: %s" % word.lower(), lambda p: (
+        "%s %s" % (word, _some([x["name"] for x in p["plugins"]])), ["%s %s, of “%s”" % (word, x["name"], x["mod"] or "no mod") for x in p["plugins"]]) if p["plugins"] else None)
 
 
 # --- ModTrap's own code ------------------------------------------------------------------------------------------------

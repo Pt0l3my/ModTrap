@@ -1986,8 +1986,14 @@ Three ways in, one place that answers: `agent.Agent.call({"tool", "args"})` → 
 
 - `agent.Asks`: `ask()` shows a row and holds the tool's call until the page's `decide`, 15 minutes at most. Only the page
   can decide: the bridge's key does not reach it.
-- `agenttools.ask_to_do` uses the page's own endpoints, first with `look`, so plan and warnings are ModTrap's. After the
-  Allow it looks again and compares; one change at a time (`acting`).
+- `agenttools._list_change` makes each of the four list changes through the page's own endpoint: with `look`, which refuses
+  what cannot be done before the owner is asked and gives the plan with ModTrap's warnings; then, after the Allow, with
+  `expect`, that same plan. `changes._as_shown` compares it with the plan of that moment, under the lock of the change
+  itself, and refuses where they differ. For an undo the plan is the newest change that stands, and whether the lists were
+  changed since (WHY§181).
+- An ask goes to the page whole, what is bad first; the page folds what is long behind a line that says how much it is.
+- An ask is taken back (`left`) when the one who asked is gone: the bridge's connection closed (`Handler._hung_up`), or
+  Claude Code gave the call up (`notifications/cancelled`, on which the bridge hangs up).
 - `agent.Clean`: secrets by their name or their shape, mail and private addresses, Steam ids, the PC's name, then
   `savelog.Cleaner` for folders, then the account's name as a word of its own, but where it is an everyday word or stands
   in a mod's or plugin's name. A version of four numbers that begins with 10 is taken for an address.

@@ -13,6 +13,7 @@ import json
 import os
 import re
 import secrets
+import select
 import socket
 import socketserver
 import sys
@@ -393,9 +394,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 raise Bad("a request is a JSON object") from None
             if not isinstance(body, dict):
                 raise Bad("a request is a JSON object")
-            return self.send(200, ask(body))
+            answer = ask(body, self._hung_up)
         except Exception as e:
             return self._error(e)
+        try:
+            return self.send(200, answer)
+        except OSError:                                      # it hung up meanwhile: there is nobody to tell
+            self.close_connection = True
+
+    def _hung_up(self) -> bool:
+        """Whether the other side has closed the connection while its answer is still being worked out."""
+        try:
+            return bool(select.select([self.connection], [], [], 0)[0]) and self.connection.recv(1, socket.MSG_PEEK) == b""
+        except (OSError, ValueError):
+            return True
 
     def do_POST(self) -> None:  # noqa: N802
         if self.path == HANDOVER_PATH:

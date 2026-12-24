@@ -418,8 +418,8 @@ class Api:
                 self._chat = chat.Chat(self, self.agent)
             return self._chat
 
-    def agent_call(self, body: dict) -> dict:
-        return self.agent.call(body)
+    def agent_call(self, body: dict, gone: Callable[[], bool] | None = None) -> dict:
+        return self.agent.call(body, gone)
 
     def handover(self) -> tuple[dict, Callable[[], None] | None]:
         """Another start of ModTrap on this PC takes over (WHY§68): this one saves and closes, unless it is in the

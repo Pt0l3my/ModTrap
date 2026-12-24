@@ -10,8 +10,10 @@ Written from the protocol's own published description; no library is used."""
 from __future__ import annotations
 
 import http.client
+import functools
 import json
 import os
+import socket
 import sys
 import threading
 from typing import BinaryIO, Callable
@@ -26,8 +28,8 @@ IN_CHAT = "MODTRAP_IN_CHAT"
 CLOSED = "ModTrap is not running, or is too old for this. Start ModTrap on this PC, then try again."
 
 
-def ask(tool: str, args: dict) -> dict:
-    """One call, handed to the running ModTrap."""
+def ask(tool: str, args: dict, opened: Callable[[http.client.HTTPConnection], None] | None = None) -> dict:
+    """One call, handed to the running ModTrap. `opened` is told the connection it goes over."""
     r = handover.running()
     key = r.get("agent") if r else None
     if not isinstance(key, str) or not key:
@@ -36,6 +38,8 @@ def ask(tool: str, args: dict) -> dict:
         conn = http.client.HTTPConnection(handover.HOST, r["port"], timeout=WAIT)
         try:
             conn.request("POST", PATH, body=json.dumps({"tool": tool, "args": args}).encode("utf-8"), headers={HEADER: key, "Content-Type": "application/json"})
+            if opened is not None:
+                opened(conn)
             resp = conn.getresponse()
             got = json.loads(resp.read(4 * 1024 * 1024).decode("utf-8"))
         finally:
@@ -75,9 +79,38 @@ def answer(msg: object, call: Callable[[str, dict], dict] = ask) -> dict | None:
 
 
 def serve(source: BinaryIO | None = None, sink: BinaryIO | None = None, call: Callable[[str, dict], dict] = ask) -> int:
-    """Answers until the input ends. Calls are answered as they finish, several at a time."""
+    """Answers until the input ends. Calls are answered as they finish, several at a time. One that Claude Code gives
+    up (its user pressed Esc) is hung up on, so that ModTrap takes back what it was asking the owner for it."""
     source, sink = source or sys.stdin.buffer, sink or sys.stdout.buffer
     lock, open_calls = threading.Lock(), []
+    lines: dict[object, http.client.HTTPConnection] = {}     # the calls that are going, by their id
+    given_up: set[object] = set()
+
+    def hang_up(ident: object) -> None:
+        with lock:
+            given_up.add(ident)
+            conn = lines.get(ident)
+        if conn is not None and conn.sock is not None:
+            try:
+                conn.sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    def opened(ident: object, conn: http.client.HTTPConnection) -> None:
+        with lock:
+            lines[ident] = conn
+            late = ident in given_up
+        if late:
+            hang_up(ident)
+
+    def one(msg: dict) -> None:
+        ident = msg.get("id")
+        out = answer(msg, functools.partial(ask, opened=functools.partial(opened, ident)) if call is ask else call)
+        with lock:
+            lines.pop(ident, None)
+            unwanted = ident in given_up
+        if not unwanted:                                     # the protocol wants no answer to what was given up
+            send(out)
 
     def send(out: dict | None) -> None:
         if out is None:
@@ -97,9 +130,14 @@ def serve(source: BinaryIO | None = None, sink: BinaryIO | None = None, call: Ca
             send({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "not JSON"}})
             continue
         if isinstance(msg, dict) and msg.get("method") == "tools/call":
-            t = threading.Thread(target=lambda m=msg: send(answer(m, call)), name="call", daemon=True)
+            t = threading.Thread(target=one, args=(msg,), name="call", daemon=True)
             t.start()
             open_calls = [x for x in open_calls if x.is_alive()] + [t]
+        elif isinstance(msg, dict) and msg.get("method") == "notifications/cancelled":
+            params = msg.get("params")
+            ident = params.get("requestId") if isinstance(params, dict) else None
+            if isinstance(ident, (str, int)):
+                hang_up(ident)
         else:
             send(answer(msg, call))
     for t in open_calls:                                     # the input ended: what is nearly done is let finish

@@ -1,6 +1,7 @@
 // The Chat tab (MT111, DESIGN§63): the owner's own Claude Code, with ModTrap's tools. Shares app.js's helpers.
 // Everything Claude, a mod or a log says is put on the page as text, never as markup.
-const chat = { rev: 0, epoch: null, rows: new Map(), d: null, timer: 0, busy: false, asksText: "", sideText: "", waited: 0, sending: false };
+const chat = { rev: 0, epoch: null, rows: new Map(), d: null, timer: 0, busy: false, asksText: "", sideText: "", waited: 0, sending: false, opened: new Set() };
+const CHAT_WARNINGS = 12, CHAT_LINES = 40;                         // of an ask, what is shown at once
 const CHAT_FIRST = [
   "What is ModTrap doing right now, and is anything wrong with this modlist?",
   "Read my crash logs: how many different crashes are there, and what is behind the latest one?",
@@ -144,7 +145,7 @@ function chatShow(d) {
 }
 
 // --- what waits for the owner ------------------------------------------------------------------------------------------------
-const ASK_WORDS = { allowed: "you allowed it: it is being done", refused: "you refused", late: "nobody answered: nothing was done", stopped: "stopped: nothing was done", done: "done", failed: "allowed, but it did not work" };
+const ASK_WORDS = { allowed: "you allowed it: it is being done", refused: "you refused", late: "nobody answered: nothing was done", left: "Claude Code gave up waiting: nothing was done", stopped: "stopped: nothing was done", done: "done", failed: "allowed, but it did not work" };
 function chatAsks(d) {
   const now = d.asks.filter((a) => a.state === "waiting"), last = d.asks.filter((a) => a.state !== "waiting").slice(-1);
   const text = JSON.stringify([now, last, mo2Open()]);
@@ -160,9 +161,21 @@ function chatAsks(d) {
     };
     yes.addEventListener("click", () => say(true));
     no.addEventListener("click", () => say(false));
+    // An Allow covers all of it: what does not fit is behind a line that says how much it is, and opens.
+    const bad = a.warnings.filter((w) => w.level === "bad").length, warning = (w) => el("p", { class: w.level === "bad" ? "badnum" : "would-needs", text: w.text });
+    const later = a.warnings.slice(CHAT_WARNINGS), laterBad = later.filter((w) => w.level === "bad").length;
+    const rest = (id, words, nodes) => {
+      const d = el("details", { class: "chat-rest" }, el("summary", { text: words }), ...nodes);
+      d.open = chat.opened.has(a.id + id);
+      d.addEventListener("toggle", () => { if (d.open) chat.opened.add(a.id + id); else chat.opened.delete(a.id + id); });
+      return d;
+    };
     return el("div", { class: "card warn chat-ask", role: "alert" }, el("h2", { text: a.title + "?" }),
-      ...a.warnings.map((w) => el("p", { class: w.level === "bad" ? "badnum" : "would-needs", text: w.text })),
-      el("ul", {}, ...a.lines.map((x) => el("li", { text: x })), a.more ? el("li", { class: "dim", text: "and " + a.more + " more" }) : null),
+      later.length ? el("p", { class: bad ? "badnum" : "would-needs", text: plural(a.warnings.length, "warning") + (bad ? ", " + bad + " of them serious" : "") + ":" }) : null,
+      ...a.warnings.slice(0, CHAT_WARNINGS).map(warning),
+      later.length ? rest("w", "Show the other " + plural(later.length, "warning") + (laterBad ? " (" + laterBad + " serious)" : ""), later.map(warning)) : null,
+      el("ul", {}, ...a.lines.slice(0, CHAT_LINES).map((x) => el("li", { text: x }))),
+      a.lines.length > CHAT_LINES ? rest("l", "Show the other " + plural(a.lines.length - CHAT_LINES, "line") + ": the whole list is what you allow", [el("ul", {}, ...a.lines.slice(CHAT_LINES).map((x) => el("li", { text: x })))]) : null,
       a.why ? el("p", { class: "dim" }, "Claude's reason: ", el("em", { text: a.why })) : null,
       blocked ? el("p", { class: "would-needs", text: "MO2 is open on this modlist: close it first (the chip above does that)." }) : null,
       el("div", { class: "actions" }, yes, no));

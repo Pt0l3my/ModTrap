@@ -93,6 +93,58 @@ def _listing(names: list[str]) -> str:
     return ", ".join(names[:SHOWN]) + (" and %d more" % (len(names) - SHOWN) if len(names) > SHOWN else "")
 
 
+def _lacks(m: model.Model, name: str, master: str) -> str:
+    """What is wrong with a master of a plugin that is to be active, in words; "" when it is there and active."""
+    r = m.row(master)
+    if r is None or r.source is None:
+        held = _held_by_disabled(m, master)
+        return "%s needs %s, which no enabled mod provides%s." % (name, master, (": the disabled mod “%s” has it" % held[0]) if held else "")
+    return "" if r.active else "%s needs %s, which is not active." % (name, master)
+
+
+def _over(m: model.Model, kinds: list[str]) -> list[str]:
+    """What to say of the game's limits when plugins of these kinds become active beside the ones that are. A
+    warning, not a stop and not a question (MT102): the limit is met when the game is started."""
+    now = [adding.is_light(r.kind) for r in m.plugins.values() if r.active and r.source is not None and r.position is not None]
+    more = [adding.is_light(k) for k in kinds]
+    out = []
+    for light, most, word in ((False, FULL_SLOTS, "full"), (True, LIGHT_SLOTS, "light")):
+        n = now.count(light) + more.count(light)
+        if more.count(light) and n > most:
+            out.append("%d %s plugins would be active: the game loads %d at most. Make room before the game is started." % (n, word, most))
+    return out
+
+
+def plan_plugins(m: model.Model, names: list[str], on: bool) -> dict:
+    """What activating (`on`) or deactivating plugins would do, and what is not safe about it: {"on", "plugins",
+    "warnings"}, as plan_set has them. A plugin already as wanted is passed over."""
+    rows: list[model.PluginRow] = []
+    for name in names:
+        r = m.row(name)
+        if r is None:
+            raise Refused("%s is not a plugin of this modlist" % name)
+        if r.primary:
+            raise Refused("%s is one of the game's own plugins: it is always active" % r.name)
+        if on and r.source is None:
+            raise Refused("%s has no file in an enabled mod: enable its mod first" % r.name)
+        if r.active != on and all(fold(x.name) != fold(r.name) for x in rows):
+            rows.append(r)
+    warnings: list[dict] = []
+    changing = {fold(r.name) for r in rows}
+    for r in rows:
+        if on:
+            if r.unreadable:
+                warnings.append({"level": "warn", "text": "%s could not be read (%s): whether its masters are there is not known." % (r.name, r.unreadable)})
+            warnings += [{"level": "bad", "text": text} for x in r.masters if fold(x) not in changing and (text := _lacks(m, r.name, x))]
+            continue
+        need = [d for d in r.dependants if fold(d) not in changing and (dr := m.row(d)) is not None and dr.active]
+        if need:
+            warnings.append({"level": "bad", "text": "%s is a master of %d active plugin%s, which would then lack it: %s." % (r.name, len(need), "" if len(need) == 1 else "s", _listing(need))})
+    if on:
+        warnings += [{"level": "warn", "text": text} for text in _over(m, [r.kind for r in rows])]
+    return {"on": on, "plugins": [{"name": r.name, "mod": r.source or "", "kind": r.kind, "position": r.position} for r in rows], "warnings": warnings}
+
+
 def plan_set(m: model.Model, names: list[str], on: bool, read=plugin.read) -> dict:
     """What enabling (`on`) or disabling the named mods would do, and what is not safe about it. A mod already as
     wanted is passed over. Returns {"on", "mods", "plugins", "notes", "warnings", "ask"}: `plugins` are the ones
@@ -182,32 +234,21 @@ def plan_set(m: model.Model, names: list[str], on: bool, read=plugin.read) -> di
             out["plugins"].append({"name": p["name"], "mod": p["mod"], "kind": p["kind"], "how": "in place" if p["listed"] else "placed",
                                    "before": nxt, "position": i, "why": why})
         for x in p["masters"]:
-            xr = m.row(x)
             if fold(x) in coming:
                 if at[fold(x)] > i:
                     warn("%s is flagged as a master but needs %s, which is not: the game loads masters first whatever the list says." % (p["name"], x))
                 continue
-            if xr is None or xr.source is None:
-                held = _held_by_disabled(m, x)
-                bad("%s needs %s, which no enabled mod provides%s." % (p["name"], x, (
-                    ": the disabled mod “%s” has it" % held[0]) if held else ""))
-            elif not xr.active:
-                bad("%s needs %s, which is not active." % (p["name"], x))
+            lacks = _lacks(m, p["name"], x)
+            if lacks:
+                bad(lacks)
             elif fold(x) in at and at[fold(x)] > i:
                 warn("%s is flagged as a master but needs %s, which is not: the game loads masters first whatever the list says." % (p["name"], x))
         if not p["master"] and not p["listed"] and made and not nxt:
             # No warning (MT76): nothing breaks by it. What the tools made does not hold this mod until they run again.
             out["notes"].append("%s goes last, after what the tools made (%s): by MO2's rule a new plugin goes to the end. Run those tools again "
                                 "if the mod should be in their output." % (p["name"], _listing(made[:3])))
-    full = sum(1 for r in m.plugins.values() if r.active and r.source is not None and r.position is not None and not adding.is_light(r.kind))
-    light = sum(1 for r in m.plugins.values() if r.active and r.source is not None and r.position is not None and adding.is_light(r.kind))
-    add_full = sum(1 for x in out["plugins"] if not adding.is_light(x["kind"]))
-    add_light = len(out["plugins"]) - add_full
-    # A warning, not a stop and not a question (MT102): the limit is met when the game is started.
-    if add_full and full + add_full > FULL_SLOTS:
-        warn("%d full plugins would be active: the game loads %d at most. Make room before the game is started." % (full + add_full, FULL_SLOTS))
-    if add_light and light + add_light > LIGHT_SLOTS:
-        warn("%d light plugins would be active: the game loads %d at most. Make room before the game is started." % (light + add_light, LIGHT_SLOTS))
+    for text in _over(m, [x["kind"] for x in out["plugins"]]):
+        warn(text)
     out["ask"] = any(w["level"] == "bad" for w in out["warnings"])
     return out
 

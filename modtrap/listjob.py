@@ -10,6 +10,7 @@ line, as MO2 itself does (MO03§6).
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import time
@@ -216,9 +217,11 @@ class ListJob:
 
     # --- move ---------------------------------------------------------------------------------------------------------
 
-    def move(self, names: list[str], before: str) -> dict:
+    def move(self, names: list[str], before: str, look: Callable[[dict], bool] | None = None) -> dict:
         """Moves mods or separators, as one block in the order they have, to directly before the entry `before` as
-        MO2 shows its list (one priority lower than it), or with "" to the highest priority. Each keeps its state."""
+        MO2 shows its list (one priority lower than it), or with "" to the highest priority. Each keeps its state.
+        `look` is told what would be done, once it is known that it can be: {"mods": [{"name", "priority", "to"}] in the
+        order they stand, "before", "list": a mark of the whole list as it is}; where it says False, nothing is."""
         listed = _listed(self.inst)
         by = {fold(y.name): y for y in listed}
         block = []
@@ -241,6 +244,10 @@ class ListJob:
         at = next(i for i, y in enumerate(rest) if fold(y.name) == fold(before)) if before else len(rest)
         if rest[:at] + block + rest[at:] == listed:
             raise Refused("it is there already")
+        new = {y.name: i for i, y in enumerate(rest[:at] + block + rest[at:], start=listed[0].priority)}
+        if look is not None and not look({"mods": [{"name": y.name, "priority": y.priority, "to": new[y.name]} for y in block], "before": before,
+                                          "list": hashlib.sha256("\n".join("%d%s" % (y.enabled, y.name) for y in listed).encode("utf-8", "surrogatepass")).hexdigest()[:16]}):
+            return {}
         follower = {y.name: (listed[i + 1].name if i + 1 < len(listed) else "") for i, y in enumerate(listed)}
         self._begin("move", [self.pdir / "modlist.txt"], before=before,
                     mods=[{"name": y.name, "priority": y.priority, "was_before": follower[y.name]} for y in block])
@@ -262,7 +269,6 @@ class ListJob:
                 raise Refused("the list does not read back as planned")
         except (Refused, profile.Refused, safe.Refused, OSError) as e:
             self._fail(e)
-        new = {y.name: i for i, y in enumerate(rest[:at] + block + rest[at:], start=listed[0].priority)}
         for y in block:
             self.history.add("separator moved" if y.kind == "separator" else "mod moved", mod=_bare(y.name) if y.kind == "separator" else y.name,
                              priority=new[y.name], priority_before=y.priority, **({"before": _bare(before)} if before else {}))
