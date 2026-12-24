@@ -102,6 +102,44 @@ class TheShelf(unittest.TestCase):
                 self.s.pack(name, [])
         self.assertEqual({n: (self.dir / n).read_bytes() for n in self.names()}, before)
 
+    def test_a_file_in_use_is_told_in_plain_words(self) -> None:
+        for name in ("a.md", "b.md", "c.md"):
+            self.s.write(name, name)
+        held, real_unlink, real_replace = {"b.md"}, Path.unlink, os.replace
+
+        def unlink(path, *more, **how):
+            if path.name in held:
+                raise PermissionError(13, "in use")
+            return real_unlink(path, *more, **how)
+
+        def replace(part, path):
+            if Path(path).name in held:
+                raise PermissionError(13, "in use")
+            return real_replace(part, path)
+        with mock.patch.object(shelf, "TRY_AGAIN", 0.001), mock.patch.object(shelf.paths.time, "sleep"), mock.patch.object(Path, "unlink", unlink), mock.patch.object(os, "replace", replace):
+            for do in (lambda: self.s.forget("b.md"), lambda: self.s.write("b.md", "x"), self.s.forget_all):
+                with self.assertRaisesRegex(shelf.Refused, "“b.md” is in use just now"):
+                    do()
+            self.assertEqual((self.names(), self.s.text("b.md")), (["b.md"], "b.md"))        # the others went all the same
+            held.add("a.zip")
+            with self.assertRaisesRegex(shelf.Refused, "in use just now"):
+                self.s.pack("a.zip", [("x.txt", 1, lambda: [b"x"])])
+        self.assertNotIn("a.zip", self.names())
+        self.assertFalse([n for n in self.names() if n == ".packing.tmp"])
+
+    def test_a_file_in_use_for_a_moment_is_waited_for(self) -> None:
+        self.s.write("a.md", "x")
+        real, tried = Path.unlink, []
+
+        def unlink(path, *more, **how):
+            tried.append(path.name)
+            if len(tried) < 4:
+                raise PermissionError(13, "in use")
+            return real(path, *more, **how)
+        with mock.patch.object(shelf, "TRY_AGAIN", 0.001), mock.patch.object(Path, "unlink", unlink):
+            self.s.forget("a.md")
+        self.assertEqual((len(tried), self.names()), (4, []))
+
     def test_there_is_an_end_to_the_room(self) -> None:
         with mock.patch.object(shelf, "FILES_MOST", 2):
             self.s.write("a.md", "x")
@@ -213,6 +251,22 @@ class TheTool(Base):
         self.assertNotIn("Invented Processor", self.api.agent.shelf.text("crash-2026-12-01-10-00-00.log"))
         self.make("pack", name="both.zip", files=["skse64.log", "crash-2026-12-01-10-00-00.log"])
         self.assertEqual(len(self.held("both.zip")), 2)
+
+    def test_a_copy_goes_over_nothing(self) -> None:
+        fx.write(self.root / "logs" / "skse64.log", "of the same name, in another folder\n")
+        self.make("write", name="skse64.log", text="Claude's own words")
+        self.assertIn("as skse64 (2).log", self.make("copy", files=["skse/skse64.log"]))
+        said = self.make("copy", files=["mo2/skse64.log", "crash/crash-2026-12-01-10-00-00.log"])
+        self.assertIn("mo2/skse64.log as skse64 (3).log", said)
+        self.assertIn(", crash-2026-12-01-10-00-00.log (", said)
+        shelf_ = self.api.agent.shelf
+        self.assertEqual(shelf_.text("skse64.log"), "Claude's own words")
+        self.assertIn("runtime", shelf_.text("skse64 (2).log"))
+        self.assertIn("another folder", shelf_.text("skse64 (3).log"))
+        before = {r["name"] for r in shelf_.rows()}
+        self.assertNotIn(" as ", self.make("copy", files=["crash/crash-2026-12-01-10-00-00.log"]))   # the same once more is the same file
+        self.assertIn("as skse64 (2).log", self.make("copy", files=["skse/skse64.log"]))
+        self.assertEqual({r["name"] for r in shelf_.rows()}, before)
 
     def test_what_is_not_there_is_told(self) -> None:
         for do, args, said in (("pack", dict(name="a.zip", files=["crash/nothing.log"]), "no file or log"), ("pack", dict(name="a.zip", files=["../../x"]), "no file or log"), ("copy", dict(files=["C:\\x.log"]), "no file or log"),

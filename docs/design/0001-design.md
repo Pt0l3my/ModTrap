@@ -2138,6 +2138,8 @@ them; `guide.css` the looks. No guide is a page of its own to the rest of ModTra
   for; a link or a folder is not listed. "Save this session" does not take that folder.
 - `pack` writes `.packing.tmp` beside the place and swaps it in, so that a pack that fails, or is given up, leaves the old one. The
   .7z is written by `sevenz.Writer` (WHY§48), the .zip by Python's own.
+- `put` is for copies: never over a file that is there, but with a number, and the answer says so. Only `write` and `pack` replace.
+  A file that Windows holds is tried again for a moment, then told as "in use just now".
 - `agenttools.make_files`: `write`, `append`, `edit`, `read`, `list`, `copy`, `pack`, `share`. Logs go by the ids of `gamelogs.listing`,
   with `*`, beside `modtrap/log.txt` and `modlist/` with its three lists. In an archive they stand under their ids. Each is read,
   cleaned and packed before the next, so that one at a time is in memory.

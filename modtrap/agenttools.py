@@ -681,12 +681,14 @@ def make_files(a, args: dict) -> object:
         for r in _picked(a, wanted, _sources(a)):
             _stopped(a)
             try:
-                got = a.shelf.write(_file_name(a, r["id"].rpartition("/")[2]), clean.text(r["read"]()))
+                text = clean.text(r["read"]())
             except OSError as e:
                 raise ToolError("%s could not be read: %s" % (r["id"], logbook.why(e))) from None
-            out.append("%s (%s)" % (got["name"], _size(got["size"])))
+            name = _file_name(a, r["id"].rpartition("/")[2])
+            got = a.shelf.put(name, text)
+            out.append("%s%s (%s)" % (r["id"] + " as " if got["name"].casefold() != name.casefold() else "", got["name"], _size(got["size"])))
         journal.info("Claude Code copied %d log(s) beside the files it made", len(out))
-        return "Kept: %s. Not in the chat until you share them." % ", ".join(out)
+        return "Kept: %s.%s Not in the chat until you share them." % (", ".join(out), " Where another file had the name already, a number was put to it." if any(" as " in x for x in out) else "")
     made = {r["name"].casefold(): r for r in a.shelf.rows()}
     rows = [made.get(w.casefold()) for w in dict.fromkeys(wanted)]
     if None in rows:

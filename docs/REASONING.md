@@ -5208,3 +5208,7 @@ them; the addresses were read by a session that can), and the time the second pa
 - FACT: both archives were read back by ModTrap's own reader or Python's, and the .7z by 7-Zip 23.01 ("Everything is Ok"), saved
   from a real browser; the call came over the real bridge, from a stand-in for Claude Code.
 - Not proven: that Claude reaches for the tool at the right moments, on the owner's PC with the real Claude Code; Windows; Firefox.
+- Later (2026-12-24, 0.3.112). FACT: another look at it, after it was merged, found two faults, both shown again here before
+  they were put right. A file that is in use when it is deleted or replaced, as Windows has it while the browser saves it or a
+  scanner looks at it, was told as a bare "PermissionError". And a copied log went over a file of the same name without a
+  word: over a report of Claude's own, or over a log of that name from another folder. Not tried on Windows still.

@@ -28,6 +28,7 @@ SHOWN = 300_000                         # characters of a text the page shows
 NAME_MOST = 120
 LISTED = 400                            # names an archive's contents are told by
 BLOCK = 1024 * 1024
+TRIES, TRY_AGAIN = 10, 0.15             # how often a file in use is tried again, and after how many seconds
 _WINDOWS = re.compile(r"(?i)(?:con|prn|aux|nul|com\d|lpt\d|conin\$|conout\$)(?:\.|$)")       # names Windows keeps for itself
 
 
@@ -46,6 +47,19 @@ def fault(name: object, endings: tuple[str, ...] = TEXTS + PACKED) -> str:
     if not name.lower().endswith(endings) or not Path(name).stem.strip(". "):
         return "“%s” is no kind of file made here. There is: %s" % (name[:60], " ".join(endings))
     return ""
+
+
+def _once_free(name: str, do: Callable[[], object]) -> None:
+    """Windows lets no file be replaced or deleted while something has it open: the browser saving it, a virus scanner
+    looking at it. That passes in a moment, so it is tried again before it is told."""
+    for left in range(TRIES, -1, -1):
+        try:
+            do()
+            return
+        except PermissionError:
+            if not left:
+                raise Refused("“%s” is in use just now: try again in a moment" % name) from None
+            time.sleep(TRY_AGAIN)
 
 
 class Shelf:
@@ -102,8 +116,24 @@ class Shelf:
             raise Refused("a text is at most %d MB" % (TEXT_MOST // 1024 // 1024))
         with self._lock:
             path = self._place(name, TEXTS, len(data))
-            paths.write_atomic(path, data)
+            try:
+                paths.write_atomic(path, data)          # which tries again by itself
+            except PermissionError:
+                raise Refused("“%s” is in use just now: try again in a moment" % path.name) from None
         return {"name": path.name, "size": len(data)}
+
+    def put(self, name: str, text: str) -> dict:
+        """A text put beside what is there: never over another file. The same text under that name, or under it with a number,
+        is that file already."""
+        data = text.encode("utf-8", "replace")
+        stem, _, end = name.rpartition(".")
+        like = re.compile(re.escape(stem) + r"(?: \(\d+\))?\." + re.escape(end), re.IGNORECASE)
+        with self._lock:
+            rows = self.rows()
+            for r in rows:
+                if r["size"] == len(data) and like.fullmatch(r["name"]) and (self.folder() / r["name"]).read_bytes() == data:
+                    return {"name": r["name"], "size": len(data)}
+            return self.write(_free(name, {r["name"].casefold() for r in rows}), text)
 
     def text(self, name: str) -> str:
         path = self.path(name)
@@ -143,7 +173,7 @@ class Shelf:
                 if not n:
                     raise Refused("there is nothing to pack")
                 to.close()
-                os.replace(part, path)
+                _once_free(path.name, lambda: os.replace(part, path))
             except BaseException:
                 to.abort()
                 try:
@@ -200,12 +230,22 @@ class Shelf:
         """The owner deletes a file made here. Nothing but this shelf's own files can be named."""
         with self._lock:
             path = self.path(name)
-            path.unlink(missing_ok=True)
+            _once_free(path.name, lambda: path.unlink(missing_ok=True))
         return path.name
 
     def forget_all(self) -> int:
+        """All of them. One that is in use does not keep the others: it is told when they are gone."""
+        gone, left = 0, []
         with self._lock:
-            return len([self.forget(r["name"]) for r in self.rows()])
+            for r in self.rows():
+                try:
+                    self.forget(r["name"])
+                    gone += 1
+                except Refused as e:
+                    left.append(str(e))
+        if left:
+            raise Refused(left[0] if len(left) == 1 else "%d of them are in use just now: try again in a moment" % len(left))
+        return gone
 
 
 def _free(name: str, taken: set[str]) -> str:
