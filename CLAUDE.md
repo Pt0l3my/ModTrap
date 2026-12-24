@@ -36,7 +36,8 @@ in [docs/design/](docs/design/).
 ## Mods
 
 - Never commit, upload or redistribute anyone's mod files, plugins or their contents, nor record names, FormIDs or
-  text taken from a real mod. ModTrap's output stays on the owner's PC.
+  text taken from a real mod. ModTrap's output stays on the owner's PC, but for what the owner's own Claude Code
+  reads while Chat is on (MT114, MT116).
 - Test fixtures are invented: tiny plugins written by ModTrap's own code, with invented names.
 - ModTrap never changes a file in the game's folder or in a trapped mod's folder, and never deletes a mod or a
   plugin: a mod is disabled (MT9), or, at the owner's word, uninstalled by moving its folder aside whole, to be put

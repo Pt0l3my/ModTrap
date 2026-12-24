@@ -147,8 +147,8 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
 - **2026-12-24.** MT111 (a Chat tab: the owner's own Claude Code with ModTrap's tools). MT112 (the bridge, for the owner's
   own Claude Code window). MT113 (what Claude Code can read). MT114 (nothing is changed without the owner's Allow, and
   what leaves is cleaned). MT115 (the workshop: a change to ModTrap written in a copy, put in by the owner).
-- **Open.** MT116 (mod names and lines of logs going to Anthropic while Chat is on), MT117 (what of Concord is still to
-  come), MT118 (the owner's own Claude Code window can reach more than the Chat tab). Followed meanwhile, for the owner to confirm: MT12 (no
+  MT116 (mod names and lines of logs may go to Anthropic while Chat is on, as built).
+- **Open.** MT117 (what of Concord is still to come), MT118 (the owner's own Claude Code window can reach more than the Chat tab). Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
 
 ## MT1
@@ -3257,13 +3257,16 @@ also to improve/fix modtrap if needed."
 
 ## MT116
 
-**Is it right that mod names and lines of logs go to Anthropic when Chat is on?** · *2026-12-24 · **Open***
+**Is it right that mod names and lines of logs go to Anthropic when Chat is on?** · *2026-12-24 · Decided by the owner*
 
 `CLAUDE.md` says "ModTrap's output stays on the owner's PC". With Chat on, what Claude reads goes to Anthropic through the
 owner's own account, cleaned as MT114 has it. The owner asked for just that, but not in these words.
 
 - **Recommendation:** yes, as built: off at first, said plainly on the tab, cleaned. The sentence in `CLAUDE.md` then gets
   "but for what the owner's own Claude Code reads (MT114)".
+
+**Answered, 2026-12-24: yes, as recommended.** Asked "Is it all right for mod names and log lines to go to Anthropic when
+Chat is on?", the owner: "Yes, as built". `CLAUDE.md` has the exception now.
 
 ## MT117
 
