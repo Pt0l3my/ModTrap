@@ -129,7 +129,8 @@ python -m modtrap add "C:\Modlists\Example" --mod "Some New Mod"
 ```
 
 If something goes wrong, "Save this session" on the Log tab packs the session's log and records into one .7z file,
-with your folders and user name taken out and nothing of any mod in it, to send when asking for help.
+with your folders, your Windows name, this PC's name, addresses and keys taken out, and nothing of any mod in it, to
+send when asking for help.
 
 See:
 

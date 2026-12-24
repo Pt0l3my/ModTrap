@@ -38,6 +38,10 @@ class WhatLeaves(unittest.TestCase):
         got = self.clean.value({"nexus": {"api_key": LETTERS, "limit": 5, "ok": True}, "list": [{"password": LETTERS}]})
         self.assertNotIn(LETTERS, json.dumps(got))
         self.assertEqual((got["nexus"]["limit"], got["nexus"]["ok"]), (5, True))
+        # A plugin whose name has such a word in it is no password (MT120); what stands after it still is looked at.
+        self.assertEqual(self.clean.text("TopSecret.esp: deactivated"), "TopSecret.esp: deactivated")
+        self.assertEqual(self.clean.value({"TopSecret.esp": "deactivated"}), {"TopSecret.esp": "deactivated"})
+        self.assertNotIn(LETTERS, self.clean.text("TopSecret.esp: token=" + LETTERS))
 
     def test_addresses_accounts_and_the_pc_are_taken_out(self) -> None:
         steam = "7656" + "119" + "8000000001"

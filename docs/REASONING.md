@@ -207,6 +207,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 182 | 2026-12-24 | Knowing a crash again: what holds across builds, and why a place in the game proves little | LIKELY | #tools |
 | 183 | 2026-12-24 | The account's name within longer words: where taking it out hides it, and where it tells it | FACT | #safety |
 | 184 | 2026-12-24 | "The same crash" was given too easily: the main loop, Windows and the fault itself are no likeness | FACT | #tools |
+| 185 | 2026-12-24 | "Save this session" by the Chat's rules: what it cost in time, and a plugin taken for a password | FACT | #safety #tools |
 
 ## Entries
 
@@ -5083,3 +5084,15 @@ them; the addresses were read by a session that can), and the time the second pa
 - So only the four steps nearest the fault are weighed, and the one directly before it must be alike. A false "perhaps"
   costs a look; a false "the same" sends the owner after a fix that held. The bounds stay first settings, for want of
   real logs of solved crashes (WHY§182).
+
+### 185. "Save this session" by the Chat's rules: what it cost in time, and a plugin taken for a password
+`2026-12-24` · FACT · `#safety #tools` · refs: MT114, MT120, DESIGN§68, WHY§48, WHY§183
+
+- What WHY§183 left is closed: the saved session goes through `agent.Clean`.
+- That was some seven times slower than `savelog.Cleaner` (9.1 MB of invented records: 6.1 s for 0.9 s), and it runs
+  while the page is used. Two of the fourteen patterns took three quarters of it, so they are tried only where a word or
+  digits they need stand; and short texts are kept, since records say the same names over and over. Some three times
+  faster by that, and no different: 60,000 random texts of names, keys, addresses and marks came out as at 0.3.102.
+- `TopSecret.esp: deactivated` read as a password with its value, and a record of that plugin was lost. A word that ends
+  in .esp, .esm or .esl names no password now; what stands after it is still looked at.
+- Not tried on a real session of the owner's.

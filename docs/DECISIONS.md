@@ -149,6 +149,7 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   what leaves is cleaned). MT115 (the workshop: a change to ModTrap written in a copy, put in by the owner).
   MT116 (mod names and cleaned lines of logs may go to Anthropic while Chat is on, as built). MT119 (a list of known
   crashes, ModTrap's own).
+  MT120 (a saved session is cleaned by the same rules as what Claude reads).
 - **Open.** MT117 (what of Concord is still to come: the look-ups at Nexus next), MT118 (the owner's own Claude Code window can reach more than the Chat tab). Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
 
@@ -3327,3 +3328,17 @@ the owner solve.
 - The list stays on the PC, but for what Claude Code reads of it (MT116), and is not part of a saved session.
 - Not built, and to be asked first: entries shipped with ModTrap or shared between people. They would name real mods and
   places in real files in a public repository.
+
+## MT120
+
+**"Save this session" is cleaned as thoroughly as what Claude reads** · *2026-12-24 · Decided by the owner*
+
+**Owner's words.** "Yes, do that next", to "Shall I make "Save this session" remove your Windows name as thoroughly as the
+Chat tab does?"
+
+- **One set of rules** (`agent.Clean`, MT114) for both: the account's name also within a longer word and in the names of
+  mods, plugins and files; and with it, this PC's name, addresses, account numbers, keys and passwords.
+- **The archive's own names too:** the names of the files in it and the name it is downloaded by. There a placeholder is
+  written `(user)`, since Windows takes no `<` or `>` in a file's name.
+- What it costs: a mod or plugin with the owner's name in its title is `<user> ...` in the archive, the same everywhere
+  in it, so the lists still fit together.

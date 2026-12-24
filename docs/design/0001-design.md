@@ -2033,3 +2033,10 @@ use; `pack` makes a release file of the package in use with the copy's program i
   modlist by name, else by its number at Nexus. `known` reads the list, `learn` writes on it.
 - The page's presses are `/api/chat/known`, `/seen`, `/confirm` and `/forget`; the bridge's key reaches none of them. They
   work with Claude Code switched off. `seen` is asked for apart, since the first look through many logs takes seconds.
+
+## 68. The saved session's cleaning (MT120, WHY§185)
+
+`Api.save_start` gives `savelog.SaveJob` an `agent.Clean` with the folders of the open modlist. `savelog.clean_blocks` and
+`_clean_text_item` use its `text` and `value` as they did `savelog.Cleaner`'s, which now only does the folders within it.
+A text that fails is `LEFT_OUT`. The name of a file in the archive is cleaned too, with `(` and `)` for `<` and `>`; so is the
+session's name before `archive_name`. `Clean._done` keeps texts of up to 200 characters, 100,000 at most, for one `Clean`.

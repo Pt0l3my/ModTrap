@@ -1,5 +1,6 @@
-""""Save this session" (WHY§48): the current session's log and job records, cleaned of the owner's folders and
-user name, packed into one .7z for the owner to download from the page and send when asking for help.
+""""Save this session" (WHY§48): the current session's log and job records, cleaned of what is private by the same
+rules as what Claude reads (agent.Clean, MT120: the owner's folders, the account's and the PC's name also within a longer
+word, addresses, keys and passwords), packed into one .7z for the owner to download from the page and send when asking for help.
 
 What goes in: what tells how a run went. The session's log, its history and probe outcome, each job's records
 (plans, reports, xEdit's own log, the lists given to xEdit), the three list files of the open profile, and a
@@ -41,8 +42,9 @@ _ABS = re.compile(r"""(?<![A-Za-z])(?:[A-Za-z]:[\\/]+|\\\\[^\\/\s"<>]+[\\/]+)(?:
 _UNIX = re.compile(r"""(?<![\w<>.:/\\])/(?:home|Users|root|tmp|var|mnt|media|private)/(?:[^\r\n\t"<>|*?:]|<user>)*""")
 
 class Cleaner:
-    """Takes the owner's folders and user name out of text. Known folders become placeholders such as <modlist>;
-    the user name is replaced where it is part of a path; any other absolute path is cut down to its last part."""
+    """Takes the owner's folders out of text; agent.Clean, which is what is used, does the rest with it. Known folders
+    become placeholders such as <modlist>; the user name is replaced where it is part of a path; any other absolute path
+    is cut down to its last part."""
 
     def __init__(self, folders: dict[str, str | None], home: str | None = None, user: str | None = None):
         items = dict(folders)
@@ -316,7 +318,7 @@ class SaveJob:
             writer = sevenz.Writer(path)
             skipped = 0
             for arc, source in items:
-                arc = cleaner.text(arc)
+                arc = cleaner.text(arc).replace("<", "(").replace(">", ")")      # Windows takes no < or > in a file's name
                 if isinstance(source, Path):
                     try:
                         mtime = source.stat().st_mtime

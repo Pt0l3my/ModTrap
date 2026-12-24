@@ -13,6 +13,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from modtrap import api, logbook, savelog, server
 
@@ -192,6 +193,35 @@ class Saving(unittest.TestCase):
         # Handed out once, then gone from the disk.
         self.assertEqual(self.get(server.SAVE_PATH)[0].status, 404)
         self.assertEqual(list(Path(tempfile.gettempdir()).glob("modtrap-save-*.7z")), [])
+
+    def test_the_accounts_and_the_pcs_name_are_in_nothing_that_is_saved(self) -> None:
+        """MT120: not in a mod's or a plugin's name, a log's line, a record, a file's name in the archive, nor its own."""
+        who = "Marrowby"
+        with mock.patch("getpass.getuser", lambda: who), mock.patch("platform.node", lambda: "QUILL-PC77"):
+            profile = self.root / "profiles" / "Default"
+            old = (profile / "modlist.txt").read_bytes()
+            (profile / "modlist.txt").write_bytes(old + b"-Marrowby Patch\r\n-MarrowbyFix\r\n-Bramble for marrowby2\r\n")
+            (profile / "Marrowby_groups.txt").write_text("Marrowby's group\n", encoding="utf-8")
+            sdir = self.api.store.dir(self.api.session.id)
+            fx.write(sdir / "tool-logs" / "Marrowby_Tool" / "run_QUILL-PC77.log", b"on QUILL-PC77 by Marrowby, server 203.0.113.7, apikey=" + b"zm9v" * 4 + b"\nTopSecret.esp: deactivated\n")
+            fx.write(sdir / "jobs" / "list-20260101-000000" / "list.json", json.dumps({"mods": [{"name": "Marrowby Patch"}], "Marrowby_x.esp": 'by "Marrowby"'}).encode())
+            fx.write(sdir / "jobs" / "list-20260101-000000" / "lines.jsonl", b'{"mod": "MarrowbyFix"}\n{"torn": "Marrowby')
+            logbook.get("app").info("Marrowby_backup.esp needs Lantern.esp")
+            self.api.session.name = "Marrowby's list"
+            s = self.packed()
+            self.assertEqual(s["state"], "ready", s)
+        self.assertNotIn(who.lower(), s["name"].lower())
+        files = self.download()
+        for name, data in files.items():
+            for private in (b"marrowby", b"quill-pc77", b"203.0.113.7", b"zm9v"):
+                self.assertNotIn(private, name.lower().encode() + b"\n" + data.lower(), name)
+            self.assertNotRegex(name, r'[<>:"|?*]')                          # a name Windows can unpack
+        self.assertIn("profile/(user)_groups.txt", files)
+        self.assertIn(b"-<user> Patch", files["profile/modlist.txt"])
+        self.assertIn(b"+Bramble", files["profile/modlist.txt"])
+        self.assertIn(b"TopSecret.esp: deactivated", files["tool-logs/(user)_Tool/run_(computer).log"])
+        self.assertEqual(json.loads(files["jobs/list-20260101-000000/list.json"])["mods"], [{"name": "<user> Patch"}])
+        self.assertIn(b"<user>_backup.esp needs Lantern.esp", files["log.txt"])
 
     def test_the_download_needs_this_pages_token(self) -> None:
         self.packed()

@@ -1897,7 +1897,7 @@ class Api:
         m = self.model
         session_dir = self.store.dir(s.id)
 
-        def gather() -> tuple[list, savelog.Cleaner, str]:
+        def gather() -> tuple[list, agent_mod.Clean, str]:
             folders: dict[str, str | None] = {"<modlist>": self.folder or None, "<modtrap>": str(paths.home()),
                                               "<temp>": tempfile.gettempdir()}
             about = savelog.describe()
@@ -1934,7 +1934,8 @@ class Api:
                 except Exception:
                     about["probe"] = {"state": "unknown"}
             items = savelog.collect(session_dir, profile_dir, paths.home(), about)
-            return items, savelog.Cleaner(folders), savelog.archive_name(s.name)
+            cleaner = agent_mod.Clean(folders)          # the same rules as for what Claude reads (MT120)
+            return items, cleaner, savelog.archive_name(cleaner.text(s.name))
 
         if self.saver.start(gather):
             log.info("packing this session's logs for download")
