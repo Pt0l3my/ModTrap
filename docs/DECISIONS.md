@@ -155,8 +155,9 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   MT124 (what a report on the owner's modlist showed: the check of ModTrap's own mod, files for another version of the game).
   MT125 (files that Claude makes in the Chat: texts, logs, .zip and .7z, for the owner to save).
   MT126 (a mod updated by hand keeps its source; a file is known by its name and records, never by its size alone).
-- **2026-12-26.** MT127 (files the owner gives Claude in the Chat: texts, and .zip and .7z of them).
-- **Open.** MT128 (pictures for Claude too). MT117 (what of Concord is still to come: the look-ups at Nexus next), MT118 (the owner's own Claude Code window can reach more than the Chat tab). Followed meanwhile, for the owner to confirm: MT12 (no
+- **2026-12-26.** MT127 (files the owner gives Claude in the Chat: texts, and .zip and .7z of them). MT128 (pictures too, each
+  shown to the owner first).
+- **Open.** MT117 (what of Concord is still to come: the look-ups at Nexus next), MT118 (the owner's own Claude Code window can reach more than the Chat tab). Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
 
 ## MT1
@@ -3515,3 +3516,12 @@ parts out of texts cannot see into a picture: a name, a path, or another window 
 
 **Recommended:** yes, with one step more: the picture is shown large first, with the words that nothing in it is taken out, and goes
 only at a press of its own. Until this is decided a picture is refused, and the page says so.
+
+*Decided 2026-12-26.* The owner: "Allow pictures". **Built** (DESIGN§76, WHY§194), as recommended and as follows:
+
+- **Each picture is shown large first**, with the words that nothing in it is taken out, and is given only by the button "Give this
+  picture". The Enter key does not give it: it is pressed too easily after a paste.
+- **The owner can black out a part** by dragging over it. The part is black in the picture itself.
+- **What goes is what was shown.** The page draws the picture anew, at most 2,576 pixels long. What its file holds besides (when,
+  where and with what it was made) is not in the new one, and the server cuts out whatever else is left.
+- **Dropped, picked or pasted**, in any kind the browser opens. A picture inside an archive is refused: nobody was shown it.

@@ -23,6 +23,7 @@ from . import NAME, VERSION, agentdefs, handover
 PATH = "/api/agent/call"
 HEADER = "X-ModTrap-Agent"
 KNOWN = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+ANSWER_MOST = 16 * 1024 * 1024          # bytes of one answer: a picture is up to 4 MB, and more as text
 WAIT = 20 * 60.0                        # an answer may wait for the owner's Allow (agent.ASK_WAIT)
 IN_CHAT = "MODTRAP_IN_CHAT"
 CLOSED = "ModTrap is not running, or is too old for this. Start ModTrap on this PC, then try again."
@@ -41,7 +42,7 @@ def ask(tool: str, args: dict, opened: Callable[[http.client.HTTPConnection], No
             if opened is not None:
                 opened(conn)
             resp = conn.getresponse()
-            got = json.loads(resp.read(4 * 1024 * 1024).decode("utf-8"))
+            got = json.loads(resp.read(ANSWER_MOST).decode("utf-8"))
         finally:
             conn.close()
     except (OSError, http.client.HTTPException, ValueError):
@@ -72,7 +73,8 @@ def answer(msg: object, call: Callable[[str, dict], dict] = ask) -> dict | None:
         if not isinstance(name, str) or name not in agentdefs.BY_NAME:
             return {"jsonrpc": "2.0", "id": ident, "error": {"code": -32602, "message": "there is no tool of that name"}}
         got = call(name, args if isinstance(args, dict) else {})
-        result = {"content": [{"type": "text", "text": got["text"]}], "isError": bool(got.get("error"))}
+        image = got.get("image")
+        result = {"content": [{"type": "text", "text": got["text"]}, *([{"type": "image", **image}] if isinstance(image, dict) else [])], "isError": bool(got.get("error"))}
     else:
         return {"jsonrpc": "2.0", "id": ident, "error": {"code": -32601, "message": "not something this server does"}}
     return {"jsonrpc": "2.0", "id": ident, "result": result}

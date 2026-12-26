@@ -1,20 +1,23 @@
 """The files the owner gives Claude in the Chat (MT127, DESIGN§75): what is taken and what is refused, what Claude reads
 of them, and how they go with a message. Every name, log and mod here is made up."""
 
+import base64
 import http.client
 import io
 import json
 import os
+import struct
 import sys
 import tempfile
 import threading
 import unittest
 import urllib.parse
 import zipfile
+import zlib
 from pathlib import Path
 from unittest import mock
 
-from modtrap import crashlogs, instance, savelog, server, sevenz, shelf
+from modtrap import crashlogs, instance, mcp, savelog, server, sevenz, shelf
 from modtrap.server import Bad
 from tests import _fixtures as fx
 from tests.test_agent import MAIL, Base
@@ -55,7 +58,7 @@ class TheShelf(unittest.TestCase):
         self.assertEqual(len(self.names()), 5)
 
     def test_what_is_no_text_is_refused_in_words_that_help_and_leaves_nothing(self) -> None:
-        for name, data, said in (("shot.png", b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR", "is a picture"), ("Lantern.esp", b"TES4\x2b\0\0\0", "is a plugin"), ("Save 1.ess", b"TESV_SAVEGAME\x20\0\0", "is a save"),
+        for name, data, said in (("shot.png", b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR", "was not shown to you first"), ("Lantern.esp", b"TES4\x2b\0\0\0", "is a plugin"), ("Save 1.ess", b"TESV_SAVEGAME\x20\0\0", "is a save"),
                                  ("Lantern.dll", b"MZ\x90\0\x03\0\0\0", "is no text"), ("mods.rar", b"Rar!\x1a\x07\x01\0\0", "is a .rar"), ("logs.zip", b"not one", "no such archive"),
                                  ("logs.zip", b"PK\x03\x04 and then nothing", "could not be opened"), ("a.7z", sevenz_like(), "could not be opened"), ("empty.log", b"", "is empty")):
             with self.assertRaisesRegex(shelf.Refused, said, msg=name):
@@ -123,6 +126,40 @@ class TheShelf(unittest.TestCase):
         self.assertEqual(server.GIVE_MAX, shelf.GIVEN_MOST)
 
 
+def png(*more: tuple[bytes, bytes], sides: tuple[int, int] = (3, 2)) -> bytes:
+    """A small invented picture; `more` are parts put in before its end."""
+    part = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", *sides, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress((b"\0" + b"\x10\x20\x30" * sides[0]) * sides[1])) \
+        + b"".join(part(k, d) for k, d in more) + part(b"IEND", b"")
+
+
+def jpg(*more: tuple[int, bytes]) -> bytes:
+    """The build of a .jpg, with no picture in it that a browser would show."""
+    part = lambda kind, data: bytes((0xFF, kind)) + struct.pack(">H", len(data) + 2) + data
+    return b"\xff\xd8" + part(0xE0, b"JFIF\0\1\1\0\0\1\0\1\0\0") + b"".join(part(k, d) for k, d in more) + part(0xC0, b"\x08" + struct.pack(">HH", 2, 3) + b"\1\1\x11\0") + part(0xDA, b"\1\1\0\0\x3f\0") + b"\x12\x34\xff\xd9"
+
+
+class Pictures(unittest.TestCase):
+    """MT128: a picture comes in only as the page makes it, with nothing in the file besides."""
+
+    def test_the_two_kinds_and_their_sides(self) -> None:
+        for data, kind in ((png(), "image/png"), (png((b"sRGB", b"\0"), (b"pHYs", b"\0" * 9)), "image/png"), (jpg(), "image/jpeg")):
+            self.assertEqual(shelf.picture(data), (data, kind, 3, 2))
+
+    def test_what_is_not_to_be_seen_in_it_is_cut_out(self) -> None:
+        for data in (png((b"tEXt", b"Author\0Someone")), png((b"eXIf", b"MM\0*")), png((b"iTXt", b"x")), png((b"tIME", b"\0" * 7)), png((b"prVt", b"x")), png() + b"Someone"):
+            self.assertEqual(shelf.picture(data)[0], png())
+        for data in (jpg((0xE1, b"Exif\0\0MM")), jpg((0xFE, b"by Someone \xff\xd9")), jpg((0xED, b"Photoshop")), jpg() + b"Someone"):
+            self.assertEqual(shelf.picture(data)[0], jpg())
+        two = jpg()[:-2] + b"\xff\xfe\0\x05abc" + jpg()[-14:]                                       # one of several passes, a comment between them
+        self.assertNotIn(b"abc", shelf.picture(two)[0])
+
+    def test_what_is_no_whole_picture_is_refused(self) -> None:
+        for data in (b"", b"GIF89a", png()[:-13], png()[:-1], png()[:20], jpg()[:9], jpg()[:-2], jpg()[:-1], b"\x89PNG\r\n\x1a\n", b"<svg/>"):
+            with self.assertRaisesRegex(shelf.Refused, "no whole"):
+                shelf.picture(data)
+
+
 def sevenz_like() -> bytes:
     return b"7z\xbc\xaf\x27\x1c\0\4" + b"\0" * 40
 
@@ -135,8 +172,8 @@ class Giving(Base):
         super().setUp()
         self.skse = self.docs / "My Games" / "Skyrim Special Edition" / "SKSE"
 
-    def give(self, name: str, data: bytes) -> dict:
-        return self.api.chat.give(name, len(data), io.BytesIO(data))
+    def give(self, name: str, data: bytes, shown: bool = False) -> dict:
+        return self.api.chat.give(name, len(data), io.BytesIO(data), shown)
 
 
 class TheTool(Giving):
@@ -179,8 +216,33 @@ class TheTool(Giving):
         self.assertEqual(json.loads(self.ask(do="crash", file="logs.zip", inside="crash-1.log"))["extender_plugins"][0]["file"], "Lantern.dll")
         self.assertEqual(json.loads(self.ask(do="papyrus", file="logs.zip", inside="Papyrus.0.log"))["groups"][0]["script"], "LanternQuest")
         for args, said in (({"do": "read"}, "is needed"), ({"do": "read", "file": "logs.zip"}, "say which file"), ({"do": "read", "file": "../session.json"}, "there is no file"),
-                           ({"do": "read", "file": "logs.zip", "inside": "x.dds"}, "is no text"), ({"do": "papyrus", "file": "logs.zip", "inside": "crash-1.log"}, "no error or warning")):
+                           ({"do": "read", "file": "logs.zip", "inside": "x.dds"}, "the owner was not shown"), ({"do": "papyrus", "file": "logs.zip", "inside": "crash-1.log"}, "no error or warning")):
             self.assertIn(said, self.ask(True, **args))
+
+    def test_a_picture_is_seen_as_it_was_shown_to_the_owner(self) -> None:
+        with self.assertRaisesRegex(Bad, "was not shown to you first"):
+            self.give("Someone.png", png())
+        self.assertEqual(self.give("Someone.png", png((b"tEXt", b"Author\0Someone")), True), {"name": "Someone.png", "size": len(png()), "fresh": True})
+        got = self.api.agent.call({"tool": "given_files", "args": {"do": "see", "file": "<user>.png"}})
+        self.assertEqual((got["text"], got["error"], got["image"]), ("“<user>.png”, a picture the owner gave you, 3 × 2", False, {"data": base64.b64encode(png()).decode(), "mimeType": "image/png"}))
+        # Over the bridge, as the protocol has a picture; a text's answer has none.
+        said = mcp.answer({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "given_files", "arguments": {"do": "see"}}}, lambda tool, args: got)
+        self.assertEqual(said["result"]["content"], [{"type": "text", "text": got["text"]}, {"type": "image", **got["image"]}])
+        self.assertNotIn("image", self.api.agent.call({"tool": "given_files", "args": {"do": "list"}}))
+        self.assertEqual(self.api.chat.do("files/look", {"name": "Someone.png", "given": True})[0]["picture"], "data:image/png;base64," + got["image"]["data"])
+        self.assertIn("do=see", self.ask(True, do="read", file="Someone.png"))
+        self.give("a.log", b"x")
+        self.assertIn("is no picture", self.ask(True, do="see", file="a.log"))
+
+    def test_what_is_called_shown_is_still_looked_at(self) -> None:
+        for name, data in (("a.png", b"words"), ("a.jpg", png()), ("a.png", jpg()), ("a.log", png()), ("a.png", png(sides=(9000, 1))), ("a.log", b"words")):
+            with self.assertRaisesRegex(Bad, "was not taken"):
+                self.give(name, data, True)
+        with mock.patch.object(shelf, "PICTURE_MOST", 20), self.assertRaisesRegex(Bad, "the most a picture can be"):
+            self.give("a.png", png(), True)
+        with self.assertRaisesRegex(Bad, "is called a picture, and is none"):
+            self.give("a.png", b"words")
+        self.assertEqual(self.api.agent.given.rows(), [])
 
     def test_a_given_log_can_go_into_an_archive_for_someone_else(self) -> None:
         self.give("theirs.log", (CRASH + "by Someone\n").encode())
@@ -228,6 +290,8 @@ class WithAMessage(Giving):
         text = self.send({"text": "hello there", "files": ["Someone.log", "logs.zip"]})
         self.assertTrue(text.startswith("hello there\n\n[ModTrap: with this message the owner gave you 2 files, to be read with given_files:"), text)
         self.assertIn("- “<user>.log”: a text, 1 KB\n- “logs.zip”: an archive of 2 files, 1 KB]", text)
+        self.give("shot.jpg", jpg(), True)
+        self.assertIn("- “shot.jpg”: a picture of 3 × 2, for do=see, 1 KB]", self.send({"text": "hello", "files": ["shot.jpg"]}))
         row = self.api.chat.public()["rows"][0]
         self.assertEqual((row["text"], [f["name"] for f in row["files"]], "sent" in row), ("hello there", ["Someone.log", "logs.zip"], False))
         self.assertNotIn("given_files", self.send({"text": "hello again"}))
@@ -266,8 +330,9 @@ class ThePage(Base):
         self.assertEqual(self.post("a.log", b"x", **dict(mine, Origin="https://example.invalid"))[0], 403)
         status, said = self.post("shot.png", b"\x89PNG\0\0" + b"x" * 200_000, **mine)
         self.assertEqual(status, 400)
-        self.assertIn("is a picture", said["error"])
+        self.assertIn("was not shown to you first", said["error"])
         self.assertEqual([r["name"] for r in self.api.agent.given.rows()], ["Überblick 1.log"])
+        self.assertEqual(self.post("shot.png&shown=1", png(), **mine)[0], 400)                       # said in the name, it says nothing
 
 
 class ThePluginLists(unittest.TestCase):

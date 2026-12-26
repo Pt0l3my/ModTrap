@@ -216,6 +216,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 191 | 2026-12-24 | Files Claude makes: a name it must not put back, no web page among them, and archives that can be read before they are sent | FACT | #tools #safety #page |
 | 192 | 2026-12-24 | The same number of bytes is no proof: a wrong archive installed as an update, and a source lost at an update by hand | FACT | #updates #updater #downloads |
 | 193 | 2026-12-26 | Files for Claude, and who wrote `plugins.txt`: Skyrim does, with the inactive plugins first | FACT | #page #tools #safety #loadorder #mo2 |
+| 194 | 2026-12-26 | Pictures for Claude: drawn anew by the page, so that what goes is what was shown | FACT | #page #tools #safety |
 
 ## Entries
 
@@ -5266,3 +5267,22 @@ them; the addresses were read by a session that can), and the time the second pa
 - LIKELY: an MO2 left open while the game ends takes the five to the top of its own order at its next refresh. Not seen: in both
   files `loadorder.txt` has them in their places.
 - Not proven: Firefox, a real drag from Explorer, and the real Claude Code; tried in Chromium with a stand-in for Claude.
+
+### 194. Pictures for Claude: drawn anew by the page, so that what goes is what was shown
+`2026-12-26` · FACT · `#page #tools #safety` · refs: MT128, MT127, MT114, DESIGN§76, WHY§193
+
+- FACT (`code.claude.com/docs/en/mcp`, "Images in tool results", read 2026-12-26): a PNG, JPEG, GIF or WebP in a tool's answer is seen by
+  Claude in the talk; Claude Code may scale it down, and from 2.1.283 on it keeps the original beside its own record of the talk.
+- FACT (`platform.claude.com/docs/en/build-with-claude/vision`, read 2026-12-26): at most 8,000 pixels a side and 10 MB as base64; newer models look
+  at up to 2,576 pixels of the long side, others at 1,568, and larger ones are scaled down; metadata is not read.
+- So a tool's answer, like everything else Claude reads here, and not a new way to start Claude Code. Claude looks when it needs to.
+- WHY DRAWN ANEW: one step gives four things. The hidden data goes, the kind is always one Claude takes, the size has an end, and a part
+  the owner blacks out is gone and not covered. Metadata does not reach the model, but the file does reach Anthropic.
+- .png up to 2 MB, for sharp letters; above that .jpg, as a game's picture of 2,576 pixels can be several MB as .png.
+- The server takes a picture only with the page's word that it was shown, reads its parts itself, and keeps only those that make the
+  picture. It cuts and does not refuse, since another browser may put something harmless in.
+- FACT: Firefox can be set to give pages noise in place of what they drew (`privacy.resistFingerprinting`). A small drawing is read back
+  first, and where it is wrong the page says so and gives nothing.
+- REJECTED: looking for text in the picture to black it out by itself. It would need a program of its own, and miss some.
+- Tried in Chromium with a paste, a drop of several, black parts, a .bmp of 3840 × 2160 and a .webp. Not proven: Firefox (none could be had
+  here), and that the real Claude Code shows the picture to Claude.

@@ -457,7 +457,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._will_not_read()
                 return self.send(404, {"error": "not found"})
             try:
-                return self.send(200, chat.give(urllib.parse.parse_qs(self.path.partition("?")[2], keep_blank_values=True).get("name", [""])[0], n, self.rfile))
+                query = urllib.parse.parse_qs(self.path.partition("?")[2], keep_blank_values=True)
+                return self.send(200, chat.give(query.get("name", [""])[0], n, self.rfile, query.get("shown", [""])[0] == "1"))
             except Exception as e:
                 self._will_not_read()                 # what is left of the body, if anything is
                 return self._error(e)

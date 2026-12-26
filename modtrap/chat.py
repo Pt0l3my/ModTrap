@@ -11,6 +11,7 @@ denied. It runs in an empty folder of ModTrap's own, and is given no instruction
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import shutil
@@ -287,16 +288,20 @@ class Chat:
         inside = inside if isinstance(inside, str) else ""
         if self.agent.given.packed(path.name) and not inside:
             return self.agent.given.look(path.name)
+        if self.agent.given.pictured(path.name):
+            data, kind, _wide, _high = self.agent.given.picture(path.name)
+            return {"name": path.name, "size": len(data), "picture": "data:%s;base64,%s" % (kind, base64.b64encode(data).decode("ascii"))}
         text, cut, _crash = agenttools.given_text(self.agent, path.name, inside)
         return {"name": path.name, "size": path.stat().st_size, "text": self.agent.clean().text(text[:shelf.SHOWN]), "cut": cut or len(text) > shelf.SHOWN}
 
-    def give(self, name: str, length: int, stream) -> dict:
+    def give(self, name: str, length: int, stream, shown: bool = False) -> dict:
         """A file the owner drops on the chat, as its bytes (MT127). It is only kept: Claude is told of it with the message
-        it goes with, and reads it with a tool of ModTrap's."""
+        it goes with, and reads it with a tool of ModTrap's. `shown`: a picture, which the owner has seen on the page and given
+        by a press of its own (MT128)."""
         if not self.agent.on():
             raise Bad("Claude Code is not switched on here yet")
         try:
-            got = self.agent.given.take(name, length, stream)
+            got = self.agent.given.take(name, length, stream, shown)
         except shelf.Refused as e:
             raise Bad(str(e)) from None
         log.info("the owner gave Claude a file: %s (%s bytes)", got["name"], format(got["size"], ","))
@@ -319,9 +324,10 @@ class Chat:
         given, lines = self.agent.given, []
         for r in files:
             try:
-                kind = "an archive of %d files" % len(given.holds(r["name"])) if given.packed(r["name"]) else "a text"
+                kind = "an archive of %d files" % len(given.holds(r["name"])) if given.packed(r["name"]) else \
+                    "a picture of %d × %d, for do=see" % given.picture(r["name"])[2:] if given.pictured(r["name"]) else "a text"
             except (OSError, shelf.Refused, *shelf.UNREADABLE):
-                kind = "an archive"
+                kind = "a file"
             lines.append("- “%s”: %s, %d KB" % (r["name"], kind, (r["size"] + 1023) // 1024))
         return "[ModTrap: with this message the owner gave you %s, to be read with given_files:\n%s]" % ("a file" if len(files) == 1 else "%d files" % len(files), "\n".join(lines))
 

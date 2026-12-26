@@ -2179,3 +2179,14 @@ them; `guide.css` the looks. No guide is a page of its own to the rest of ModTra
 - Page: `chatDropped` is reached from the one drop handler for the tab `chat` with a modlist open. `chat.give` holds what goes with
   the next message. Words dragged into the box are left to the browser. `#chat-drop` covers the talk while a file is dragged.
 - `instance.load`: the note on the two plugin lists compares the active plugins only.
+
+## 76. Pictures for Claude (MT128, WHY§194)
+
+- Page: `chatGive` puts pictures in `chat.shots`; `chatShots` shows them one after another in `chatShot`: `createImageBitmap`, a canvas (at
+  most `SHOT_SIDE`), black parts by the pointer, `modalBox` with `careful` (Enter says yes only on its own button), `toBlob`.
+  `canDraw` tells a browser that gives noise. The answer goes to `POST /api/chat/give?name=…&shown=1`.
+- `shelf.picture(data)`: walks the parts of a .png or .jpg and gives it back with only those that make the picture, its kind and its
+  sides. `Given.take(…, shown=True)` keeps that, up to `PICTURE_MOST`, and only if name and kind agree. Without `shown` a picture is refused.
+- `given_files` `do=see` gives an `agent.Picture`; `Agent.call` answers with `image` beside `text`, and `mcp.answer` makes it the protocol's
+  image. The words are cleaned; the picture goes as it is.
+- `files/look` gives a picture as a `data:` address, which the page's rules allow for images.

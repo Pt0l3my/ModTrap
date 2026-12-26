@@ -1,6 +1,6 @@
 // The Chat tab (MT111, DESIGN§63): the owner's own Claude Code, with ModTrap's tools. Shares app.js's helpers.
 // Everything Claude, a mod or a log says is put on the page as text, never as markup.
-const chat = { rev: 0, epoch: null, rows: new Map(), d: null, timer: 0, busy: false, asksText: "", sideText: "", waited: 0, sending: false, opened: new Set(), files: new Map(), filesText: "", give: [], known: null, seen: null, knownMark: null };
+const chat = { rev: 0, epoch: null, rows: new Map(), d: null, timer: 0, busy: false, asksText: "", sideText: "", waited: 0, sending: false, opened: new Set(), files: new Map(), filesText: "", give: [], known: null, seen: null, knownMark: null, shots: [], showing: false };
 const CHAT_WARNINGS = 12, CHAT_LINES = 40;                         // of an ask, what is shown at once
 const CHAT_FIRST = [
   "What is ModTrap doing right now, and is anything wrong with this modlist?",
@@ -123,7 +123,7 @@ function chatFile(f, listed, given) {
   if (listed) {
     const drop = el("button", { type: "button", text: "Delete", "aria-label": "Delete " + f.name });
     drop.addEventListener("click", async () => {
-      if (!await confirmBox(given ? "Delete ModTrap's copy of “" + f.name + "”, which you gave Claude? Your own file stays where it is. Claude can no longer read it." : "Delete “" + f.name + "”, which Claude made? A copy you saved stays.", "Delete it", "Keep it")) return;
+      if (!await confirmBox(given ? "Delete ModTrap's copy of “" + f.name + "”, which you gave Claude? Your own file stays where it is. Claude can no longer open it; what it has read stays in the talk." : "Delete “" + f.name + "”, which Claude made? A copy you saved stays.", "Delete it", "Keep it")) return;
       try { await api("/api/chat/files/delete", { name: f.name, given: !!given }); } catch (e) { toast(e.message); }
       chatPoll();
     });
@@ -147,6 +147,10 @@ function chatFileInside(name, x, given) {
 async function chatFileLook(name, given) {
   try {
     const d = await api("/api/chat/files/look", { name, given: !!given });
+    if (d.picture) {
+      await modalBox(d.name, { yes: "Close", only: true, wide: true, nodes: [el("p", { class: "dim", text: "This is what Claude gets to see: the picture as you gave it." }), el("div", { class: "chat-shotbox" }, el("img", { class: "chat-shot still", src: d.picture, alt: d.name }))] });
+      return;
+    }
     const nodes = d.holds
       ? [el("p", { class: "dim", text: plural(d.in_all, "file") + " in it, " + fileSize(d.size) + " packed. Press one to read it." }), el("div", { class: "chat-holds" }, ...d.holds.map((x) => chatFileInside(d.name, x, given))),
         d.in_all > d.holds.length ? el("p", { class: "dim", text: "And " + (d.in_all - d.holds.length) + " more." }) : null]
@@ -180,31 +184,96 @@ function chatGive(files) {
   if (!(state.settings || {}).agent_on) { toast("Switch Claude Code on here first, then give it the file again. To install a mod, drop it on the Installer tool."); return; }
   if (chat.give.length + files.length > GIVE_WITH) toast("At most " + GIVE_WITH + " files go with one message. Pack many into a .zip or .7z: Claude can read inside it.");
   for (const f of files.slice(0, Math.max(0, GIVE_WITH - chat.give.length))) {
-    const g = { name: f.name, size: f.size, state: "sending", pct: 0, why: "", fresh: false, x: null };
-    chat.give.push(g);
-    const failed = (why) => { g.state = "failed"; g.why = why.replace("“" + g.name.slice(0, 80) + "” ", "it "); chatGiven(); };
-    if (!f.size) { failed("it is empty"); continue; }
-    if (f.size > GIVE_MOST) { failed("it is larger than " + fileSize(GIVE_MOST) + ", the most Claude can be given in one file"); continue; }
-    const x = g.x = new XMLHttpRequest();
-    x.open("POST", "/api/chat/give?name=" + encodeURIComponent(f.name));
-    x.setRequestHeader("X-ModTrap-Token", TOKEN);
-    x.setRequestHeader("Content-Type", "application/octet-stream");
-    x.upload.onprogress = (ev) => { const pct = ev.lengthComputable ? Math.floor(100 * ev.loaded / ev.total) : 0; if (pct !== g.pct) { g.pct = pct; chatGiven(); } };
-    x.onload = () => {
-      let d = {};
-      try { d = JSON.parse(x.responseText); } catch (e) { /* no answer to read */ }
-      if (x.status !== 200) return failed(d.error || "it was not accepted (" + x.status + ")");
-      if (chat.give.some((o) => o !== g && o.state === "ready" && o.name === d.name)) { chat.give = chat.give.filter((o) => o !== g); toast("“" + d.name + "” is with this message already."); }
-      Object.assign(g, { state: "ready", name: d.name, size: d.size, fresh: d.fresh });
-      chatGiven();
-      chatPoll();
-    };
-    x.onerror = () => failed("it did not reach ModTrap");
-    x.send(f);
+    if (isPicture(f)) chat.shots.push(f); else chatGiveOne(f, f.name, "");
   }
-  chatGiven();
   $("chat-input").focus();
+  chatShots();
 }
+function chatGiveOne(f, called, wrong) {
+  const g = { name: called, size: f.size, state: "sending", pct: 0, why: "", fresh: false, x: null };
+  chat.give.push(g);
+  const failed = (why) => { g.state = "failed"; g.why = why.replace("“" + g.name.slice(0, 80) + "” ", "it "); chatGiven(); };
+  if (wrong) return failed(wrong);
+  if (!f.size) return failed("it is empty");
+  if (f.size > GIVE_MOST) return failed("it is larger than " + fileSize(GIVE_MOST) + ", the most Claude can be given in one file");
+  const x = g.x = new XMLHttpRequest();
+  x.open("POST", "/api/chat/give?name=" + encodeURIComponent(called) + (f.shown ? "&shown=1" : ""));
+  x.setRequestHeader("X-ModTrap-Token", TOKEN);
+  x.setRequestHeader("Content-Type", "application/octet-stream");
+  x.upload.onprogress = (ev) => { const pct = ev.lengthComputable ? Math.floor(100 * ev.loaded / ev.total) : 0; if (pct !== g.pct) { g.pct = pct; chatGiven(); } };
+  x.onload = () => {
+    let d = {};
+    try { d = JSON.parse(x.responseText); } catch (e) { /* no answer to read */ }
+    if (x.status !== 200) return failed(d.error || "it was not accepted (" + x.status + ")");
+    if (chat.give.some((o) => o !== g && o.state === "ready" && o.name === d.name)) { chat.give = chat.give.filter((o) => o !== g); toast("“" + d.name + "” is with this message already."); }
+    Object.assign(g, { state: "ready", name: d.name, size: d.size, fresh: d.fresh });
+    chatGiven();
+    chatPoll();
+  };
+  x.onerror = () => failed("it did not reach ModTrap");
+  x.send(f);
+  chatGiven();
+}
+
+// --- pictures (MT128): nothing in one can be taken out by a rule, so each is shown first, and goes only as it was shown --------
+const isPicture = (f) => /^image\/(?!svg)/.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|avif|tiff?|tga|dds|heic)$/i.test(f.name);
+const SHOT_SIDE = 2576, SHOT_PNG = 2 * 1024 * 1024, SHOT_MOST = 4 * 1024 * 1024;      // the side: the most any Claude looks at. The last: as shelf.py has it
+// Some browsers can be set to give a page noise in place of what it drew: then nothing drawn here could be given.
+function canDraw() {
+  const c = el("canvas", { width: "4", height: "4" }), g = c.getContext("2d");
+  g.fillStyle = "#336699";
+  g.fillRect(0, 0, 4, 4);
+  const d = g.getImageData(0, 0, 4, 4).data;
+  return [0x33, 0x66, 0x99].every((v, i) => [0, 20, 40, 60].every((at) => Math.abs(d[at + i] - v) < 9));
+}
+async function chatShots() {
+  if (chat.showing) return;
+  chat.showing = true;
+  while (chat.shots.length) {
+    const f = chat.shots.shift();
+    try { await chatShot(f); } catch (e) { chatGiveOne(f, f.name, "it is a picture that could not be drawn here (" + e.message + ")"); }
+  }
+  chat.showing = false;
+}
+async function chatShot(f) {
+  let pic = null;
+  try { pic = await createImageBitmap(f); } catch (e) { return chatGiveOne(f, f.name, "it is a picture your browser cannot open. Save it as .png or .jpg first"); }
+  if (!canDraw()) return chatGiveOne(f, f.name, "your browser is set to hide drawn pictures from pages (in Firefox: privacy.resistFingerprinting), so ModTrap cannot prepare it");
+  const small = Math.min(1, SHOT_SIDE / Math.max(pic.width, pic.height)), size = [pic.width, pic.height].map((n) => String(Math.max(1, Math.round(n * small))));
+  const c = el("canvas", { class: "chat-shot", width: size[0], height: size[1], role: "img", "aria-label": "The picture " + f.name }), g = c.getContext("2d"), hidden = [];
+  const draw = (more) => {
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, c.width, c.height);
+    g.imageSmoothingQuality = "high";
+    g.drawImage(pic, 0, 0, c.width, c.height);
+    g.fillStyle = "#000";
+    for (const r of [...hidden, more].filter(Boolean)) g.fillRect(...r);
+  };
+  draw();
+  // Dragged over, a part is painted black in the picture itself.
+  let from = null;
+  const at = (ev) => { const b = c.getBoundingClientRect(); return [Math.min(c.width, Math.max(0, (ev.clientX - b.left) * c.width / b.width)), Math.min(c.height, Math.max(0, (ev.clientY - b.top) * c.height / b.height))]; };
+  const part = (ev) => { const to = at(ev); return [Math.floor(Math.min(from[0], to[0])), Math.floor(Math.min(from[1], to[1])), Math.ceil(Math.abs(to[0] - from[0])) + 1, Math.ceil(Math.abs(to[1] - from[1])) + 1]; };
+  const undo = el("button", { type: "button", text: "Take the last black part back", disabled: true });
+  c.addEventListener("pointerdown", (ev) => { if (ev.button) return; ev.preventDefault(); from = at(ev); c.setPointerCapture(ev.pointerId); });
+  c.addEventListener("pointermove", (ev) => { if (from) draw(part(ev)); });
+  c.addEventListener("pointerup", (ev) => { if (!from) return; const r = part(ev); from = null; if (r[2] > 4 && r[3] > 4) hidden.push(r); undo.disabled = !hidden.length; draw(); });
+  c.addEventListener("pointercancel", () => { from = null; draw(); });
+  undo.addEventListener("click", () => { hidden.pop(); undo.disabled = !hidden.length; draw(); });
+  const yes = await modalBox("Give Claude this picture?", { yes: "Give this picture", no: "Don't give it", careful: true, inner: true, wide: true, nodes: [
+    el("p", { text: "It goes to Anthropic just as you see it, with your next message. ModTrap cannot take private parts out of a picture as it does out of a text: look for your name, folders, addresses and other windows. Drag over a part to black it out." }),
+    el("div", { class: "chat-shotbox" }, c), el("p", { class: "dim small", text: f.name + ", " + size.join(" × ") + ". What a picture file holds besides, such as when, where and with what it was made, is left out." }), el("div", { class: "actions" }, undo)] });
+  if (!yes) { pic.close(); return; }
+  from = null;
+  draw();
+  const made = (kind, q) => new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error("the browser gave no picture"))), kind, q));
+  let out = await made("image/png");
+  for (const q of [0.92, 0.8, 0.6]) { if (out.size <= (out.type === "image/png" ? SHOT_PNG : SHOT_MOST)) break; out = await made("image/jpeg", q); }
+  pic.close();
+  out.shown = true;
+  chatGiveOne(out, (f.name.replace(/\.[^.]*$/, "") || "picture") + (out.type === "image/png" ? ".png" : ".jpg"), "");
+}
+
 // The files that go with the next message, above the box it is written in.
 function chatGiven() {
   const box = $("chat-give");
@@ -494,7 +563,7 @@ async function chatSwitch(on) {
 }
 $("chat-form").addEventListener("submit", (ev) => { ev.preventDefault(); if (!(chat.d && chat.d.going)) chatSend($("chat-input").value); });
 $("chat-input").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); $("chat-form").requestSubmit(); } });
-$("chat-input").addEventListener("paste", (ev) => { const files = Array.from((ev.clipboardData && ev.clipboardData.files) || []); if (files.length) { ev.preventDefault(); chatGive(files); } });
+document.addEventListener("paste", (ev) => { if (state.tab !== "chat" || document.querySelector(".modal-back")) return; const files = Array.from((ev.clipboardData && ev.clipboardData.files) || []); if (files.length) { ev.preventDefault(); chatGive(files); } });
 $("chat-add").addEventListener("click", () => $("chat-pick").click());
 $("chat-pick").addEventListener("change", (ev) => { const files = Array.from(ev.target.files || []); ev.target.value = ""; if (files.length) chatGive(files); });
 $("chat-stop").addEventListener("click", async () => { try { await api("/api/chat/stop", {}); } catch (e) { toast(e.message); } chatPoll(); });

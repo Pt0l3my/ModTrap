@@ -11,6 +11,7 @@ the owner's Allow for whatever acts, and everything that leaves cleaned first.
 
 from __future__ import annotations
 
+import base64
 import getpass
 import ipaddress
 import json
@@ -33,6 +34,13 @@ MOST = 45_000                           # characters of one answer: Claude Code 
 ASK_WAIT = 15 * 60.0                    # seconds an ask waits for the owner
 ASK_LOOK = 0.5                          # and how often it is looked whether the one who asked is still there
 ASKS_KEPT = 30
+
+
+class Picture:
+    """A tool's answer that is a picture, with some words about it. It goes as it is: the owner saw it first (MT128)."""
+
+    def __init__(self, words: str, data: bytes, kind: str) -> None:
+        self.words, self.data, self.kind = words, data, kind
 
 
 class ToolError(Exception):
@@ -334,7 +342,7 @@ class Agent:
         return [r["name"] for r in self.given.rows()] + ([] if m is None else [x.name for x in m.instance.mods] + [r.name for r in m.plugins.values()])
 
     def call(self, body: dict, gone: Callable[[], bool] | None = None) -> dict:
-        """One tool, as the bridge asks for it: {"tool", "args"} -> {"text", "error"}. `gone` says whether the bridge has
+        """One tool, as the bridge asks for it: {"tool", "args"} -> {"text", "error"}, and "image" for a picture. `gone` says whether the bridge has
         hung up meanwhile: an ask it can no longer be answered about is taken back."""
         from . import agenttools
         self.here.gone = gone
@@ -355,11 +363,13 @@ class Agent:
         except Exception as e:
             log.error("the tool “%s” failed: %s", name, logbook.why(e))
             got, error = "the tool failed: %s" % logbook.why(e), True
-        clean = self.clean()
+        clean, image = self.clean(), None
+        if isinstance(got, Picture):
+            got, image = got.words, {"data": base64.b64encode(got.data).decode("ascii"), "mimeType": got.kind}
         text = told(clean.text(got) if isinstance(got, str) else clean.value(got))
         if tool["acts"] or error:
             log.info("Claude Code %s%s%s", tool["label"], " (%s)" % args["do"] if isinstance(args.get("do"), str) else "", ": " + text[:160].splitlines()[0] if error and text else "")
-        return {"text": text, "error": error}
+        return {"text": text, "error": error, **({"image": image} if image else {})}
 
 
 def _checked(tool: dict, args: dict) -> dict:
@@ -392,4 +402,4 @@ def _checked(tool: dict, args: dict) -> dict:
     return out
 
 
-__all__ = ["Agent", "Asks", "Clean", "ToolError", "folders_of", "told"]
+__all__ = ["Agent", "Asks", "Clean", "Picture", "ToolError", "folders_of", "told"]

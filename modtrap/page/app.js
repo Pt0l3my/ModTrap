@@ -168,7 +168,7 @@ function modalBox(text, opts) {
     if (choices) input.setAttribute("list", "modal-list");
     const yes = el("button", { type: "button", class: "primary", text: o.yes || "Yes" });
     const no = el("button", { type: "button", text: o.no || "No" });
-    const box = el("div", { class: "modal" + (o.wide ? " wide" : ""), role: "dialog", "aria-modal": "true" }, ...paras, ...(o.nodes || []), input, choices, el("div", { class: "actions" }, yes, o.only ? null : no));
+    const box = el("div", { class: "modal" + (o.wide ? " wide" : ""), role: "dialog", "aria-modal": "true", tabIndex: -1 }, ...paras, ...(o.nodes || []), input, choices, el("div", { class: "actions" }, yes, o.only ? null : no));
     const back = el("div", { class: "modal-back" }, box);
     const before = document.activeElement;
     const done = (answer) => {
@@ -178,10 +178,11 @@ function modalBox(text, opts) {
       resolve(answer);
     };
     // What stands in the box to be opened or pressed (`inner`) has the keyboard too, but for what is closed away.
-    const own = () => !o.inner ? [] : [...box.querySelectorAll("summary, button")].filter((x) => x !== yes && x !== no && !x.closest("details:not([open]) > :not(summary)"));
+    const own = () => !o.inner ? [] : [...box.querySelectorAll("summary, button")].filter((x) => x !== yes && x !== no && !x.disabled && !x.closest("details:not([open]) > :not(summary)"));
     const key = (ev) => {
       if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); done(input ? null : false); }
       else if (ev.key === "Enter" && own().includes(document.activeElement)) return;
+      else if (ev.key === "Enter" && o.careful && ![yes, no].includes(document.activeElement)) { ev.preventDefault(); ev.stopPropagation(); }      // yes is said only by its own button
       else if (ev.key === "Enter" && (input || document.activeElement !== no)) { ev.preventDefault(); ev.stopPropagation(); done(input ? input.value : true); }
       else if (ev.key === "Tab") {                       // the question keeps the keyboard until it is answered
         const stops = [...own(), input, yes, o.only ? null : no].filter(Boolean);
@@ -195,7 +196,7 @@ function modalBox(text, opts) {
     back.addEventListener("mousedown", (ev) => { if (ev.target === back) done(input ? null : false); });
     document.addEventListener("keydown", key, true);
     document.body.append(back);
-    (input || yes).focus();
+    (input || (o.careful ? box : yes)).focus();
     if (input) input.select();
   });
 }

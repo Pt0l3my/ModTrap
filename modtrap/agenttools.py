@@ -628,6 +628,9 @@ def given_files(a, args: dict) -> object:
         held = [x for x in a.given.holds(name) if find in x["name"].lower()]
         most = _limit(args, 200, 1000)
         return {"archive": name, "holds": ["%s | %s" % (x["name"], _size(x["size"])) for x in held[:most]], "found": len(held)}
+    if do == "see":
+        data, kind, wide, high = a.given.picture(name)
+        return agent_mod.Picture("“%s”, a picture the owner gave you, %d × %d" % (name, wide, high), data, kind)
     text, cut, crash = given_text(a, name, inside)
     what = "“%s” in “%s”" % (inside, name) if inside else "“%s”" % name
     left = " (its beginning was left out for its size)" if cut else ""
@@ -679,7 +682,7 @@ def _sources(a) -> list[dict]:
         path = inst.profiles_dir / inst.profile / name
         if path.is_file():
             out.append({"id": "modlist/" + name, "when": path.stat().st_mtime, "read": functools.partial(text, path)})
-    out += [{"id": "given/" + r["name"], "when": r["when"], "read": lambda n=r["name"]: given_text(a, n)[0]} for r in a.given.rows() if not a.given.packed(r["name"])]
+    out += [{"id": "given/" + r["name"], "when": r["when"], "read": lambda n=r["name"]: given_text(a, n)[0]} for r in a.given.rows() if not a.given.packed(r["name"]) and not a.given.pictured(r["name"])]
     return out
 
 
