@@ -360,13 +360,19 @@ class Api:
         return {"finished": done.id, "unlocked": nxt.id if nxt else None}
 
     def session_ui(self, body: dict) -> dict:
+        """What a session remembers of the page. The page says whose it is: another modlist may have been opened since (WHY§195)."""
         ui = body.get("ui")
         if self.session is None or not isinstance(ui, dict):
             raise Bad("there is no session to remember that for")
+        sid = body.get("session") or self.session.id
+        if not isinstance(sid, str):
+            raise Bad("that is not a session")
         try:
-            self.store.set_ui(self.session.id, ui)
+            self.store.set_ui(sid, ui)
         except sessions.Refused as e:
             raise Bad(str(e)) from None
+        if sid != self.session.id:
+            return {"saved": True}
         self.session.ui = ui
         self.save_log()                 # kept up to date as the owner works, in case the window is simply closed
         return {"saved": True}

@@ -217,6 +217,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 192 | 2026-12-24 | The same number of bytes is no proof: a wrong archive installed as an update, and a source lost at an update by hand | FACT | #updates #updater #downloads |
 | 193 | 2026-12-26 | Files for Claude, and who wrote `plugins.txt`: Skyrim does, with the inactive plugins first | FACT | #page #tools #safety #loadorder #mo2 |
 | 194 | 2026-12-26 | Pictures for Claude: drawn anew by the page, so that what goes is what was shown | FACT | #page #tools #safety |
+| 195 | 2026-12-26 | A page pressed while the lists come: it jumped away, and a blank page was saved over what the session remembers | FACT | #page #sessions |
 
 ## Entries
 
@@ -5286,3 +5287,18 @@ them; the addresses were read by a session that can), and the time the second pa
 - REJECTED: looking for text in the picture to black it out by itself. It would need a program of its own, and miss some.
 - Tried in Chromium with a paste, a drop of several, black parts, a .bmp of 3840 × 2160 and a .webp. Not proven: Firefox (none could be had
   here), and that the real Claude Code shows the picture to Claude.
+
+### 195. A page pressed while the lists come: it jumped away, and a blank page was saved over what the session remembers
+`2026-12-26` · FACT · `#page #sessions` · refs: MT20, MT121, MT123, MT127
+
+- FACT: the tabs can be pressed as soon as the modlist is read, and its lists come after that: about a second later with 3,700 invented
+  mods. Then the page is put back as the session last had it, so a tab pressed in between was left for the remembered one.
+- FACT, found while mending it: that press also set the page's save going, half a second on. Where the lists took longer than that, the page
+  that was saved was still blank. Three ticked mods and a search were gone at the next opening. The page itself still showed them, so
+  the loss was seen only later.
+- FACT, found beside it: a change made in the last half second before another modlist was opened was saved with that other modlist, and
+  was lost to its own. A modlist opened for the first time could so begin on another one's tab.
+- SO: nothing is saved before the lists stand; the tab gone to meanwhile is kept, for that session only; and a save names its session.
+- REJECTED: hiding the tabs until the lists have come. It would mend the jump and leave the owner waiting, and a dropped archive goes to a tab too.
+- Tried in Chromium with lists held back by 1.5 s, before and after; with two modlists; and with an archive dropped meanwhile, which was
+  installed either way. Not known: whether an owner has lost ticks to this.

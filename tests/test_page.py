@@ -822,7 +822,22 @@ class TheShell(unittest.TestCase):
         self.assertIn('if (state.tab === "home") also.push(["/api/home", null]);', self.js)
 
     def test_a_modlist_opened_for_the_first_time_begins_on_home(self) -> None:
-        self.assertIn('showTab(tabs.includes(ui.tab) ? ui.tab : "home");', self.js)
+        self.assertIn('showTab(tabs.includes(went) ? went : tabs.includes(ui.tab) ? ui.tab : "home");', self.js)
+
+    def test_a_page_opened_while_the_lists_come_stays_and_nothing_blank_is_saved(self) -> None:
+        """WHY§195: until the lists have come the page has none of what the session remembers. It is not saved then, a tab
+        the owner goes to meanwhile is kept, and a save says whose it is."""
+        self.assertIn("const uiStands = () => state.sessionApplied === sessionId();", self.js)
+        save = self.js[self.js.index("function saveUi() {"):self.js.index("function applyUi(ui, went) {")]
+        self.assertLess(save.index("|| !uiStands()) return;"), save.index("setTimeout("))
+        self.assertLess(save.index("if (state.sessionApplied !== of) return;"), save.index("currentUi()"))
+        self.assertIn('api("/api/session/ui", { session: of, ui: ui })', save)
+        show = self.js[self.js.index("function showTab(name) {"):]
+        self.assertLess(show.index("if (!state.applying && !uiStands()) state.went = { tab: name, of: sessionId() };"), show.index("saveUi();"))
+        lists = self.js[self.js.index("async function loadLists("):self.js.index("async function tick()")]
+        self.assertIn('const went = fresh && state.went && state.went.of === sid ? state.went.tab : "";', lists)
+        self.assertIn("state.went = null;", lists)
+        self.assertIn("if (went) { state.uiSaved = \"\"; saveUi(); }", self.js)
 
     def test_home_shows_nothing_of_another_modlist(self) -> None:
         self.assertIn('if (home.of !== of) { home.d = null; home.of = of; }', self.home)

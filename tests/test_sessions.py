@@ -103,6 +103,23 @@ class ApiTests(Base):
         with self.assertRaises(Bad):
             a.dry_plan({"mods": ["Bramble"]})
 
+    def test_what_the_page_was_is_kept_with_the_session_it_was_of(self):
+        """WHY§195: a page saves half a second after a change. Another modlist may be open by then."""
+        a = self.new_api()
+        a.open(str(self.root), wait=True)
+        first = a.session.id
+        a.session_new()
+        self.assertNotEqual(a.session.id, first)
+        second, was = a.session.id, dict(a.session.ui)
+        a.session_ui({"session": first, "ui": {"tab": "pick", "picked": ["Bramble"]}})
+        self.assertEqual((a.store.get(first).ui, a.session.ui, a.store.get(second).ui), ({"tab": "pick", "picked": ["Bramble"]}, was, was))
+        a.session_ui({"session": second, "ui": {"tab": "log"}})
+        self.assertEqual((a.session.ui, a.store.get(second).ui, a.store.get(first).ui["tab"]), ({"tab": "log"}, {"tab": "log"}, "pick"))
+        for bad in ("no-such-session", "../" + first, ["x"], {"id": first}):
+            with self.assertRaises(Bad):
+                a.session_ui({"session": bad, "ui": {"tab": "home"}})
+        self.assertEqual(a.session.ui, {"tab": "log"})
+
     def test_quit_and_start_again_brings_the_same_state_back(self):
         a = self.new_api()
         a.open(str(self.root), wait=True)

@@ -1936,20 +1936,27 @@ function currentUi() {
   };
 }
 
+// What the open modlist's session remembers stands on the page. From its opening until its lists have come it does not:
+// the page is blank then, and saved like that it would go over the ticks and all else (MT20, WHY§195).
+const sessionId = () => (state.session ? state.session.id : "");
+const uiStands = () => state.sessionApplied === sessionId();
+
 let uiTimer;
 function saveUi() {
-  if (state.applying || !state.session || state.status !== "ready" || state.quit) return;
+  if (state.applying || !state.session || state.status !== "ready" || state.quit || !uiStands()) return;
   clearTimeout(uiTimer);
+  const of = sessionId();
   uiTimer = setTimeout(async () => {
+    if (state.sessionApplied !== of) return;                 // another modlist stands on the page by now
     const ui = currentUi();
     const text = JSON.stringify(ui);
     if (text === state.uiSaved) return;
-    try { await api("/api/session/ui", { ui: ui }); state.uiSaved = text; } catch (e) { /* tried again at the next change */ }
+    try { await api("/api/session/ui", { session: of, ui: ui }); state.uiSaved = text; } catch (e) { /* tried again at the next change */ }
   }, 500);
 }
 
-// Puts the page back as the session last had it.
-function applyUi(ui) {
+// Puts the page back as the session last had it. `went`: the tab the owner went to while its lists were on their way.
+function applyUi(ui, went) {
   ui = ui || {};
   state.applying = true;
   try {
@@ -2008,7 +2015,7 @@ function applyUi(ui) {
     const tabs = [...document.querySelectorAll("#tabs button[data-tab]")].map((b) => b.dataset.tab);
     sideSet(ui.side);
     guide.on = typeof ui.guide === "string" ? ui.guide : guide.on;      // one that is no more is drawn as the first (guideDraw)
-    showTab(tabs.includes(ui.tab) ? ui.tab : "home");           // a modlist opened for the first time begins on its Home page
+    showTab(tabs.includes(went) ? went : tabs.includes(ui.tab) ? ui.tab : "home");           // a modlist opened for the first time begins on its Home page
     state.plugin = "";
     if (ui.plugin) {
       const p = state.plugins.find((x) => x.name === ui.plugin);
@@ -2016,6 +2023,7 @@ function applyUi(ui) {
     }
     state.uiSaved = JSON.stringify(currentUi());
   } finally { state.applying = false; }
+  if (went) { state.uiSaved = ""; saveUi(); }                  // the session does not have that tab yet
   updateDryButton();
   updateTray();
   renderSteps();
@@ -7424,6 +7432,7 @@ function showTab(name) {
   $("split-bar").hidden = !split;
   $("split-bar").parentNode.classList.toggle("sidebyside", split);
   state.tab = name;
+  if (!state.applying && !uiStands()) state.went = { tab: name, of: sessionId() };
   sideDraw();                                                    // the split view may want the column narrow
   swapSet(!!state.splitSwap);
   splitSet(state.splitAt || 50);
@@ -7510,10 +7519,12 @@ async function loadLists(key, s) {
   const sid = s.session ? s.session.id : "";
   const fresh = sid !== state.sessionApplied;
   state.sessionApplied = sid;
+  const went = fresh && state.went && state.went.of === sid ? state.went.tab : "";
+  state.went = null;
   const anew = fresh || !!state.toBottom;         // a start, another session, or "Rescan": the lists begin at their bottom (MT79)
   state.toBottom = false;
   if (anew) scrollTops.clear();
-  applyUi(fresh ? (s.session && s.session.ui) || {} : keep);
+  applyUi(fresh ? (s.session && s.session.ui) || {} : keep, went);
   restoreScroll();
   if (anew) listsToBottom();
   loadListState();
