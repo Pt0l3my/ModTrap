@@ -291,8 +291,9 @@ def load(root: Path | str, profile: str | None = None) -> Instance:
                 have.add(fold(line))
                 primary.append(line)
 
-    # The load order (MO01§2): loadorder.txt has every plugin in order, plugins.txt says which are active; MO2
-    # takes the order from the newer of the two.
+    # The load order (MO01§2): loadorder.txt has every plugin in order, plugins.txt says which are active. At its start MO2
+    # takes the order from loadorder.txt; while it runs, a refresh takes it from plugins.txt where only that one was written
+    # since. The game writes plugins.txt too, with the inactive plugins first (WHY§193): that is no other order.
     lo_path, pl_path = pdir / "loadorder.txt", pdir / "plugins.txt"
     plugins_txt = parse_plugins(_decode(_read_bytes(pl_path))) if pl_path.is_file() else []
     active = {fold(n) for n, a in plugins_txt if a} | {fold(p) for p in primary}
@@ -304,11 +305,11 @@ def load(root: Path | str, profile: str | None = None) -> Instance:
             newer = False
         if newer:
             in_lo = {fold(n) for n in names}
-            a_order = [fold(n) for n, _ in plugins_txt if fold(n) in in_lo]
+            a_order = [fold(n) for n, on in plugins_txt if on and fold(n) in in_lo]
             in_pl = set(a_order)
             if a_order != [fold(n) for n in names if fold(n) in in_pl]:
-                notes.append("plugins.txt is newer than loadorder.txt and orders some plugins differently; "
-                             "MO2 will follow plugins.txt at its next start")
+                notes.append("plugins.txt is newer than loadorder.txt and has some active plugins in another order: another program wrote it. "
+                             "MO2 goes by loadorder.txt when it is started, and so does ModTrap; the game goes by plugins.txt")
     else:
         names = [p for p in primary] + [n for n, _ in plugins_txt]
         notes.append("the profile has no loadorder.txt; the order is taken from plugins.txt")

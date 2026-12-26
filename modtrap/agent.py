@@ -312,15 +312,16 @@ class Agent:
         self.api = api
         self.asks = Asks()
         self.workshop = workshop.Workshop()
-        self.shelf = shelf.Shelf(self._shelf)   # the files Claude makes for the owner
+        self.shelf = shelf.Shelf(lambda: self._folder("chat-files"))    # the files Claude makes for the owner
+        self.given = shelf.Given(lambda: self._folder("chat-given"))    # and those the owner gives Claude to read (MT127)
         self.memo: dict = {}                    # logs and files already read, by path, size and time
         self.acting = threading.Lock()          # one change at a time
         self.here = threading.local()           # .gone: whether the one who asked on this thread is still there
         self.last = 0.0                         # when a tool was last called, from anywhere
 
-    def _shelf(self) -> Path | None:
+    def _folder(self, name: str) -> Path | None:
         s = self.api.session
-        return self.api.store.dir(s.id) / "chat-files" if s is not None else None
+        return self.api.store.dir(s.id) / name if s is not None else None
 
     def on(self) -> bool:
         return bool(self.api.settings().get("agent_on"))
@@ -330,7 +331,7 @@ class Agent:
 
     def _named(self) -> list[str]:
         m = self.api.model
-        return [] if m is None else [x.name for x in m.instance.mods] + [r.name for r in m.plugins.values()]
+        return [r["name"] for r in self.given.rows()] + ([] if m is None else [x.name for x in m.instance.mods] + [r.name for r in m.plugins.values()])
 
     def call(self, body: dict, gone: Callable[[], bool] | None = None) -> dict:
         """One tool, as the bridge asks for it: {"tool", "args"} -> {"text", "error"}. `gone` says whether the bridge has

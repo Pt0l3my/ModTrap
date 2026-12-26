@@ -411,6 +411,15 @@ def _learn(a, m, args: dict, g: dict | None) -> str:
     return ("on the list as %s, for every modlist on this PC" % e["id"] if fresh else "%s is changed" % e["id"]) + ". It stands there as your finding until the owner confirms on the Crashes or the Chat page that it was the fix."
 
 
+def _crash_mods(a, m, g: dict) -> dict:
+    """The files a crash names, each with the mod of this modlist it belongs to."""
+    mods, named = dll_mods(a, m), []
+    for p in g["plugins_named"]:
+        r = m.row(p)
+        named.append({"plugin": p, "mod": r.source if r is not None and r.source else None, "active": bool(r is not None and r.active)})
+    return {"extender_plugins": [{"file": d, "mod": mods.get(d.lower())} for d in g["extender_plugins"]], "plugins_named_most_often_first": named}
+
+
 def crashes(a, args: dict) -> object:
     try:
         return _crashes(a, args)
@@ -459,16 +468,11 @@ def _crashes(a, args: dict) -> object:
     if g is None:
         raise ToolError("there is no crash of that mark: list them first")
     if do == "show":
-        mods = dll_mods(a, m)
         like = knowncrashes.matches(g["parsed"], known)[:3]
         seen = knowncrashes.seen([e for e, _how in like], got["crashes"])
-        named = []
-        for p in g["plugins_named"]:
-            r = m.row(p)
-            named.append({"plugin": p, "mod": r.source if r is not None and r.source else None, "active": bool(r is not None and r.active)})
         return {**{k: g[k] for k in ("crash", "state", "exception", "at", "times", "game", "logger", "calls", "forms") if g.get(k)}, **({"trouble": trouble} if trouble else {}),
                 **({"known": [_known(a, m, e, seen.get(e["id"]), how) for e, how in like]} if like else {}), "note": g.get("note", ""), "last": _when(g["last"]), "first": _when(g["first"]),
-                "extender_plugins": [{"file": d, "mod": mods.get(d.lower())} for d in g["extender_plugins"]], "plugins_named_most_often_first": named, "logs": g["logs"][:12],
+                **_crash_mods(a, m, g), "logs": g["logs"][:12],
                 "reading": "The mark holds for this build of the game and of the plugins. What stands on the stack was in use; it is not thereby the cause."
                 + (" What is known is an earlier finding: see that it fits here before you lean on it." if like else "")}
     keep = crash_keep(a.api)
@@ -498,6 +502,13 @@ def _script_mods(a, m) -> dict[str, str]:
     return out
 
 
+def _script_owners(a, m, got: dict) -> dict:
+    mods = _script_mods(a, m)
+    for g in got["groups"]:
+        g["mod"] = mods.get(g["script"].lower().rpartition(":")[2], "") or "no loose script of that name in an enabled mod" if g["script"] else ""
+    return got
+
+
 def game_logs(a, args: dict) -> object:
     m = a.api._need()
     inst, do = m.instance, args["do"]
@@ -510,11 +521,7 @@ def game_logs(a, args: dict) -> object:
         row = next((r for r in rows if r["id"].lower() == args["log"].lower()), None) if args.get("log") else (rows[0] if rows else None)
         if row is None:
             raise ToolError("there is no Papyrus log. The game writes one only with bEnableLogging=1 under [Papyrus] in Skyrim.ini")
-        got = gamelogs.papyrus(row["path"], _limit(args, 40, 150))
-        mods = _script_mods(a, m)
-        for g in got["groups"]:
-            g["mod"] = mods.get(g["script"].lower().rpartition(":")[2], "") or "no loose script of that name in an enabled mod" if g["script"] else ""
-        return {"log": row["id"], "when": _when(row["when"]), **got}
+        return {"log": row["id"], "when": _when(row["when"]), **_script_owners(a, m, gamelogs.papyrus(row["path"], _limit(args, 40, 150)))}
     row = gamelogs.find(inst, args.get("log", ""))
     if row is None or row["kind"] == "crash":
         raise ToolError("there is no such log: list them first" + ("; a crash log is read with the tool crashes" if row else ""))
@@ -585,6 +592,72 @@ LISTS = ("modlist.txt", "plugins.txt", "loadorder.txt")
 PICKED = 400                                # logs one call takes
 
 
+# --- the files the owner gives (MT127) ------------------------------------------------------------------------------
+
+def given_text(a, name: object, inside: str = "") -> tuple[str, bool, dict | None]:
+    """A given file's text, whether its beginning was left out for its size, and, where it is a crash log, what is read in
+    it. Of a crash log the part that describes the PC is left out. The last one is kept: it is read window by window."""
+    path = a.given.path(name)
+    st = path.stat()
+    key = (str(path), st.st_size, st.st_mtime_ns, inside)
+    hit = a.memo.get("given")
+    if hit is None or hit[0] != key:
+        text, cut = a.given.body(path.name, inside)
+        crash = crashlogs.parse(text)
+        if crash is not None or gamelogs.CRASH_NAME.match((inside or path.name).replace("\\", "/").rpartition("/")[2]):
+            text = crashlogs.without_machine(text)
+        hit = a.memo["given"] = (key, (text, cut, crash))
+    return hit[1]
+
+
+def given_files(a, args: dict) -> object:
+    do, name, inside = args["do"], args.get("file", ""), args.get("inside", "")
+    if do == "list" and not name:
+        rows = a.given.rows()
+        return {"files": ["%s | %s | %s" % (r["name"], _when(r["when"]), _size(r["size"])) for r in rows], "reading": "name | when it was given | size; newest first",
+                **({} if rows else {"note": "the owner has given no file here"})}
+    if not name:
+        raise ToolError("“file” is needed: which one")
+    if name.casefold().startswith("given/"):                # as make_files calls it
+        name = name[6:]
+    if do == "list":
+        find = args.get("find", "").lower()
+        held = a.given.look(name).get("holds")
+        if held is None:
+            raise ToolError("“%s” is no archive: read it" % name[:80])
+        held = [x for x in a.given.holds(name) if find in x["name"].lower()]
+        most = _limit(args, 200, 1000)
+        return {"archive": name, "holds": ["%s | %s" % (x["name"], _size(x["size"])) for x in held[:most]], "found": len(held)}
+    text, cut, crash = given_text(a, name, inside)
+    what = "“%s” in “%s”" % (inside, name) if inside else "“%s”" % name
+    left = " (its beginning was left out for its size)" if cut else ""
+    if do == "read":
+        more = "\nThis is a crash log: do=crash takes it apart." if crash is not None and not args.get("find") and args.get("start", 1) <= 1 else ""
+        return "%s, given by the owner%s\n%s%s" % (what, left, _window(text, args), more)
+    m = a.api._need()
+    if do == "papyrus":
+        got = gamelogs.papyrus_of(text, cut, _limit(args, 40, 150))
+        if not got["groups"]:
+            raise ToolError("no error or warning of Papyrus was found in %s: read it" % what)
+        return {"log": what, **_script_owners(a, m, got)}
+    if crash is None:
+        raise ToolError("no crash was found in %s: read it" % what)
+    g = {"crash": crashlogs.mark(crash), "exception": crash["code"], "at": crash["at"], "game": crash["game"], "logger": crash["logger"], "calls": crash["calls"][:12], "forms": crash["forms"],
+         "extender_plugins": crashlogs.suspects(crash), "plugins_named": crash["plugins"]}
+    own = crashlogs.groups(m.instance, crash_keep(a.api), memo=a.memo)["crashes"]
+    try:
+        like, trouble = knowncrashes.matches(crash, knowncrashes.entries())[:3], ""
+        seen = knowncrashes.seen([e for e, _how in like], own)
+    except knowncrashes.Refused as e:
+        like, trouble, seen = [], str(e), {}
+    same = next((x for x in own if x["crash"] == g["crash"]), None)
+    return {"log": what, **{k: v for k, v in g.items() if v and k not in ("extender_plugins", "plugins_named")}, **({"trouble": trouble} if trouble else {}),
+            **({"known": [_known(a, m, e, seen.get(e["id"]), how) for e, how in like]} if like else {}), **_crash_mods(a, m, g),
+            "in_this_modlists_own_crash_logs": {"times": same["times"], "last": _when(same["last"]), **({"state": same["state"]} if same["state"] else {})} if same else "not among them",
+            "reading": "The mods are those of this modlist as it is now: a log from another PC or an earlier time can mean others, and a file with no mod here says that it may. "
+                       "What stands on the stack was in use; it is not thereby the cause."}
+
+
 def _file_name(a, name: object) -> str:
     """A name for a file or for a place in an archive, without the owner's name in it."""
     return re.sub(r"<([\w ]+)>", r"\1", a.clean().text(name)) if isinstance(name, str) else ""
@@ -606,6 +679,7 @@ def _sources(a) -> list[dict]:
         path = inst.profiles_dir / inst.profile / name
         if path.is_file():
             out.append({"id": "modlist/" + name, "when": path.stat().st_mtime, "read": functools.partial(text, path)})
+    out += [{"id": "given/" + r["name"], "when": r["when"], "read": lambda n=r["name"]: given_text(a, n)[0]} for r in a.given.rows() if not a.given.packed(r["name"])]
     return out
 
 
@@ -849,6 +923,6 @@ def modtrap_code(a, args: dict) -> object:
 
 
 HANDLERS = {"status": status, "log": log, "modlist": modlist, "mod_check": mod_check, "files": files, "records": records, "crashes": crashes, "game_logs": game_logs, "skse_plugins": skse_plugins,
-            "saves": saves_tool, "updates": updates, "notes": notes, "make_files": make_files, "ask_to_do": ask_to_do, "modtrap_code": modtrap_code}
+            "saves": saves_tool, "updates": updates, "notes": notes, "given_files": given_files, "make_files": make_files, "ask_to_do": ask_to_do, "modtrap_code": modtrap_code}
 
-__all__ = ["HANDLERS", "notes_file", "notes_text"]
+__all__ = ["HANDLERS", "given_text", "notes_file", "notes_text"]

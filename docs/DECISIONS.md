@@ -155,7 +155,8 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   MT124 (what a report on the owner's modlist showed: the check of ModTrap's own mod, files for another version of the game).
   MT125 (files that Claude makes in the Chat: texts, logs, .zip and .7z, for the owner to save).
   MT126 (a mod updated by hand keeps its source; a file is known by its name and records, never by its size alone).
-- **Open.** MT117 (what of Concord is still to come: the look-ups at Nexus next), MT118 (the owner's own Claude Code window can reach more than the Chat tab). Followed meanwhile, for the owner to confirm: MT12 (no
+- **2026-12-26.** MT127 (files the owner gives Claude in the Chat: texts, and .zip and .7z of them).
+- **Open.** MT128 (pictures for Claude too). MT117 (what of Concord is still to come: the look-ups at Nexus next), MT118 (the owner's own Claude Code window can reach more than the Chat tab). Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
 
 ## MT1
@@ -3485,3 +3486,32 @@ from 1.7.0 to 1.8.0, and its source link disappeared."
   byte, was enough. In the owner's downloads folder an unrelated archive had the same size and was installed as an update.
 - **A mod made from a wrong file is named**, on Home and in the Updates list, with what to do. ModTrap takes nothing out by
   itself: the uninstall stays the owner's press.
+
+## MT127
+
+**Files the owner gives Claude in the Chat** · *2026-12-26 · From the owner's message*
+
+The owner, with a picture of the Installer tool saying of a crash log that it is no archive: "when I try to drop a file in chat to
+share modtrap snaps me to this page. fix it please, I want to be able to share files that Claude code can work with (such as text
+files for crash log analysis)."
+
+**Built** (DESIGN§75, WHY§193; the choices are ModTrap's, and the owner may overrule any of them):
+
+- **What is dropped on the Chat page is for Claude**, whatever it is: also a mod's archive, which is installed from every other
+  page as before. The modlist's own folder still opens the modlist. There is an "Add files" button too, and a file can be pasted.
+- **It goes with the next message**, and stands above the box until then, to be looked at or taken off. Nothing is sent at the drop.
+- **Any text, whatever its ending**, and .zip and .7z archives, read without being unpacked. What a file is, its bytes say. The
+  rest is refused with a word on what to do instead. Up to 200 MB a file, 20 files a message, 512 MB in all.
+- **A crash log is taken apart as the modlist's own are**, held against this modlist, its crash logs and the known crashes.
+- **Cleaned like everything Claude reads** (MT114). "Look inside" shows the owner just what Claude gets. The copy ModTrap keeps is as
+  it came, stays with the session, is not in "Save this session", and is deleted by the owner beside the talk.
+
+## MT128
+
+**Open: pictures for Claude too?** · *2026-12-26*
+
+A screenshot of an error or of something wrong in the game says at once what is hard to write. But the rules that take private
+parts out of texts cannot see into a picture: a name, a path, or another window in it would go to Anthropic as it is.
+
+**Recommended:** yes, with one step more: the picture is shown large first, with the words that nothing in it is taken out, and goes
+only at a press of its own. Until this is decided a picture is refused, and the page says so.

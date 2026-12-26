@@ -39,6 +39,11 @@ Cited as `file:line` under `src/`. Read only; nothing copied.
 - **FACT (same source).** `loadorder.txt` has every plugin, one a line, in load order, in UTF-8
   (`src/gamebryo/gamebryogameplugins.cpp:87-116`). MO2 reads the order from whichever of the two files is newer
   (`:39-61`; `creationgameplugins.cpp:22-37`).
+  *Corrected 2026-12-26 (same source and lines, read again):* not "whichever is newer". Newer means written since MO2 last read or
+  wrote the lists itself, and at its start it has read nothing yet: then `loadorder.txt` gives the order. `plugins.txt` gives it
+  only at a refresh while MO2 runs, where it was written since and `loadorder.txt` was not.
+- **FACT (an owner's profile, 2026-12-26).** Skyrim writes `plugins.txt` too. Its first line is then "# This file is used by Skyrim to
+  keep track of your downloaded content.", and the inactive plugins stand first, before all active ones.
 - **FACT.** At a refresh MO2 empties its plugin list and builds it again from the plugin files then present in the
   virtual folder, so a disabled mod's plugins are no longer in it; a plugin it has not placed yet starts with no
   place (`pluginlist.cpp:211-294`). The saved lists are then read for the order and the active marks.

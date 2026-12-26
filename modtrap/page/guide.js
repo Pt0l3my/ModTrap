@@ -10,6 +10,7 @@ const guide = { on: "start", tops: {}, words: {}, d: null, setup: null, busy: fa
 const GUIDE_PLACES = {
   open: ["", "#list-btn, #drop"], mo2: ["", "#s-mo2"], scan: ["", "#scan-list"], rescan: ["", "#rescan"], sessions: ["", "#session-btn"], version: ["", "#version"],
   chatOn: ["chat", "#chat-on, #chat-state"], chatAsk: ["chat", "#chat-first-list, #chat-input", "Switch Claude Code on first: step 4."],
+  chatAdd: ["chat", "#chat-add, #chat-input", "Switch Claude Code on first: step 4."],
   chatAsks: ["chat", ".chat-ask", "Nothing waits for your answer now. What Claude asks for shows above the box you write in."], chatSide: ["chat", "#chat-side"],
   chatFiles: ["chat", ".chat-files, #chat-side details:has(.chat-file)", "Claude has made no file for this modlist yet: ask it for one."],
   chatModel: ["chat", "#chat-model-box", "Switch Claude Code on first: step 4."],
@@ -250,6 +251,9 @@ const GUIDES = [
       { title: "Use it", from: 5, steps: [
         { done: "talked", go: "chatAsk", name: "Ask your first question", text: "Press one of the questions on [Chat](chatAsk), or write your own below and press Enter. Shift and Enter begin a new line. Small lines show what Claude looks at while it works; {Stop} ends an answer.",
           mini: ["chat", [["row", 44, "What is ModTrap doing right now?", { on: true, sel: true }], ["row", 61, "Read my crash logs: what is behind…", { sel: true }], ["row", 78, "Which SKSE plugins did not load?", { sel: true }], ["box", 54, 134, 186, "Write to Claude…"], ["btn", 246, 134, "Send", false, true]]] },
+        { go: "chatAdd", name: "Give it a file of your own", text: "Drop a file anywhere on [Chat](chatAdd), or press {Add files}: a crash log someone sent you, a settings file, any text, or a .zip or .7z of them. It stands above the box until you send your message. A crash log is held against your own modlist and your known crashes.",
+          more: ["What Claude reads of it goes to Anthropic, cleaned first as everything else is. Press the file's name to see just what Claude gets to read. The rules know your name and folders; in a log from someone else, their name can stay.", "Pictures, plugins and saves are not taken: write what a picture shows, and ask about plugins and saves by name. To install a mod, drop it on the Installer tool instead."],
+          mini: ["chat", [["row", 110, "crash-2026-12-26.log", { x: 54, to: 170, on: true, sel: true }], ["btn", 54, 134, "Add files"], ["box", 114, 134, 126, "What is behind this crash?"], ["btn", 246, 134, "Send", false, true]]] },
         { go: "chatAsks", name: "Allow or refuse what it wants to do", text: "Reading needs no word from you. Before anything is changed, started or asked of a site, a card shows exactly what would happen, with {Allow} and {Refuse}. Nothing is done until you press.",
           mini: ["chat", [["say", 56, 50, "Claude: “I can disable it for you.”", "gm-text"], ["card", 54, 60, 228, 62, "Disable “Example Mod”?", ["Its plugin is needed by 2 others."], "warn"], ["btn", 62, 102, "Allow", true, true], ["btn", 110, 102, "Refuse", true], ["box", 54, 134, 228, "Write to Claude…"]]] },
         { go: "chatFiles", name: "Have files made, and save them", text: "Ask for a report, a list, or logs packed for a mod's author. Claude writes text files (.md, .txt, .log and the like), copies logs, packs them into a .zip or .7z, and puts them in the talk: {Look inside} shows what is in them, {Save} puts one in your browser's downloads.",

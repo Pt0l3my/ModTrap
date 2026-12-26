@@ -1,6 +1,6 @@
 // The Chat tab (MT111, DESIGN§63): the owner's own Claude Code, with ModTrap's tools. Shares app.js's helpers.
 // Everything Claude, a mod or a log says is put on the page as text, never as markup.
-const chat = { rev: 0, epoch: null, rows: new Map(), d: null, timer: 0, busy: false, asksText: "", sideText: "", waited: 0, sending: false, opened: new Set(), files: new Map(), filesText: "", known: null, seen: null, knownMark: null };
+const chat = { rev: 0, epoch: null, rows: new Map(), d: null, timer: 0, busy: false, asksText: "", sideText: "", waited: 0, sending: false, opened: new Set(), files: new Map(), filesText: "", give: [], known: null, seen: null, knownMark: null };
 const CHAT_WARNINGS = 12, CHAT_LINES = 40;                         // of an ask, what is shown at once
 const CHAT_FIRST = [
   "What is ModTrap doing right now, and is anything wrong with this modlist?",
@@ -97,15 +97,18 @@ function chatRow(r) {
   if (r.who === "note") return el("div", { class: "chat-note" + (r.bad ? " bad" : ""), text: r.text });
   const mine = r.who === "you";
   return el("div", { class: "chat-said " + (mine ? "you" : "claude") }, el("div", { class: "chat-who", text: (mine ? "You" : "Claude") + (r.t ? " · " + r.t : "") }),
-    el("div", { class: "chat-text" }, ...(mine ? [el("p", { class: "chat-plain", text: r.text })] : chatMarkdown(r.text))),
+    r.text ? el("div", { class: "chat-text" }, ...(mine ? [el("p", { class: "chat-plain", text: r.text })] : chatMarkdown(r.text))) : null,
+    mine && r.files ? el("div", { class: "chat-with" }, ...r.files.map((f) => chatFile(f, false, true))) : null,
     mine && r.sent ? el("details", { class: "chat-sent" }, el("summary", { text: "Private parts were taken out before it was sent" }), el("p", { class: "chat-plain", text: r.sent })) : null);
 }
 
 // --- the files Claude made (MT125) -------------------------------------------------------------------------------------------
 const fileSize = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
-// One file as it is now, on the card in the talk (as it was when it was shared: f) and in the list beside it.
-function chatFile(f, listed) {
-  const now = ((chat.d || {}).files || []).find((x) => x.name === f.name), kind = f.name.split(".").pop();
+const fileKind = (name) => { const e = name.includes(".") ? name.split(".").pop() : ""; return e && e.length <= 6 ? e : "text"; };
+// One file as it is now, on the card in the talk (as it was when it was shared: f) and in the list beside it. `given`: it
+// is one the owner gave Claude (MT127), which they have themselves; so there is nothing to save.
+function chatFile(f, listed, given) {
+  const now = ((chat.d || {})[given ? "given" : "files"] || []).find((x) => x.name === f.name), kind = fileKind(f.name);
   const row = el("div", { class: "chat-file" + (now ? "" : " gone") }, el("span", { class: "chat-kind", "aria-hidden": "true", text: kind }),
     el("span", { class: "chat-name" }, el("span", { text: f.name }), el("span", { class: "dim small", text: !now ? "deleted since" : fileSize(now.size) + (!listed && now.when !== f.when ? ", written again since it was shared" : "") })));
   if (!now) return row;
@@ -115,13 +118,13 @@ function chatFile(f, listed) {
     try { await fetchFile("/api/chat/file?name=" + encodeURIComponent(f.name), f.name); toast(f.name + " is in your browser's downloads."); } catch (e) { toast(e.message); }
     save.disabled = false;
   });
-  look.addEventListener("click", () => chatFileLook(f.name));
-  row.append(look, save);
+  look.addEventListener("click", () => chatFileLook(f.name, given));
+  row.append(...(given ? [look] : [look, save]));
   if (listed) {
     const drop = el("button", { type: "button", text: "Delete", "aria-label": "Delete " + f.name });
     drop.addEventListener("click", async () => {
-      if (!await confirmBox("Delete “" + f.name + "”, which Claude made? A copy you saved stays.", "Delete it", "Keep it")) return;
-      try { await api("/api/chat/files/delete", { name: f.name }); } catch (e) { toast(e.message); }
+      if (!await confirmBox(given ? "Delete ModTrap's copy of “" + f.name + "”, which you gave Claude? Your own file stays where it is. Claude can no longer read it." : "Delete “" + f.name + "”, which Claude made? A copy you saved stays.", "Delete it", "Keep it")) return;
+      try { await api("/api/chat/files/delete", { name: f.name, given: !!given }); } catch (e) { toast(e.message); }
       chatPoll();
     });
     row.append(drop);
@@ -131,42 +134,107 @@ function chatFile(f, listed) {
 const chatFileText = (name, d) => [/\.md$/i.test(name) ? el("div", { class: "chat-text chat-look" }, ...chatMarkdown(d.text)) : el("pre", { class: "terminal chat-look", text: d.text || "(empty)" }),
   d.cut ? el("p", { class: "dim", text: "This is its beginning: save it to have all of it." }) : el("div", { class: "actions" }, copyButton(d.text, "The text is"))];
 // One file of an archive, unpacked for the page when it is opened.
-function chatFileInside(name, x) {
+function chatFileInside(name, x, given) {
   const box = el("details", {}, el("summary", {}, el("span", { class: "mono", text: x.name }), " ", el("span", { class: "dim small", text: fileSize(x.size) })));
   let asked = false;
   box.addEventListener("toggle", async () => {
     if (!box.open || asked) return;
     asked = true;
-    try { box.append(...chatFileText(x.name, await api("/api/chat/files/look", { name, inside: x.name }))); } catch (e) { box.append(el("p", { class: "would-needs", text: e.message })); }
+    try { box.append(...chatFileText(x.name, await api("/api/chat/files/look", { name, inside: x.name, given: !!given }))); } catch (e) { box.append(el("p", { class: "would-needs", text: e.message })); }
   });
   return box;
 }
-async function chatFileLook(name) {
+async function chatFileLook(name, given) {
   try {
-    const d = await api("/api/chat/files/look", { name });
+    const d = await api("/api/chat/files/look", { name, given: !!given });
     const nodes = d.holds
-      ? [el("p", { class: "dim", text: plural(d.in_all, "file") + " in it, " + fileSize(d.size) + " packed. Press one to read it." }), el("div", { class: "chat-holds" }, ...d.holds.map((x) => chatFileInside(d.name, x))),
+      ? [el("p", { class: "dim", text: plural(d.in_all, "file") + " in it, " + fileSize(d.size) + " packed. Press one to read it." }), el("div", { class: "chat-holds" }, ...d.holds.map((x) => chatFileInside(d.name, x, given))),
         d.in_all > d.holds.length ? el("p", { class: "dim", text: "And " + (d.in_all - d.holds.length) + " more." }) : null]
       : chatFileText(d.name, d);
+    if (given) nodes.unshift(el("p", { class: "dim", text: "This is what Claude gets to read: private parts are taken out by rules, and of a crash log the part that describes your PC." }));
     await modalBox(d.name, { yes: "Close", only: true, inner: true, nodes: nodes.filter(Boolean), wide: true });
   } catch (e) { toast(e.message); }
 }
-function chatFilesSide(d) {
-  if (!d.files.length) return null;
-  const box = el("details", { class: "chat-more" }, el("summary", { text: "Files Claude made: " + d.files.length }), ...d.files.map((f) => chatFile(f, true)),
-    el("p", { class: "dim small", text: "They stay in ModTrap's own folder, with this modlist, until you delete them. Your folders, your Windows name, addresses and keys were taken out by rules, and rules can miss one: look through a file before you send it to anyone." }));
-  if (d.files.length > 1) {
+function chatFilesSide(files, given) {
+  if (!files.length) return null;
+  const what = given ? "given" : "files";
+  const box = el("details", { class: "chat-more" }, el("summary", { text: (given ? "Files you gave Claude: " : "Files Claude made: ") + files.length }), ...files.map((f) => chatFile(f, true, given)),
+    el("p", { class: "dim small", text: given ? "These are ModTrap's copies, kept with this modlist until you delete them. Claude can read them in a new chat too." : "They stay in ModTrap's own folder, with this modlist, until you delete them. Your folders, your Windows name, addresses and keys were taken out by rules, and rules can miss one: look through a file before you send it to anyone." }));
+  if (files.length > 1) {
     const all = el("button", { type: "button", text: "Delete all of them" });
     all.addEventListener("click", async () => {
-      if (!await confirmBox("Delete all " + d.files.length + " files Claude made for this modlist? Copies you saved stay.", "Delete them", "Keep them")) return;
-      try { await api("/api/chat/files/delete", { all: true }); } catch (e) { toast(e.message); }
+      if (!await confirmBox(given ? "Delete ModTrap's copies of all " + files.length + " files you gave Claude for this modlist? Your own files stay where they are." : "Delete all " + files.length + " files Claude made for this modlist? Copies you saved stay.", "Delete them", "Keep them")) return;
+      try { await api("/api/chat/files/delete", { all: true, given: !!given }); } catch (e) { toast(e.message); }
       chatPoll();
     });
     box.append(el("div", { class: "actions chat-wrap" }, all));
   }
-  box.open = chat.opened.has("files");
-  box.addEventListener("toggle", () => { if (box.open) chat.opened.add("files"); else chat.opened.delete("files"); });
+  box.open = chat.opened.has(what);
+  box.addEventListener("toggle", () => { if (box.open) chat.opened.add(what); else chat.opened.delete(what); });
   return box;
+}
+
+// --- the files the owner gives (MT127): dropped anywhere on this page, pasted, or picked ---------------------------------------
+const GIVE_MOST = 200 * 1024 * 1024, GIVE_WITH = 20;               // as shelf.py and chat.py have them
+function chatGive(files) {
+  if (!(state.settings || {}).agent_on) { toast("Switch Claude Code on here first, then give it the file again. To install a mod, drop it on the Installer tool."); return; }
+  if (chat.give.length + files.length > GIVE_WITH) toast("At most " + GIVE_WITH + " files go with one message. Pack many into a .zip or .7z: Claude can read inside it.");
+  for (const f of files.slice(0, Math.max(0, GIVE_WITH - chat.give.length))) {
+    const g = { name: f.name, size: f.size, state: "sending", pct: 0, why: "", fresh: false, x: null };
+    chat.give.push(g);
+    const failed = (why) => { g.state = "failed"; g.why = why.replace("“" + g.name.slice(0, 80) + "” ", "it "); chatGiven(); };
+    if (!f.size) { failed("it is empty"); continue; }
+    if (f.size > GIVE_MOST) { failed("it is larger than " + fileSize(GIVE_MOST) + ", the most Claude can be given in one file"); continue; }
+    const x = g.x = new XMLHttpRequest();
+    x.open("POST", "/api/chat/give?name=" + encodeURIComponent(f.name));
+    x.setRequestHeader("X-ModTrap-Token", TOKEN);
+    x.setRequestHeader("Content-Type", "application/octet-stream");
+    x.upload.onprogress = (ev) => { const pct = ev.lengthComputable ? Math.floor(100 * ev.loaded / ev.total) : 0; if (pct !== g.pct) { g.pct = pct; chatGiven(); } };
+    x.onload = () => {
+      let d = {};
+      try { d = JSON.parse(x.responseText); } catch (e) { /* no answer to read */ }
+      if (x.status !== 200) return failed(d.error || "it was not accepted (" + x.status + ")");
+      if (chat.give.some((o) => o !== g && o.state === "ready" && o.name === d.name)) { chat.give = chat.give.filter((o) => o !== g); toast("“" + d.name + "” is with this message already."); }
+      Object.assign(g, { state: "ready", name: d.name, size: d.size, fresh: d.fresh });
+      chatGiven();
+      chatPoll();
+    };
+    x.onerror = () => failed("it did not reach ModTrap");
+    x.send(f);
+  }
+  chatGiven();
+  $("chat-input").focus();
+}
+// The files that go with the next message, above the box it is written in.
+function chatGiven() {
+  const box = $("chat-give");
+  box.hidden = !chat.give.length;
+  box.replaceChildren(...chat.give.map((g) => {
+    const off = el("button", { type: "button", class: "chat-off", text: "×", "aria-label": "Take " + g.name + " off this message", title: "Take it off this message" });
+    off.addEventListener("click", async () => {
+      chat.give = chat.give.filter((o) => o !== g);
+      if (g.state === "sending" && g.x) g.x.abort();
+      chatGiven();
+      if (g.state === "ready" && g.fresh) { try { await api("/api/chat/files/delete", { name: g.name, given: true }); } catch (e) { /* it stays in the list beside the talk */ } chatPoll(); }
+    });
+    const name = g.state === "ready" ? el("button", { type: "button", class: "link", text: g.name, title: "See what Claude gets to read" }) : el("span", { text: g.name });
+    if (g.state === "ready") name.addEventListener("click", () => chatFileLook(g.name, true));
+    return el("div", { class: "chat-chip" + (g.state === "failed" ? " bad" : "") }, el("span", { class: "chat-kind", "aria-hidden": "true", text: fileKind(g.name) }),
+      el("span", { class: "chat-name" }, name, el("span", { class: g.state === "failed" ? "chat-why small" : "dim small", text: g.state === "failed" ? "Not given: " + g.why + "." : g.state === "sending" ? "arriving, " + g.pct + "%" : fileSize(g.size) })), off);
+  }));
+  chatCanSend();
+}
+const chatCanSend = () => { $("chat-send").disabled = !(chat.d && chat.d.ready) || chat.sending || chat.give.some((g) => g.state === "sending"); };
+// What is dropped while this tab is open is for Claude. The modlist's own folder still opens the modlist, as everywhere.
+function chatDropped(ev) {
+  const dt = ev.dataTransfer, items = dt && dt.items ? Array.from(dt.items).filter((i) => i.kind === "file") : [];
+  const entries = items.map((i) => (i.webkitGetAsEntry ? i.webkitGetAsEntry() : null)), files = Array.from((dt && dt.files) || []);
+  const dirs = entries.filter((e) => e && e.isDirectory);
+  const singles = entries.some(Boolean) ? files.filter((f, i) => !(entries[i] && entries[i].isDirectory)) : files;
+  const folder = () => toast("A folder cannot be given to Claude: drop the files themselves, or pack the folder into a .zip or .7z.");
+  if (dirs.length === 1 && !singles.length) dirs[0].getFile("ModOrganizer.ini", {}, (fe) => fe.file((f) => giveIni(dirs[0].name, f), folder), folder);
+  else if (dirs.length) folder();
+  if (singles.length) chatGive(singles);
 }
 async function chatPoll() {
   if (chat.busy || state.quit) return;
@@ -179,6 +247,7 @@ async function chatPoll() {
       chat.epoch = d.epoch;
       chat.rows.clear();
       chat.files.clear();
+      if (chat.give.length) { chat.give = chat.give.filter((g) => g.state !== "ready" || d.given.some((x) => x.name === g.name)); chatGiven(); }
       $("chat-rows").replaceChildren();
     }
     chat.rev = d.rev;
@@ -198,9 +267,9 @@ function chatShow(d) {
     const e = chatRow(r), was = chat.rows.get(r.id);
     if (was) was.replaceWith(e); else box.append(e);
     chat.rows.set(r.id, e);
-    if (r.who === "file") chat.files.set(r.id, r);
+    if (r.files) chat.files.set(r.id, r);
   }
-  const files = JSON.stringify(d.files);
+  const files = JSON.stringify([d.files, d.given]);
   if (files !== chat.filesText) {                                   // a card tells what the file is now
     chat.filesText = files;
     for (const [id, r] of chat.files) { const e = chatRow(r); chat.rows.get(id).replaceWith(e); chat.rows.set(id, e); }
@@ -211,7 +280,7 @@ function chatShow(d) {
   $("chat-missing").hidden = !d.on || d.ready;
   $("chat-missing-why").textContent = d.why || "";
   $("chat-send").hidden = d.going;
-  $("chat-send").disabled = !d.ready || chat.sending;
+  chatCanSend();
   $("chat-stop").hidden = !d.going;
   const model = $("chat-model");
   if (!model.options.length) model.append(...d.models.map((m) => el("option", { value: m, text: m ? m[0].toUpperCase() + m.slice(1) : "Claude Code's own choice" })));
@@ -262,7 +331,7 @@ function chatAsks(d) {
 
 // --- beside the conversation: a change to ModTrap, Claude's memory, the owner's own window -----------------------------------
 function chatSide(d) {
-  const text = JSON.stringify([d.on, d.workshop, d.notes, d.package, d.going, d.known, d.files]);
+  const text = JSON.stringify([d.on, d.workshop, d.notes, d.package, d.going, d.known, d.files, d.given]);
   if (text === chat.sideText) return;
   chat.sideText = text;
   const parts = [], w = d.workshop;
@@ -291,9 +360,9 @@ function chatSide(d) {
       el("div", { class: "actions chat-wrap" }, see, copy, d.package ? put : null, drop),
       d.package ? null : el("p", { class: "dim small", text: "This ModTrap runs from its source folder, so the change is copied and applied there." })));
   }
-  parts.push(chatFilesSide(d));
+  parts.push(chatFilesSide(d.given, true), chatFilesSide(d.files, false));
   parts.push(el("details", { class: "chat-more" }, el("summary", { text: "What Claude can see and do here" }),
-    el("ul", {}, el("li", { text: "It reads, through ModTrap: the modlist, its plugins and records, settings files of mods, ModTrap's log and history, Skyrim's crash, SKSE and Papyrus logs, MO2's logs, and which plugins your saves need." }),
+    el("ul", {}, el("li", { text: "It reads, through ModTrap: the modlist, its plugins and records, settings files of mods, ModTrap's log and history, Skyrim's crash, SKSE and Papyrus logs, MO2's logs, and which plugins your saves need. And the files you give it: drop them on this page." }),
       el("li", { text: "Your folders' paths, your Windows name, this PC's name, e-mail and internet addresses, keys and passwords are taken out before anything is given to it, and out of what you write. Names of mods and plugins stay, but for your own name in them. Rules do this: they catch the usual forms, not every one there could be." }),
       el("li", { text: "It changes nothing by itself. Enabling, moving, undoing, a dry run or an update check are shown here first and wait for your Allow." }),
       el("li", { text: "It writes three things of ModTrap's own, all shown here: files it makes for you (reports, copies of logs, .zip and .7z archives of them), what it keeps in mind about this modlist, and the known crashes. None of them is sent anywhere." }),
@@ -409,11 +478,14 @@ function chatAsk(text) {
   if ((state.settings || {}).agent_on) box.focus(); else toast("Switch Claude Code on here first. Your question is written already, for you to send.");
 }
 async function chatSend(text) {
-  if (chat.sending || !text.trim()) return;
+  const with_ = chat.give.filter((g) => g.state === "ready").map((g) => g.name);
+  if (chat.sending || !text.trim() && !with_.length) return;
+  if (chat.give.some((g) => g.state === "sending")) { toast("A file is still arriving: send it in a moment."); return; }
   chat.sending = true;
-  $("chat-send").disabled = true;
-  try { await api("/api/chat/send", { text }); $("chat-input").value = ""; $("chat-rows").scrollTop = $("chat-rows").scrollHeight; } catch (e) { toast(e.message); }
+  chatCanSend();
+  try { await api("/api/chat/send", { text, files: with_ }); $("chat-input").value = ""; chat.give = []; $("chat-rows").scrollTop = $("chat-rows").scrollHeight; } catch (e) { toast(e.message); }
   chat.sending = false;
+  chatGiven();
   chatPoll();
 }
 async function chatSwitch(on) {
@@ -422,6 +494,9 @@ async function chatSwitch(on) {
 }
 $("chat-form").addEventListener("submit", (ev) => { ev.preventDefault(); if (!(chat.d && chat.d.going)) chatSend($("chat-input").value); });
 $("chat-input").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); $("chat-form").requestSubmit(); } });
+$("chat-input").addEventListener("paste", (ev) => { const files = Array.from((ev.clipboardData && ev.clipboardData.files) || []); if (files.length) { ev.preventDefault(); chatGive(files); } });
+$("chat-add").addEventListener("click", () => $("chat-pick").click());
+$("chat-pick").addEventListener("change", (ev) => { const files = Array.from(ev.target.files || []); ev.target.value = ""; if (files.length) chatGive(files); });
 $("chat-stop").addEventListener("click", async () => { try { await api("/api/chat/stop", {}); } catch (e) { toast(e.message); } chatPoll(); });
 $("chat-new").addEventListener("click", async () => {
   if (chat.rows.size && !await confirmBox("Begin a new chat? This one is no longer shown. What Claude keeps in mind about the modlist stays.", "New chat", "Go on with this one")) return;

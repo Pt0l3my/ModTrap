@@ -28,6 +28,7 @@ log = logbook.get("chat")
 MODELS = ("", "opus", "sonnet", "haiku")            # Claude Code's own short names; "" is what it uses by itself
 KEPT = 400                                          # rows of a chat kept
 SAID_MOST = 20_000
+GIVEN_WITH = 20                                     # files that go with one message
 SILENT_MOST = 30 * 60.0                             # an answer with no word for so long is ended (an ask waits 15 minutes)
 # What the User guide shows and the owner types or opens themself (Anthropic's own pages, read 2026-12-24: MT123). The page
 # holds no address of the web, so these are handed to it.
@@ -221,14 +222,14 @@ class Chat:
         out["package"] = self.api._self_root() is not None
         out["notes"] = agenttools.notes_text(self.api) if on else ""
         out["known"] = knowncrashes.brief()
-        out["files"] = self.agent.shelf.rows()
+        out["files"], out["given"] = self.agent.shelf.rows(), self.agent.given.rows()
         return out
 
     def do(self, what: str, body: dict) -> tuple[dict, object]:
         """The page's own presses. (the answer, what to do after it is sent)"""
         after = None
         if what == "send":
-            self.send(body.get("text"))
+            self.send(body.get("text"), body.get("files"))
         elif what == "stop":
             self.stop()
         elif what == "new":
@@ -265,17 +266,64 @@ class Chat:
         return self.brief(), after
 
     def files(self, what: str, body: dict) -> dict:
-        """The files Claude made, for the page (MT125): one looked at, one deleted, or all of them."""
+        """The files of the chat, for the page: those Claude made (MT125), or those given to it (MT127, `given`). One looked
+        at, one deleted, or all of them."""
+        given = body.get("given") is True
+        here, words = (self.agent.given, "given to Claude") if given else (self.agent.shelf, "Claude made")
         try:
             if what == "files/look":
-                return self.agent.shelf.look(body.get("name"), body.get("inside"))
+                return self._look(body.get("name"), body.get("inside")) if given else here.look(body.get("name"), body.get("inside"))
             if body.get("all") is True:
-                log.info("the owner deleted the files Claude made: %d", self.agent.shelf.forget_all())
+                log.info("the owner deleted the files %s: %d", words, here.forget_all())
             else:
-                log.info("the owner deleted a file Claude made: %s", self.agent.shelf.forget(body.get("name")))
+                log.info("the owner deleted a file %s: %s", words, here.forget(body.get("name")))
         except shelf.Refused as e:
             raise Bad(str(e)) from None
         return self.brief()
+
+    def _look(self, name: object, inside: object) -> dict:
+        """A given file as Claude gets to read it: with the private parts taken out."""
+        path = self.agent.given.path(name)
+        inside = inside if isinstance(inside, str) else ""
+        if self.agent.given.packed(path.name) and not inside:
+            return self.agent.given.look(path.name)
+        text, cut, _crash = agenttools.given_text(self.agent, path.name, inside)
+        return {"name": path.name, "size": path.stat().st_size, "text": self.agent.clean().text(text[:shelf.SHOWN]), "cut": cut or len(text) > shelf.SHOWN}
+
+    def give(self, name: str, length: int, stream) -> dict:
+        """A file the owner drops on the chat, as its bytes (MT127). It is only kept: Claude is told of it with the message
+        it goes with, and reads it with a tool of ModTrap's."""
+        if not self.agent.on():
+            raise Bad("Claude Code is not switched on here yet")
+        try:
+            got = self.agent.given.take(name, length, stream)
+        except shelf.Refused as e:
+            raise Bad(str(e)) from None
+        log.info("the owner gave Claude a file: %s (%s bytes)", got["name"], format(got["size"], ","))
+        return got
+
+    def _given(self, names: object) -> list[dict]:
+        """The files that go with a message, among those that are there."""
+        if names is None:
+            return []
+        if not isinstance(names, list) or len(names) > GIVEN_WITH:
+            raise Bad("at most %d files go with one message" % GIVEN_WITH)
+        there = {r["name"]: r for r in self.agent.given.rows()}
+        for n in names:
+            if not isinstance(n, str) or n not in there:
+                raise Bad("“%s” is no longer among the files given to Claude: take it off, or give it again" % str(n)[:80])
+        return [there[n] for n in dict.fromkeys(names)]
+
+    def _told_of(self, files: list[dict]) -> str:
+        """What Claude is told of the files that go with a message. The names are the owner's words, so they are cleaned too."""
+        given, lines = self.agent.given, []
+        for r in files:
+            try:
+                kind = "an archive of %d files" % len(given.holds(r["name"])) if given.packed(r["name"]) else "a text"
+            except (OSError, shelf.Refused, *shelf.UNREADABLE):
+                kind = "an archive"
+            lines.append("- “%s”: %s, %d KB" % (r["name"], kind, (r["size"] + 1023) // 1024))
+        return "[ModTrap: with this message the owner gave you %s, to be read with given_files:\n%s]" % ("a file" if len(files) == 1 else "%d files" % len(files), "\n".join(lines))
 
     def file(self, name: object) -> Path:
         """Where a file Claude made stands, for the server to hand to the page."""
@@ -351,8 +399,9 @@ class Chat:
             out += ["--resume", self.sid]
         return out
 
-    def send(self, text: object) -> None:
-        if not isinstance(text, str) or not text.strip():
+    def send(self, text: object, names: object = None) -> None:
+        files = self._given(names)
+        if not isinstance(text, str) or not text.strip() and not files:
             raise Bad("write something first")
         if len(text) > SAID_MOST:
             raise Bad("that is longer than one message can be (%d characters)" % SAID_MOST)
@@ -373,9 +422,12 @@ class Chat:
                 raise Bad("Claude Code could not be started: %s" % logbook.why(e)) from None
             self.proc, self.going, self._stopped = proc, True, False
             text = text.strip()
-            sent = self.agent.clean().text(text)
-            self._add("you", text, **({"sent": sent} if sent != text else {}))
-        log.info("a message was handed to Claude Code (%d characters)", len(text))
+            clean = self.agent.clean()
+            sent = clean.text(text)
+            self._add("you", text, **({"sent": sent} if sent != text else {}), **({"files": files} if files else {}))
+            if files:
+                sent = (sent + "\n\n" + clean.text(self._told_of(files))).strip()
+        log.info("a message was handed to Claude Code (%d characters%s)", len(text), ", %d file(s) with it" % len(files) if files else "")
         threading.Thread(target=self._run, args=(proc, sent), name="chat", daemon=True).start()
 
     def _run(self, proc: subprocess.Popen, text: str) -> None:

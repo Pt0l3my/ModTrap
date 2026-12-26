@@ -3751,7 +3751,7 @@ function fileOver(ev) {
   }
   placeLine(at ? at.tr : null, at && at.below);
   document.body.classList.toggle("dropping-at", !!at);
-  if (document.body.classList.contains("dragging") && state.status === "ready") $("drop-words").textContent = at ? "Let go to install the mod " + at.words
+  if (document.body.classList.contains("dragging") && state.status === "ready" && state.tab !== "chat") $("drop-words").textContent = at ? "Let go to install the mod " + at.words
     : "Drop a mod's archive here to add it, or another modlist's folder to open that";
   return at;
 }
@@ -6583,7 +6583,7 @@ async function dropMods(drops) {
         continue;
       }
       if (!file || !ARCHIVE_NAME.test(it.name)) {
-        notes.push({ name: it.name, bad: true, text: file ? "ModTrap takes in .zip, .7z and .rar archives, and mods MO2 has installed. This is neither." :
+        notes.push({ name: it.name, bad: true, text: file ? "ModTrap takes in .zip, .7z and .rar archives, and mods MO2 has installed. This is neither." + (/\.(log|txt|md|json|ini|toml|ya?ml|csv|xml)$/i.test(it.name) ? " To have Claude read it, drop it on the Chat page." : "") :
           "MO2 has no mod of this name. Drop the mod's archive (.zip, .7z or .rar) instead of a folder." });
         continue;
       }
@@ -8210,10 +8210,16 @@ let dragDepth = 0;
 const dragOn = (yes) => {
   if (!yes) zoneGlow(null);
   document.body.classList.toggle("dragging", yes);
-  $("drop-words").textContent = state.status === "ready" ? (state.tab === "bulk" ? "Drop the mods here: archives, or folders of them" : "Drop a mod's archive here to add it, or another modlist's folder to open that") : "Drop your modlist folder here";
+  $("drop-words").textContent = state.status === "ready" ? (state.tab === "chat" ? "Claude Code is switched off: switch it on below to give it files. Another modlist's folder opens that" : state.tab === "bulk" ? "Drop the mods here: archives, or folders of them" : "Drop a mod's archive here to add it, or another modlist's folder to open that") : "Drop your modlist folder here";
 };
 // A drag of the page's own (mods on the Transfer tab, MT89) is no file from outside: the page's drop zones stay out of it.
-document.addEventListener("dragenter", (e) => { if (xfer.dragging) return; e.preventDefault(); dragDepth++; dragOn(true); });
+document.addEventListener("dragenter", (e) => {
+  if (xfer.dragging) return;
+  if (state.tab === "chat" && !Array.from((e.dataTransfer && e.dataTransfer.types) || []).includes("Files")) return;      // words dragged there are only words
+  e.preventDefault();
+  dragDepth++;
+  dragOn(true);
+});
 document.addEventListener("dragover", (e) => {
   if (xfer.dragging) return;
   e.preventDefault();
@@ -8223,6 +8229,8 @@ document.addEventListener("dragover", (e) => {
 });
 document.addEventListener("dragleave", () => { if (xfer.dragging) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) { dragOn(false); fileOver(null); } });
 document.addEventListener("drop", (e) => {
+  const types = Array.from((e.dataTransfer && e.dataTransfer.types) || []);
+  if (state.tab === "chat" && !types.includes("Files") && e.target === $("chat-input")) { dragDepth = 0; dragOn(false); return; }      // words dragged into the message
   e.preventDefault();
   if (xfer.dragging || xfer.dropped) { xfer.dropped = false; return; }      // dropped beside the list it was for: nothing is done
   if (state.selfBox) {                                     // the box for ModTrap's own update is open: the file is for it
@@ -8241,6 +8249,7 @@ document.addEventListener("drop", (e) => {
   dragDepth = 0; dragOn(false);
   fileOver(null);
   if (at) dropAtPlace(e, at);
+  else if (state.tab === "chat" && state.status === "ready") chatDropped(e);          // for Claude to read (MT127), whatever it is
   else if (state.tab === "updates" && state.status === "ready") updatesDropped(e);
   else if (state.tab === "bulk" && state.status === "ready") bulkDropped(e); else dropped(e);
 });

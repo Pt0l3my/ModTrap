@@ -128,12 +128,17 @@ def text(path: Path, cap: int = READ_CAP) -> tuple[str, bool]:
         raw = f.read(cap)
     if cut:
         raw = raw[raw.find(b"\n") + 1:]
+    return decoded(raw), cut
+
+
+def decoded(raw: bytes) -> str:
+    """A text's bytes, in whichever of the usual encodings they are."""
     if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
-        return raw.decode("utf-16", "replace"), cut
+        return raw.decode("utf-16", "replace")
     try:
-        return raw.decode("utf-8-sig"), cut
+        return raw.decode("utf-8-sig")
     except UnicodeDecodeError:
-        return raw.decode("cp1252", "replace"), cut
+        return raw.decode("cp1252", "replace")
 
 
 def lines(path: Path, find_text: str = "", start: int | None = None, limit: int = 200) -> dict:
@@ -158,7 +163,11 @@ _FORM = re.compile(r"\b[0-9A-Fa-f]{8}\b")
 def papyrus(path: Path, limit: int = 40) -> dict:
     """The errors and warnings of a Papyrus log, grouped: the same message from the same script is one entry, with
     how often it came. The script named is the topmost one of the stack that follows the message."""
-    body, cut = text(path)
+    return papyrus_of(*text(path), limit)
+
+
+def papyrus_of(body: str, cut: bool, limit: int = 40) -> dict:
+    """`papyrus` for a log already read."""
     groups: dict[tuple[str, str], dict] = {}
     now, total = None, 0
     for raw in body.splitlines():
@@ -196,4 +205,4 @@ def _count(groups: dict, e: dict) -> None:
         groups[key] = dict(e, times=1)
 
 
-__all__ = ["documents", "find", "game_folder", "lines", "listing", "papyrus", "places", "text"]
+__all__ = ["decoded", "papyrus_of", "documents", "find", "game_folder", "lines", "listing", "papyrus", "places", "text"]

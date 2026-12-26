@@ -1,23 +1,34 @@
-"""The files Claude makes for the owner in the Chat (MT125, DESIGN§73): texts, copies of logs, and .zip or .7z archives of
-them. They stand in one folder of the session's own, in ModTrap's folder, until the owner deletes them.
+"""The files that go over the counter in the Chat, each way on a shelf of its own (one folder of the session's, in
+ModTrap's folder) until the owner deletes them.
+
+`Shelf` has what Claude makes for the owner (MT125, DESIGN§73): texts, copies of logs, and .zip or .7z archives of them.
 
 - A name is a bare file name with one of the endings below: never a path, never a kind of file that runs or that a
   browser would open as a page.
 - What is written here was cleaned before (agenttools.py): what is on the shelf can be shown to others.
 - Nothing here is ever sent anywhere: the page hands a file to the owner's browser at a press.
+
+`Given` has what the owner gives Claude to read (MT127, DESIGN§75): any text, and .zip or .7z archives.
+
+- It is kept as it came. What Claude reads of it is cleaned when it is read (agenttools.py), as with every other file.
+- What a file is, its bytes say, not its name. Nothing of it is run, unpacked to the disk or put into the modlist.
 """
 
 from __future__ import annotations
 
+import filecmp
+import lzma
 import os
 import re
+import secrets
 import threading
 import time
 import zipfile
+import zlib
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import BinaryIO, Callable, Iterable
 
-from . import logbook, paths, sevenz, sevenz_read
+from . import gamelogs, logbook, paths, sevenz, sevenz_read
 
 TEXTS = (".md", ".txt", ".log", ".csv", ".json", ".ini", ".toml", ".yaml", ".yml", ".xml", ".diff", ".patch")
 PACKED = (".zip", ".7z")
@@ -28,6 +39,11 @@ SHOWN = 300_000                         # characters of a text the page shows
 NAME_MOST = 120
 LISTED = 400                            # names an archive's contents are told by
 BLOCK = 1024 * 1024
+GIVEN_MOST = 200 * 1024 * 1024          # bytes of one file the owner gives
+SNIFF = 64 * 1024                       # of a file, the first bytes that say whether it is a text
+PICTURES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".tga", ".dds", ".heic", ".avif")
+_LEFT = re.compile(r"\.giving-[0-9a-f]+\.tmp")       # one that was still arriving when ModTrap ended
+UNREADABLE = (zipfile.BadZipFile, sevenz_read.Bad, sevenz_read.Unsupported, sevenz_read.Locked, zlib.error, lzma.LZMAError, EOFError, RuntimeError)   # the last: a password, a packing not known
 TRIES, TRY_AGAIN = 10, 0.15             # how often a file in use is tried again, and after how many seconds
 _WINDOWS = re.compile(r"(?i)(?:con|prn|aux|nul|com\d|lpt\d|conin\$|conout\$)(?:\.|$)")       # names Windows keeps for itself
 
@@ -36,14 +52,22 @@ class Refused(Exception):
     """It cannot be done; the text says why."""
 
 
-def fault(name: object, endings: tuple[str, ...] = TEXTS + PACKED) -> str:
-    """What is wrong with a file's name, or nothing."""
+def bare(name: object) -> str:
+    """What is wrong with a name as a bare file name of any kind, or nothing."""
     if not isinstance(name, str) or not name.strip():
         return "the file needs a name"
     if len(name) > NAME_MOST:
         return "a name is at most %d characters long" % NAME_MOST
     if re.search(r'[\\/:*?"<>|\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]', name) or name != name.strip() or name.startswith(".") or _WINDOWS.match(name):
         return "“%s” cannot be a file's name here: a bare name such as report.md, no folder" % name[:60]
+    return ""
+
+
+def fault(name: object, endings: tuple[str, ...] = TEXTS + PACKED) -> str:
+    """What is wrong with the name of a file made here, or nothing."""
+    why = bare(name)
+    if why:
+        return why
     if not name.lower().endswith(endings) or not Path(name).stem.strip(". "):
         return "“%s” is no kind of file made here. There is: %s" % (name[:60], " ".join(endings))
     return ""
@@ -67,6 +91,8 @@ class Shelf:
         self._folder = folder
         self._lock = threading.RLock()
 
+    _named = staticmethod(fault)                        # which names are this shelf's
+
     def folder(self) -> Path:
         d = self._folder()
         if d is None:
@@ -79,7 +105,7 @@ class Shelf:
         try:
             with os.scandir(self.folder()) as entries:
                 for e in entries:
-                    if not fault(e.name) and e.is_file(follow_symlinks=False):
+                    if not self._named(e.name) and e.is_file(follow_symlinks=False):
                         st = e.stat(follow_symlinks=False)
                         out.append({"name": e.name, "size": st.st_size, "when": round(st.st_mtime, 3)})
         except (OSError, Refused):
@@ -192,18 +218,23 @@ class Shelf:
         with sevenz_read.Archive(path) as a:
             return [{"name": e.name, "size": e.size} for e in a.entries]
 
+    @staticmethod
+    def _reads(entry: str) -> bool:
+        """Whether a file in an archive is one to be read, by its name."""
+        return entry.lower().endswith(TEXTS)
+
     def _inside(self, path: Path, entry: str) -> bytes:
-        """One file of an archive made here, unpacked in memory: no more than a text here can be."""
+        """One file of an archive, unpacked in memory: no more than a text here can be."""
         if path.name.lower().endswith(".zip"):
             with zipfile.ZipFile(path) as z:
                 got = next((i for i in z.infolist() if i.filename == entry), None)
-                if got is not None and entry.lower().endswith(TEXTS):
+                if got is not None and self._reads(entry):
                     with z.open(got) as f:
                         return f.read(TEXT_MOST)
         else:
             with sevenz_read.Archive(path) as a:
                 for x, blocks in a.extract():
-                    if x.name == entry and entry.lower().endswith(TEXTS) and x.size <= TEXT_MOST:
+                    if x.name == entry and self._reads(entry) and x.size <= TEXT_MOST:
                         return b"".join(blocks)
                     for _ in blocks:                        # what comes before it is read past
                         pass
@@ -220,7 +251,7 @@ class Shelf:
                     text = self._inside(path, inside).decode("utf-8", "replace")
                     return {**out, "text": text[:SHOWN], "cut": len(text) > SHOWN}
                 got = self.holds(path.name)
-            except (zipfile.BadZipFile, sevenz_read.Bad, sevenz_read.Unsupported, sevenz_read.Locked) as e:
+            except UNREADABLE as e:
                 raise Refused("the archive could not be read: %s" % logbook.why(e)) from None
             return {**out, "holds": got[:LISTED], "in_all": len(got)}
         text = self.text(path.name)
@@ -246,6 +277,152 @@ class Shelf:
         if left:
             raise Refused(left[0] if len(left) == 1 else "%d of them are in use just now: try again in a moment" % len(left))
         return gone
+
+
+def is_text(head: bytes) -> bool:
+    """Whether a file's first bytes are those of a text, in whatever encoding a log or a settings file here has."""
+    if head[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return True
+    odd = sum(head.count(bytes([c])) for c in range(32) if c not in (9, 10, 12, 13, 27))
+    return b"\0" not in head and odd * 50 <= len(head)
+
+
+class Given(Shelf):
+    """The files the owner gives Claude to read (MT127)."""
+    _named = staticmethod(bare)
+
+    @staticmethod
+    def _reads(entry: str) -> bool:
+        return True                                         # its bytes say it: `body`
+
+    @staticmethod
+    def name_for(name: object) -> str:
+        """The name a file is kept under: its own, less what a name cannot have on Windows, and not too long."""
+        name = re.sub(r'[\\/:*?"<>|\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]+', " ", name if isinstance(name, str) else "").strip(" .")
+        if len(name) > NAME_MOST:
+            stem, dot, end = name.rpartition(".")
+            end = dot + end if stem and len(end) <= 12 else ""
+            name = name[:NAME_MOST - len(end)].rstrip(" .") + end
+        return ("file " + name).strip() if not name or bare(name) else name
+
+    @staticmethod
+    def packed(name: str) -> bool:
+        return name.lower().endswith(PACKED)
+
+    def _refuse(self, name: str, head: bytes) -> str:
+        """Why a file with these first bytes is nothing Claude can read, or nothing."""
+        low, said = name.lower(), "“%s” " % name[:80]
+        if self.packed(name):
+            return "" if head.startswith(b"PK" if low.endswith(".zip") else sevenz_read.SIGNATURE) else said + "is no such archive, whatever its name says"
+        if is_text(head):
+            return ""
+        if low.endswith(PICTURES):
+            return said + "is a picture, and Claude can be given texts only here. Write what is to be seen in it"
+        if low.endswith((".esp", ".esm", ".esl")):
+            return said + "is a plugin. Claude reads the plugins of this modlist by itself: name it in your message"
+        if low.endswith((".ess", ".skse")):
+            return said + "is a save. Claude looks at the saves of this modlist by itself: ask about them"
+        if low.endswith(".rar"):
+            return said + "is a .rar, which ModTrap does not open by itself: give the files in it, or pack them as .zip or .7z"
+        return said + "is no text, so Claude cannot read it. It reads texts of every kind (logs, settings files, lists), and .zip and .7z archives of them"
+
+    def take(self, name: object, length: int, stream: BinaryIO) -> dict:
+        """A file as its bytes arrive, looked at, and put beside what is there, never over it: {"name", "size", "fresh"}.
+        One that is here already, byte for byte, is that file; `fresh` says that it was not."""
+        name, said = self.name_for(name), "“%s” " % str(name)[:80]
+        if length <= 0:
+            raise Refused(said + "is empty")
+        if length > GIVEN_MOST:
+            raise Refused(said + "is larger than %d MB, the most Claude can be given in one file" % (GIVEN_MOST // 1024 // 1024))
+        folder = self.folder()
+        with self._lock:
+            rows = self.rows()
+            if len(rows) >= FILES_MOST:
+                raise Refused("there are %d files here already: delete some, beside the chat" % len(rows))
+            if sum(r["size"] for r in rows) + length > ROOM:
+                raise Refused("the files given to Claude would be more than %d MB together: delete some, beside the chat" % (ROOM // 1024 // 1024))
+        part = folder / (".giving-%s.tmp" % secrets.token_hex(6))      # a name no file here can have
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            self._sweep(folder)
+            left, head = length, b""
+            with open(part, "wb") as f:
+                while left:
+                    block = stream.read(min(left, BLOCK))
+                    if not block:
+                        raise Refused(said + "did not arrive whole: give it again")
+                    if len(head) < SNIFF:
+                        head += block[:SNIFF - len(head)]
+                    f.write(block)
+                    left -= len(block)
+            why = self._refuse(name, head)
+            if why:
+                raise Refused(why)
+            if self.packed(name):
+                try:
+                    self._list(part, name)
+                except UNREADABLE as e:
+                    raise Refused(said + "could not be opened: %s" % logbook.why(e)) from None
+            stem, dot, end = name.rpartition(".") if "." in name else (name, "", "")
+            like = re.compile(re.escape(stem) + r"(?: \(\d+\))?" + re.escape(dot + end), re.IGNORECASE)
+            with self._lock:
+                rows = self.rows()
+                for r in rows:
+                    if r["size"] == length and like.fullmatch(r["name"]) and filecmp.cmp(folder / r["name"], part, shallow=False):
+                        return {"name": r["name"], "size": length, "fresh": False}
+                name = _free(name, {r["name"].casefold() for r in rows})
+                _once_free(name, lambda: os.replace(part, folder / name))
+            return {"name": name, "size": length, "fresh": True}
+        except OSError as e:
+            raise Refused(said + "could not be kept: %s" % logbook.why(e)) from None
+        finally:
+            try:
+                part.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    @staticmethod
+    def _sweep(folder: Path) -> None:
+        """What an earlier ModTrap left half arrived."""
+        for e in list(os.scandir(folder)):
+            if _LEFT.fullmatch(e.name) and time.time() - e.stat().st_mtime > 3600:
+                Path(e.path).unlink(missing_ok=True)
+
+    def _list(self, path: Path, name: str) -> list[dict]:
+        if name.lower().endswith(".zip"):
+            with zipfile.ZipFile(path) as z:
+                return [{"name": i.filename, "size": i.file_size} for i in z.infolist() if not i.is_dir()]
+        with sevenz_read.Archive(path) as a:
+            return [{"name": e.name, "size": e.size} for e in a.entries if not e.is_dir and not e.link]
+
+    def holds(self, name: str) -> list[dict]:
+        path = self.path(name)
+        return self._list(path, path.name)
+
+    def body(self, name: object, inside: str = "") -> tuple[str, bool]:
+        """The text of a given file, or of one `inside` an archive, as it stands; and whether its beginning was left out
+        for its size."""
+        path = self.path(name)
+        if not self.packed(path.name):
+            if inside:
+                raise Refused("“%s” is no archive: there is nothing inside it" % path.name)
+            return gamelogs.text(path)
+        if not inside:
+            raise Refused("“%s” is an archive: say which file inside it" % path.name)
+        try:
+            held = self.holds(path.name)
+            low = inside.replace("\\", "/").casefold()
+            got = next((x for x in held if x["name"].replace("\\", "/").casefold() == low), None)
+            if got is None:
+                raise Refused("there is no “%s” in “%s”" % (inside[:80], path.name))
+            if got["size"] > TEXT_MOST:
+                raise Refused("“%s” is larger than %d MB: unpacked, it can be given by itself" % (inside[:80], TEXT_MOST // 1024 // 1024))
+            raw = self._inside(path, got["name"])
+        except UNREADABLE as e:
+            raise Refused("“%s” could not be read: %s" % (path.name, logbook.why(e))) from None
+        if not is_text(raw[:SNIFF]):
+            raise Refused("“%s” is no text" % inside[:80])
+        return gamelogs.decoded(raw), False
 
 
 def _free(name: str, taken: set[str]) -> str:
@@ -291,4 +468,4 @@ class _Zip:
             pass
 
 
-__all__ = ["PACKED", "Refused", "Shelf", "TEXTS", "blocks_of", "fault"]
+__all__ = ["GIVEN_MOST", "Given", "PACKED", "Refused", "Shelf", "TEXTS", "UNREADABLE", "bare", "blocks_of", "fault", "is_text"]

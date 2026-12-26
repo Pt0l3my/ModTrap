@@ -215,6 +215,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 190 | 2026-12-24 | A report on the real modlist, claim by claim: what was ModTrap's fault, and what the report could not know | FACT | #demaster #updates #tools #game |
 | 191 | 2026-12-24 | Files Claude makes: a name it must not put back, no web page among them, and archives that can be read before they are sent | FACT | #tools #safety #page |
 | 192 | 2026-12-24 | The same number of bytes is no proof: a wrong archive installed as an update, and a source lost at an update by hand | FACT | #updates #updater #downloads |
+| 193 | 2026-12-26 | Files for Claude, and who wrote `plugins.txt`: Skyrim does, with the inactive plugins first | FACT | #page #tools #safety #loadorder #mo2 |
 
 ## Entries
 
@@ -5193,6 +5194,7 @@ them; the addresses were read by a session that can), and the time the second pa
 - "Unclear" and not "not for this game": a name with one version in it can be a file for older ones too.
 - LIKELY: the script extender's number at Nexus and its repository, from general knowledge, not looked up.
 - Not known: why `plugins.txt` was newer than `loadorder.txt` with another order at some hundred readings.
+- Later (2026-12-26, WHY§193): Skyrim itself writes it, with the inactive plugins first.
 
 ### 191. Files Claude makes: a name it must not put back, no web page among them, and archives that can be read before they are sent
 `2026-12-24` · FACT · `#tools #safety #page` · refs: MT125, MT114, MT120, DESIGN§73, WHY§48, WHY§123
@@ -5241,3 +5243,26 @@ them; the addresses were read by a session that can), and the time the second pa
 - Not proven: on the owner's PC. Not known still: why `plugins.txt` and `loadorder.txt` differed for a time; in this session file
   their order is the same.
 - LIKELY, not taken up here: the session's log has the page standing still for 1.4 to 1.7 s on the Updates pages in Firefox.
+
+### 193. Files for Claude, and who wrote `plugins.txt`: Skyrim does, with the inactive plugins first
+`2026-12-26` · FACT · `#page #tools #safety #loadorder #mo2` · refs: MT127, MT128, MT114, MT125, DESIGN§75, MO01§2, WHY§190, WHY§192
+
+- FACT: the page had one way for everything dropped: but for three tabs with their own, it went to the Installer tool.
+- A tool, not the text in the message: a crash log of some hundred KB would stand in the talk for good and be sent again with every
+  message. Claude reads windows of it, and `crash` gives in one answer what the log says.
+- What a file is, its bytes say: a text has no zero byte and next to no control characters, or begins with the mark of UTF-16. So a log
+  without an ending is taken, and a picture called .txt is not.
+- REJECTED: unpacking an archive to the disk. A text in it is read in memory, up to 32 MB, by the readers there are.
+- REJECTED: asking whether an archive dropped on the Chat is to be installed or read. The page it is dropped on says it.
+- FACT: the rules know this PC's owner. In a log from someone else every folder's path goes, but a name elsewhere in it can stay. The
+  User guide says so.
+- FACT, the note that `plugins.txt` "is newer than loadorder.txt and orders some plugins differently" (WHY§190, WHY§192: cause not
+  known). In this session file `plugins.txt` begins with the game's own first line, not with MO2's: Skyrim wrote it. The two orders
+  differ in five plugins only, and those are the five inactive ones, now at the top. In the file of 24 December MO2 had written both.
+- FACT: the note's second half was wrong. MO2 reads `loadorder.txt` at its start (MO01§2, corrected there). `plugins.txt` alone is read
+  only at a refresh while MO2 runs, where it was written since.
+- So the note now comes only where *active* plugins stand in another order, and says what each goes by. An inactive plugin's place
+  matters to nobody until it is enabled.
+- LIKELY: an MO2 left open while the game ends takes the five to the top of its own order at its next refresh. Not seen: in both
+  files `loadorder.txt` has them in their places.
+- Not proven: Firefox, a real drag from Explorer, and the real Claude Code; tried in Chromium with a stand-in for Claude.

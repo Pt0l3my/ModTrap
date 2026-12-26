@@ -2164,3 +2164,18 @@ them; `guide.css` the looks. No guide is a page of its own to the rest of ModTra
 - `Updating.account` gives `wrong`, the names; `/api/home` passes them on under `updates`; `home.js` has a card for them.
 - `Api._source_for(old, new, said)`: `meta.ini`, else the row `sources.gather` made for the older mod. A GitHub address is cut to the
   repository, a Nexus one to the mod's page. `said` is what the new archive's name tells: another mod number there wins.
+
+## 75. The files the owner gives Claude (MT127, WHY§193)
+
+- `shelf.Given(Shelf)`: the folder `chat-given` in the session's own. `take(name, length, stream)` writes `.giving-….tmp`, looks at its
+  first 64 KB (`is_text`, `_refuse`), opens an archive's list, and only then puts it under its name, never over a file. The same file
+  again is that file (`fresh` false). `body(name, inside)` gives a text, from an archive too. `name_for` makes any name a bare one.
+- `agenttools.given_text`: the text with a crash log's part on the PC left out; the last one read is kept in `memo`. Cleaned in
+  `Agent.call`, as every answer is. The names of given files are among those `Clean.back` knows.
+- Tool `given_files`: `list`, `read`, `crash`, `papyrus`, each with `file` and `inside`. `crash` shares `_crash_mods` with `crashes`.
+  `make_files` takes a given text as `given/<name>`, cleaned.
+- `Chat.give` (`POST /api/chat/give?name=`, the bytes as the body, this page's token). `send` takes `files`: the row keeps them, and
+  Claude's message ends with `_told_of`: their names, kinds and sizes. `files/look` and `files/delete` with `given: true`.
+- Page: `chatDropped` is reached from the one drop handler for the tab `chat` with a modlist open. `chat.give` holds what goes with
+  the next message. Words dragged into the box are left to the browser. `#chat-drop` covers the talk while a file is dragged.
+- `instance.load`: the note on the two plugin lists compares the active plugins only.
