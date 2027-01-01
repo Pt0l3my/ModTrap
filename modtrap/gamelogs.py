@@ -144,7 +144,11 @@ def decoded(raw: bytes) -> str:
 def lines(path: Path, find_text: str = "", start: int | None = None, limit: int = 200) -> dict:
     """A window of a log: the last `limit` lines, or `limit` from line `start` on (1 is the first); with
     `find_text`, only the lines that hold it, any case."""
-    body, cut = text(path)
+    return lines_of(*text(path), find_text, start, limit)
+
+
+def lines_of(body: str, cut: bool, find_text: str = "", start: int | None = None, limit: int = 200) -> dict:
+    """`lines` for a log already read."""
     rows = list(enumerate(body.splitlines(), 1))
     total = len(rows)
     if find_text:
@@ -205,4 +209,4 @@ def _count(groups: dict, e: dict) -> None:
         groups[key] = dict(e, times=1)
 
 
-__all__ = ["decoded", "papyrus_of", "documents", "find", "game_folder", "lines", "listing", "papyrus", "places", "text"]
+__all__ = ["decoded", "papyrus_of", "documents", "find", "game_folder", "lines", "lines_of", "listing", "papyrus", "places", "text"]

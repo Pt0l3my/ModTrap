@@ -15,6 +15,9 @@ ModTrap is our own code under the MIT licence (LICENSE).
 - Claude Code (Anthropic's, under its own terms). For the Chat tab ModTrap starts the owner's own installed and signed-in
   copy, once for each message. Nothing of it is copied or bundled.
 
+- Antigravity (Google's, under its own terms). Where the owner chose it for the Chat or an AI job, ModTrap starts their own
+  installed and signed-in command line program, as it is, once for each message. Nothing of it is copied or bundled.
+
 - 7-Zip (LGPL-2.1-or-later, with the unRAR restriction on its RAR code). ModTrap starts the owner's own installed
   copy to unpack a dropped .7z or .rar archive. No 7-Zip code is copied or bundled; a .zip is read with Python's
   own standard library.

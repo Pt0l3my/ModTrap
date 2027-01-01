@@ -136,9 +136,11 @@ SETTINGS = {
     "quit_with_page": True,    # ModTrap closes when its page is closed, with nothing in hand (MT64)
     "start_from_page": True,   # a link of ModTrap's own kind starts ModTrap.exe, so that a page brought back can start it (MT64)
     "console_window": False,   # ModTrap's own console window is shown, minimised; off: it is hidden, its lines being on the page (MT63)
-    "agent_on": False,         # Claude Code may use ModTrap's tools: the Chat tab, and the owner's own Claude Code window (MT111)
+    "agent_on": False,         # an agent may use ModTrap's tools: the Chat tab, and the owner's own Claude Code window (MT111)
+    "agent_claude": True,      # with those switched on: Claude Code may read what they give, so that it goes to Anthropic (MT111, MT137)
+    "agent_google": False,     # and so may Antigravity, so that it goes to Google: asked for on its own (MT137)
     "agent_web": False,        # and may search the web while it answers on the Chat tab, or carries out a job (MT111)
-    "agent_demaster": False,   # "Demaster Selected" gives the demaster to Claude Code, as a job of its own (MT133)
+    "agent_demaster": False,   # "Demaster Selected" gives the demaster to the agent, as a job of its own (MT133)
     "mod_pictures": True,      # a mod's pop-up shows the picture its page opens with, fetched from its site (MT62)
 }
 
@@ -208,7 +210,7 @@ class Api:
         self._waits: dict[str, object] = {}     # a page's mark -> its waiting question that stands (MT101)
         self.poll = 1.0
         self.store = sessions.Store()
-        self.agent = agent_mod.Agent(self)      # ModTrap's tools for Claude Code (MT111)
+        self.agent = agent_mod.Agent(self)      # ModTrap's tools for the agents (MT111)
         self._read_at = 0.0                     # when the open modlist was last read, for the Home page (MT121)
         self._home_newer: tuple | None = None   # (the model, the scan and the added mods it was counted for, the count)
         self._crash_page: tuple | None = None   # (its mark, what the Crashes page was told last) (MT122)
@@ -409,9 +411,9 @@ class Api:
         if self._listscan["state"] == "going":
             return "a scan of the modlist"
         if self._chat is not None and self._chat.going:
-            return "an answer of Claude's"
+            return "an answer of the agent's"
         if self._missions is not None and (self._missions.talk.going or self.agent.works.going()):
-            return "a job of Claude's"
+            return "a job of the agent's"
         try:
             work = self.working()
         except Exception:
@@ -426,7 +428,7 @@ class Api:
         log.info("%s: ModTrap saves its session and closes. Started again, it is back where it was", why[:1].upper() + why[1:])
         return self.quit({})[1]
 
-    # --- Claude Code: the Chat tab and the tools (MT111, DESIGN§63) ------------------------------------------------------
+    # --- the agents: the Chat tab and the tools (MT111, DESIGN§63) ------------------------------------------------------
 
     @property
     def chat(self):
@@ -3633,7 +3635,15 @@ class Api:
             if self._chat is not None:
                 self._chat.stop()
             if self._missions is not None:
-                self._missions.pause("Claude Code was switched off.")
+                self._missions.pause("The agents were switched off.")
+        if name in ("agent_claude", "agent_google") and not value:  # one of them: what it has in hand
+            for talk, end in ((self._chat, lambda: self._chat.stop()), (self._missions.talk if self._missions is not None else None, lambda: self._missions.pause("The agent was switched off."))):
+                if talk is None:
+                    continue
+                with talk._lock:                                    # a message that is just being sent is waited for, and ended
+                    hit = bool(talk.by) and talk.agents[talk.by].option == name
+                if hit:
+                    end()
         return now
 
     def tools_made(self) -> dict:

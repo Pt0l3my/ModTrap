@@ -2,6 +2,7 @@
 another name fails here until the guide says so too."""
 
 import json
+import os
 import re
 import sys
 import tempfile
@@ -9,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from modtrap import chat, server
+from modtrap import agents, chat, server
 
 PAGE = Path(server.PAGE_DIR)
 STRING = r'"((?:[^"\\]|\\.)*)"'
@@ -63,7 +64,7 @@ class TheGuide(unittest.TestCase):
         self.assertEqual({n for n in named if n not in self.rest}, set())
         drawn = {re.search(STRING, x)[1] for x in re.findall(r'\["btn", \d+, [\d.]+, ("[^"]+")', self.words)}
         self.assertEqual({n for n in drawn if n not in self.rest} - {"Authorise", "Slow download"}, set())          # those two are other sites' own
-        for said in ("Claude Code was not found", "Claude Code is not signed in on this PC", "Anthropic did not answer", "could not reach ModTrap's tools", "Get what the mod needs", "Another modlist's MO2 is open", "ModTrap is not answering", "The probe has not been run on this modlist yet"):
+        for said in ("Claude Code was not found", "Claude Code is not signed in on this PC", "Antigravity is not signed in on this PC", "(agy) was not found on this PC", "Anthropic did not answer", "could not reach ModTrap's tools", "Get what the mod needs", "Another modlist's MO2 is open", "ModTrap is not answering", "The probe has not been run on this modlist yet"):
             self.assertIn("“" + said + "”", self.words)
             self.assertTrue(said in self.rest or said[0].lower() + said[1:] in self.rest, said)
 
@@ -85,7 +86,7 @@ class TheGuide(unittest.TestCase):
 
     def test_it_asks_nothing_by_a_clock_and_writes_no_markup(self) -> None:
         self.assertNotRegex(self.js, r"setInterval|setTimeout|innerHTML|insertAdjacent|https?://")
-        self.assertIn('try { guide.setup = await api("/api/chat/setup", {}); }', self.js)          # at a press only
+        self.assertIn('try { const got = await api("/api/chat/setup", { agent: id });', self.js)          # at a press only
         self.assertEqual(self.js.count("/api/chat/setup"), 1)
 
     def test_it_can_be_read_before_a_modlist_is_open(self) -> None:
@@ -100,7 +101,7 @@ class TheCheck(unittest.TestCase):
 
     def setUp(self) -> None:
         self.dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(mock.patch.object(chat, "work_folder", lambda: self.dir))
+        self.enterContext(mock.patch.object(agents, "work_folder", lambda: self.dir))
 
     def says(self, text: str, code: int = 0) -> list[str]:
         f = self.dir / "says.py"
@@ -108,26 +109,38 @@ class TheCheck(unittest.TestCase):
         return [sys.executable, str(f)]
 
     def test_only_yes_or_no_is_taken(self) -> None:
-        self.assertIs(chat.signed_in(self.says(json.dumps({"loggedIn": True, "account": "invented"}))), True)
-        self.assertIs(chat.signed_in(self.says(json.dumps({"loggedIn": False}), 1)), False)
+        self.assertIs(agents.signed_in(self.says(json.dumps({"loggedIn": True, "account": "invented"}))), True)
+        self.assertIs(agents.signed_in(self.says(json.dumps({"loggedIn": False}), 1)), False)
         for odd in ("", "error: unknown command 'auth'", "[]", '{"loggedIn": "invented"}', "{}"):
-            self.assertIsNone(chat.signed_in(self.says(odd, 1)), odd)
-        self.assertIsNone(chat.signed_in([str(self.dir / "not-there")]))
-        with mock.patch.object(chat, "STATUS_WAIT", .2):
+            self.assertIsNone(agents.signed_in(self.says(odd, 1)), odd)
+        self.assertIsNone(agents.signed_in([str(self.dir / "not-there")]))
+        with mock.patch.object(agents, "STATUS_WAIT", .2):
             f = self.dir / "slow.py"
             f.write_text("import time\ntime.sleep(20)\n", encoding="utf-8")
-            self.assertIsNone(chat.signed_in([sys.executable, str(f)]))
+            self.assertIsNone(agents.signed_in([sys.executable, str(f)]))
+
+    def test_antigravity_tells_by_how_it_ends(self) -> None:
+        f = self.dir / "agy.py"
+        for code, want in ((0, True), (1, False), (2, None)):
+            f.write_text("import sys\nassert sys.argv[1:] == ['login', '--status']\nprint('someone invented')\nsys.exit(%d)\n" % code, encoding="utf-8")
+            self.assertIs(agents.agy_signed_in([sys.executable, str(f)]), want)
+        self.assertIsNone(agents.agy_signed_in([str(self.dir / "not-there")]))
 
     def test_the_answer_to_the_page(self) -> None:
-        c = chat.Chat(mock.Mock(), mock.Mock())
-        c.finder, c.asker = lambda: (["claude"], ""), lambda cmd: cmd == ["claude"]
-        self.assertEqual(c.do("setup", {}), ({"found": True, "why": "", "signed": True}, None))
-        c.finder = lambda: ([], "not here")
-        self.assertEqual(c.do("setup", {}), ({"found": False, "why": "not here", "signed": None}, None))
+        with mock.patch.dict(os.environ, {"MODTRAP_HOME": str(self.dir)}):
+            c = chat.Chat(mock.Mock(), mock.Mock(kinds=agents.make()))
+            for who in ("claude", "antigravity"):
+                k = c.agents[who]
+                k.find, k.asker = lambda: (["it"], ""), lambda cmd: cmd == ["it"]
+                self.assertEqual(c.do("setup", {"agent": who}), ({"found": True, "why": "", "signed": True}, None))
+                k.find = lambda: ([], "not here")
+                self.assertEqual(c.do("setup", {"agent": who}), ({"found": False, "why": "not here", "signed": None}, None))
+            with self.assertRaises(server.Bad):
+                c.do("setup", {"agent": "another"})
 
-    def test_what_is_typed_is_anthropics_own(self) -> None:
-        g = chat.Chat(mock.Mock(), mock.Mock()).guide()
-        self.assertEqual(sorted(g), ["about", "install", "login"])
+    def test_what_is_typed_is_the_makers_own(self) -> None:
+        g = chat.GUIDE
+        self.assertEqual(sorted(g), ["about", "agy_about", "agy_config", "agy_install", "agy_login", "agy_terms", "install", "login"])
         self.assertRegex(g["install"], r"^irm https://claude\.ai/install\.ps1 \| iex$")
         self.assertTrue(g["about"].startswith("https://code.claude.com/docs/"))
 

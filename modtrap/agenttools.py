@@ -14,11 +14,11 @@ import re
 import time
 from pathlib import Path
 
-from . import adding, agent as agent_mod, crashlogs, dllcheck, dupes, gamelogs, knowncrashes, logbook, modfiles, paths, plugin, saves, shelf
+from . import adding, agent as agent_mod, crashlogs, dllcheck, dupes, gamelogs, knowncrashes, logbook, modfiles, paths, plugin, saves, shelf, sweep as sweep_mod
 from .instance import fold
 
 journal = logbook.get("agent")             # not `log`: that is a tool here
-ToolError = agent_mod.ToolError
+ToolError, seen = agent_mod.ToolError, agent_mod.seen
 NOTES_CAP = 60_000
 READY_WAIT = 180.0
 
@@ -31,9 +31,32 @@ def _when(t: float) -> str:
     return time.strftime("%Y-%m-%d %H:%M", time.localtime(t))
 
 
+def _finder(args: dict, key: str = "find"):
+    """Says whether any of some texts has what is looked for, in them as the agent gets to read them."""
+    want = seen(args.get(key) or "").lower()
+    return lambda *texts: not want or any(want in seen(t).lower() for t in texts)
+
+
+def _whole(a, key: object, text) -> str:
+    """A long text as the agent gets to read it. It is cleaned whole, before anything is cut from it: a private thing can go over
+    several lines. The last ones are kept, since a log is read window by window. `text` gives it, where it is not kept."""
+    kept = a.memo.setdefault("clean", {})
+    key = (key, id(agent_mod.SEEN.clean))
+    if key not in kept:
+        while len(kept) >= 3:
+            kept.pop(next(iter(kept)), None)
+        kept[key] = (agent_mod.SEEN.clean, seen(text()))    # with what cleaned it, so that its number is no other's
+    return kept[key][1]
+
+
+def _stamp(path: Path, *more: object) -> tuple:
+    st = path.stat()
+    return (str(path), st.st_size, st.st_mtime_ns, *more)
+
+
 def _near(name: str, names: list[str]) -> str:
     """Names like the one asked for, for a second try."""
-    low = name.lower()
+    low, names = seen(name).lower(), [seen(n) for n in names]
     hits = [n for n in names if low in n.lower()][:8] or difflib.get_close_matches(name, names, 6, 0.55)
     return "; names like it: " + ", ".join("“%s”" % n for n in hits) if hits else ""
 
@@ -100,15 +123,15 @@ def status(a, args: dict) -> dict:
 
 def log(a, args: dict) -> object:
     show, limit = args.get("show", "log"), _limit(args, 120, 600)
-    find = args.get("find", "").lower()
+    find = _finder(args)
     if show == "log":
         lines, _newest = logbook.lines_after(0, 100_000)
         want = {"warn": ("warn", "error"), "error": ("error",)}.get(args.get("level", ""))
-        rows = [ln for ln in lines if (want is None or ln["level"] in want) and (not find or find in (ln["source"] + " " + ln["text"]).lower())]
+        rows = [ln for ln in lines if (want is None or ln["level"] in want) and find(ln["source"] + " " + ln["text"])]
         return "\n".join("%s %-5s %-8s %s" % (ln["t"], ln["level"], ln["source"], ln["text"]) for ln in rows[-limit:]) + "\n(%d of %d lines that fit)" % (min(limit, len(rows)), len(rows))
     if show == "history":
         h = a.api.history_events()
-        rows = [e for e in h["events"] if not find or find in json.dumps(e, ensure_ascii=False).lower()]
+        rows = [e for e in h["events"] if find(json.dumps(e, ensure_ascii=False))]
         return {"events": rows[:min(limit, 60)], "in_all": h["total"], "changes_to_the_lists": [{k: v for k, v in j.items() if k != "profile"} for j in (h.get("list_jobs") or [])[:20]]}
     got = a.api.job_state().get("job")
     if not got:
@@ -123,7 +146,7 @@ def log(a, args: dict) -> object:
 def modlist(a, args: dict) -> object:
     api, show = a.api, args.get("show", "overview")
     m = api._need()
-    find, state = args.get("find", "").lower(), args.get("state")
+    find, state = _finder(args), args.get("state")
     offset, limit = max(0, args.get("offset", 0)), _limit(args, 150, 600)
     if show == "overview":
         rows = [x for x in api.mods()["mods"]]
@@ -139,7 +162,7 @@ def modlist(a, args: dict) -> object:
         return {"status": status(a, {}), "slots": {"full": "%d of %d" % (full, adding.FULL_SLOTS), "light": "%d of %d" % (light, adding.LIGHT_SLOTS)},
                 "separators_from_the_lowest_priority_up": seps[:120], "above_the_last_separator": now}
     if show == "mods":
-        rows = [x for x in api.mods()["mods"] if (state is None or x["enabled"] == (state == "enabled")) and (not find or find in x["name"].lower() or any(find in p.lower() for p in x["plugins"]))]
+        rows = [x for x in api.mods()["mods"] if (state is None or x["enabled"] == (state == "enabled")) and find(x["name"], *x["plugins"])]
         lines = ["%5d %s %s%s%s" % (x["priority"], "+" if x["enabled"] else "-", x["name"], " | " + ", ".join(x["plugins"][:6]) + (" and %d more" % (len(x["plugins"]) - 6) if len(x["plugins"]) > 6 else "") if x["plugins"] else "",
                                     " | needed by %d mod(s)" % len(x["needed_by"]) if x["needed_by"] else "") for x in rows[offset:offset + limit]]
         return "priority, + enabled or - disabled, name | plugins it provides | highest priority first\n" + "\n".join(lines) + "\n(%d to %d of %d)" % (min(offset + 1, len(rows)), min(offset + limit, len(rows)), len(rows))
@@ -152,7 +175,7 @@ def modlist(a, args: dict) -> object:
         return out
     if show == "plugins":
         rows = [m.plugins[f] for f in m.order]
-        rows = [r for r in rows if (state is None or r.active == (state == "enabled")) and (not find or find in r.name.lower() or find in (r.source or "").lower())]
+        rows = [r for r in rows if (state is None or r.active == (state == "enabled")) and find(r.name, r.source or "")]
         lines = ["%s %s %s [%s] | %s%s%s" % ("%4d" % r.position if r.position is not None else "   -", "*" if r.active else " ", r.name, r.kind or "?", r.source or "no file",
                                           " | missing master: " + ", ".join(r.missing_masters) if r.missing_masters else "", " | inactive master: " + ", ".join(r.inactive_masters) if r.inactive_masters else "") for r in rows[offset:offset + limit]]
         return "place in the load order, * active, plugin [kind] | the mod it comes from\n" + "\n".join(lines) + "\n(%d to %d of %d)" % (min(offset + 1, len(rows)), min(offset + limit, len(rows)), len(rows))
@@ -195,20 +218,21 @@ def files(a, args: dict) -> object:
             if not args.get("pattern"):
                 raise ToolError("give a pattern, such as SKSE/Plugins/*.ini")
             only = _mod(m, args["mod"]).name if args.get("mod") else ""
-            got = modfiles.find(m.instance, args["pattern"], _limit(args, 100, 400), only)
+            got = modfiles.find(m.instance, args["pattern"], _limit(args, 100, 400), only, seen=seen)
             return {"files": ["%s | %s" % (f["file"], " > ".join(f["mods"][:8]) + (" and %d more" % (len(f["mods"]) - 8) if len(f["mods"]) > 8 else "")) for f in got["files"]], "found": got["found"],
                     "reading": "each file | the mod whose copy is in force > the mods it overwrites", **({"cut_short": True} if got["cut_short"] else {})}
-        text, mod = modfiles.read(m.instance, _mod(m, args["mod"]).name if args.get("mod") else "", args.get("file", ""))
+        text, mod = modfiles.read(m.instance, _mod(m, args["mod"]).name if args.get("mod") else "", args.get("file", ""), seen)
     except ValueError as e:
         raise ToolError(str(e)) from None
-    return "from “%s”\n%s" % (mod, _window(text, args))
+    return "from “%s”\n%s" % (mod, _window(seen(text), args))
 
 
 def _window(text: str, args: dict, default: int = 300) -> str:
+    """Some lines of a text that is as the agent gets to read it (`_whole`), each with its number."""
     rows = list(enumerate(text.splitlines(), 1))
-    total, find = len(rows), args.get("find", "").lower()
-    if find:
-        rows = [r for r in rows if find in r[1].lower()]
+    total, want = len(rows), seen(args.get("find", "")).lower()
+    if want:
+        rows = [r for r in rows if want in r[1].lower()]
     rows = [r for r in rows if r[0] >= max(1, args.get("start", 1))][:_limit(args, default, 1500)]
     return "\n".join("%d: %s" % (n, t[:1200]) for n, t in rows) + "\n(%d lines shown of %d)" % (len(rows), total)
 
@@ -390,7 +414,7 @@ def _known(a, m, e: dict, seen: dict | None, how: dict | None = None) -> dict:
     after = "since the owner confirmed it" if e["confirmed"] else "since it was written"
     more = "; %d more only alike" % seen["alike"] if seen and seen["alike"] else ""
     return {"known": e["id"], "title": e["title"], **({"likeness": how["words"]} if how else {}), "cause": e["cause"], "fix": e["fix"] or "none known yet", "mods": _known_mods(a, m, e["mods"]),
-            "standing": "the owner confirmed on %s that this was the fix" % _when(e["confirmed"]) if e["confirmed"] else "Claude's finding of %s; the owner has not confirmed it" % _when(e["when"]),
+            "standing": "the owner confirmed on %s that this was the fix" % _when(e["confirmed"]) if e["confirmed"] else "an agent's finding of %s; the owner has not confirmed it" % _when(e["when"]),
             "in_this_modlist": "%d time(s), the last on %s; %d %s" % (seen["times"], _when(seen["last"]), seen["since"], after) + more if seen and seen["times"] else "not in its crash logs" + more}
 
 
@@ -406,9 +430,10 @@ def _learn(a, m, args: dict, g: dict | None) -> str:
             nexus = row.get("host") == "nexus"
             mods.append({"name": mod.name, "nexus": row["mod_id"] if nexus else 0, "game": row.get("game", "") if nexus else "", "version": row.get("version", "")})
     clean = a.clean()
-    e, fresh = knowncrashes.learn(g["parsed"] if g else None, *(clean.text(args.get(k, "")) for k in ("title", "cause", "fix")), mods, args.get("known", ""))
-    journal.info("Claude Code %s: “%s”", "put a crash on the list of known crashes" if fresh else "changed an entry of the known crashes", e["title"])
-    return ("on the list as %s, for every modlist on this PC" % e["id"] if fresh else "%s is changed" % e["id"]) + ". It stands there as your finding until the owner confirms on the Crashes or the Chat page that it was the fix."
+    words = [clean.text(args.get(k, "")) for k in ("title", "cause", "fix")]
+    e, fresh = knowncrashes.learn(g["parsed"] if g else None, *words, mods, args.get("known", ""))
+    journal.info("%s %s: “%s”", a.who(), "put a crash on the list of known crashes" if fresh else "changed an entry of the known crashes", e["title"])
+    return ("on the list as %s, for every modlist on this PC" % e["id"] if fresh else "%s is changed" % e["id"]) + ". It stands there as your finding until the owner confirms on the Crashes or the Chat page that it was the fix." + _doubt("\n".join(words))
 
 
 def _crash_mods(a, m, g: dict) -> dict:
@@ -434,7 +459,7 @@ def _crashes(a, args: dict) -> object:
         row = gamelogs.find(m.instance, args.get("log", ""))
         if row is None or row["kind"] != "crash":
             raise ToolError("there is no crash log of that name: list them first")
-        return "%s, written %s\n%s" % (row["name"], _when(row["when"]), _window(crashlogs.without_machine(gamelogs.text(row["path"])[0]), args))
+        return "%s, written %s\n%s" % (row["name"], _when(row["when"]), _window(_whole(a, _stamp(row["path"]), lambda: crashlogs.without_machine(gamelogs.text(row["path"])[0])), args))
     got = crashlogs.groups(m.instance, crash_keep(a.api), memo=a.memo)
     by = {g["crash"]: g for g in got["crashes"]}
     if do == "known":
@@ -445,8 +470,8 @@ def _crashes(a, args: dict) -> object:
             if e is None:
                 raise ToolError("there is no known crash of that id: list them first")
             return _known(a, m, e, seen.get(e["id"]))
-        find = args.get("find", "").lower()
-        rows = [e for e in known if not find or any(find in x.lower() for x in (e["title"], e["cause"], e["fix"], *(y["name"] for y in e["mods"])))]
+        find = _finder(args)
+        rows = [e for e in known if find(e["title"], e["cause"], e["fix"], *(y["name"] for y in e["mods"]))]
         return {"known_crashes": len(known), "found": len(rows), "rows": [{"known": e["id"], "title": e["title"], "confirmed": bool(e["confirmed"]), "mods": [x["name"] for x in e["mods"]],
                                                                             "times_in_this_modlist": seen.get(e["id"], {}).get("times", 0)} for e in rows[:_limit(args, 40, 300)]]}
     try:
@@ -478,8 +503,9 @@ def _crashes(a, args: dict) -> object:
     keep = crash_keep(a.api)
     if keep is None:
         raise ToolError("there is no session to keep that in")
-    crashlogs.set_mark(keep, g["crash"], do == "mark_fixed", args.get("note", ""))
-    return "crash %s is %s" % (g["crash"], "marked fixed; one that comes later is told as come back" if do == "mark_fixed" else "open again")
+    note = a.clean().text(args.get("note", ""))
+    crashlogs.set_mark(keep, g["crash"], do == "mark_fixed", note)
+    return "crash %s is %s" % (g["crash"], "marked fixed; one that comes later is told as come back" if do == "mark_fixed" else "open again") + _doubt(note)
 
 
 def _script_mods(a, m) -> dict[str, str]:
@@ -509,6 +535,11 @@ def _script_owners(a, m, got: dict) -> dict:
     return got
 
 
+def _log(a, path: Path) -> tuple[str, bool]:
+    """A log as the agent gets to read it, and whether its beginning was left out."""
+    return _whole(a, _stamp(path), lambda: gamelogs.text(path)[0]), path.stat().st_size > gamelogs.READ_CAP
+
+
 def game_logs(a, args: dict) -> object:
     m = a.api._need()
     inst, do = m.instance, args["do"]
@@ -521,11 +552,11 @@ def game_logs(a, args: dict) -> object:
         row = next((r for r in rows if r["id"].lower() == args["log"].lower()), None) if args.get("log") else (rows[0] if rows else None)
         if row is None:
             raise ToolError("there is no Papyrus log. The game writes one only with bEnableLogging=1 under [Papyrus] in Skyrim.ini")
-        return {"log": row["id"], "when": _when(row["when"]), **_script_owners(a, m, gamelogs.papyrus(row["path"], _limit(args, 40, 150)))}
+        return {"log": row["id"], "when": _when(row["when"]), **_script_owners(a, m, gamelogs.papyrus_of(*_log(a, row["path"]), _limit(args, 40, 150)))}
     row = gamelogs.find(inst, args.get("log", ""))
     if row is None or row["kind"] == "crash":
         raise ToolError("there is no such log: list them first" + ("; a crash log is read with the tool crashes" if row else ""))
-    got = gamelogs.lines(row["path"], args.get("find", ""), args.get("start"), _limit(args, 200, 1500))
+    got = gamelogs.lines_of(*_log(a, row["path"]), seen(args.get("find", "")), args.get("start"), _limit(args, 200, 1500))
     return "%s, written %s, %d lines%s\n%s" % (row["id"], _when(row["when"]), got["total"], ", %d that fit" % got["matching"] if got["matching"] is not None else "", "\n".join(got["lines"]))
 
 
@@ -549,8 +580,8 @@ def updates(a, args: dict) -> dict:
     api = a.api
     m = api._need()
     acc = api.updating.account(m, *api._updates_for())
-    find = args.get("find", "").lower()
-    rows = [r for r in acc["rows"] if (args.get("show") == "all" or r["state"] in ("update", "maybe")) and (not find or find in r["mod"].lower())]
+    find = _finder(args)
+    rows = [r for r in acc["rows"] if (args.get("show") == "all" or r["state"] in ("update", "maybe")) and find(r["mod"])]
     return {"last_check": acc["last"], "checking_now": acc["scan"].get("state") == "going", "counts": acc["counts"],
             "rows": [{k: r[k] for k in ("mod", "state", "version", "newest", "when", "page", "text") if r.get(k)} for r in rows[:_limit(args, 80, 300)]], "found": len(rows)}
 
@@ -583,7 +614,32 @@ def notes(a, args: dict) -> str:
     if len(new.encode("utf-8")) > NOTES_CAP:
         raise ToolError("the notes would be longer than %d KB: shorten them with replace first" % (NOTES_CAP // 1000))
     paths.write_atomic(path, new.encode("utf-8"))
-    return "kept"
+    return "kept" + (", with private parts of it taken out" if text != args.get("text", "").strip() else "") + _doubt(text)
+
+
+# --- the sweep (MT136) --------------------------------------------------------------------------------------------------------
+
+def _doubt(text: str) -> str:
+    """What to look at again in something just kept: nothing certain was found in it, but this may be private."""
+    rows = sweep_mod.maybe(text)[:6]
+    return "" if not rows else ". Look at it again and take out what is private about the owner: " + "; ".join("line %d, %s (%s)" % (r["line"], r["kind"], r["shown"][:120]) for r in rows)
+
+
+def sweep(a, args: dict) -> object:
+    what, names = args.get("what", "all"), args.get("files") or None
+    if what == "text" and not args.get("text", "").strip():
+        raise ToolError("give the text to be swept")
+    if names:
+        there = {r["name"].casefold() for r in a.shelf.rows()}
+        lost = [n for n in names if n.casefold() not in there]
+        if lost:
+            raise ToolError("there is no file “%s” among those you made" % lost[0][:80])
+        what = "files"
+    got = sweep_mod.look(a, what, names, args.get("text", ""), args.get("fix") is True)
+    clear = not got["still_there"] and not got["maybe"]
+    return {"result": "nothing private was found" if clear and not got["taken_out"] else "what was private is taken out" if clear else "look at what follows", **{k: v for k, v in got.items() if v or k == "looked_at"},
+            "then": ("Take it out: fix=true does so, where it can be done from here. " if got["still_there"] else "") + ("Judge each “maybe” yourself: take it out if it is the owner's, leave it if it is a mod's. " if got["maybe"] else "") +
+            "No sweep knows a person's name in a sentence, or a habit that a log gives away: read for that yourself."}
 
 
 # --- files for the owner -----------------------------------------------------------------------------------------------
@@ -621,17 +677,21 @@ def given_files(a, args: dict) -> object:
     if name.casefold().startswith("given/"):                # as make_files calls it
         name = name[6:]
     if do == "list":
-        find = args.get("find", "").lower()
+        find = _finder(args)
         held = a.given.look(name).get("holds")
         if held is None:
             raise ToolError("“%s” is no archive: read it" % name[:80])
-        held = [x for x in a.given.holds(name) if find in x["name"].lower()]
+        held = [x for x in a.given.holds(name) if find(x["name"])]
         most = _limit(args, 200, 1000)
         return {"archive": name, "holds": ["%s | %s" % (x["name"], _size(x["size"])) for x in held[:most]], "found": len(held)}
     if do == "see":
+        who = a.agent_here()
+        if who.id not in a.given.shown_for(a.given.path(name).name):
+            raise ToolError("the owner gave this picture to another agent, and was not told that it goes to %s. If you need it, ask them to give it again" % who.maker)
         data, kind, wide, high = a.given.picture(name)
         return agent_mod.Picture("“%s”, a picture the owner gave you, %d × %d" % (name, wide, high), data, kind)
-    text, cut, crash = given_text(a, name, inside)
+    raw, cut, crash = given_text(a, name, inside)
+    text = _whole(a, _stamp(a.given.path(name), inside), lambda: raw)
     what = "“%s” in “%s”" % (inside, name) if inside else "“%s”" % name
     left = " (its beginning was left out for its size)" if cut else ""
     if do == "read":
@@ -725,7 +785,7 @@ def _pack(a, name: str, wanted: list[str]) -> str:
                 continue
             yield _file_name(a, r["id"]), r["when"], lambda data=data: [data]
     got = a.shelf.pack(name, items())
-    journal.info("Claude Code packed %d file(s) into “%s” (%s)", got["files"], got["name"], _size(got["size"]))
+    journal.info("%s packed %d file(s) into “%s” (%s)", a.who(), got["files"], got["name"], _size(got["size"]))
     return "“%s” holds %d file(s), %s packed to %s.%s It is not in the chat until you share it." % (
         got["name"], got["files"], _size(got["unpacked"]), _size(got["size"]), " Could not be read, and left out: %s." % "; ".join(left[:8]) if left else "")
 
@@ -740,14 +800,14 @@ def make_files(a, args: dict) -> object:
         return {"files": ["%s | %s | %s" % (r["name"], _when(r["when"]), _size(r["size"])) for r in a.shelf.rows()], "reading": "name | when | size. The owner sees them beside the chat, and deletes them there."}
     if do == "read":
         got = a.shelf.look(name)
-        return {"holds": ["%s | %s" % (x["name"], _size(x["size"])) for x in got["holds"]], "in_all": got["in_all"]} if "holds" in got else "%s\n%s" % (got["name"], _window(a.shelf.text(name), args))
+        return {"holds": ["%s | %s" % (x["name"], _size(x["size"])) for x in got["holds"]], "in_all": got["in_all"]} if "holds" in got else "%s\n%s" % (got["name"], _window(seen(a.shelf.text(name)), args))
     if do in ("write", "append", "edit"):
         given = args.get("new" if do == "edit" else "text", "")
         if do != "edit" and not given.strip():
             raise ToolError("there is no text to put into it")
         text = a.clean().text(given)
         got = a.shelf.edit(name, args.get("old", ""), text) if do == "edit" else a.shelf.append(name, text) if do == "append" else a.shelf.write(name, text)
-        journal.info("Claude Code wrote the file “%s” (%s)", got["name"], _size(got["size"]))
+        journal.info("%s wrote the file “%s” (%s)", a.who(), got["name"], _size(got["size"]))
         return "“%s” is kept, %s.%s It is not in the chat until you share it." % (got["name"], _size(got["size"]), " Private parts of what you wrote were taken out." if text != given else "")
     if not wanted:
         raise ToolError("“files” is needed: which ones")
@@ -764,18 +824,27 @@ def make_files(a, args: dict) -> object:
             name = _file_name(a, r["id"].rpartition("/")[2])
             got = a.shelf.put(name, text)
             out.append("%s%s (%s)" % (r["id"] + " as " if got["name"].casefold() != name.casefold() else "", got["name"], _size(got["size"])))
-        journal.info("Claude Code copied %d log(s) beside the files it made", len(out))
+        journal.info("%s copied %d log(s) beside the files it made", a.who(), len(out))
         return "Kept: %s.%s Not in the chat until you share them." % (", ".join(out), " Where another file had the name already, a number was put to it." if any(" as " in x for x in out) else "")
     made = {r["name"].casefold(): r for r in a.shelf.rows()}
     rows = [made.get(w.casefold()) for w in dict.fromkeys(wanted)]
     if None in rows:
         raise ToolError("there is no file “%s” here yet: write, copy or pack it first" % wanted[rows.index(None)][:80])
     note = a.clean().text(args.get("note", "").strip())[:400]
-    journal.info("Claude Code shared %s", ", ".join("“%s”" % r["name"] for r in rows))
+    # Whatever is handed to the owner may be sent on by them: it is swept first, whether the agent did so or not (MT136).
+    got = sweep_mod.look(a, "files", [r["name"] for r in rows], fix=True)
+    if got["still_there"]:
+        raise ToolError("not shared: something private is still in it. %s" % "; ".join("%s: line %d, %s (%s)" % (h["where"], h["line"], h["kind"], h["shown"][:120]) for h in got["private"] if not h.get("taken_out"))[:1500])
+    made = {r["name"]: r for r in a.shelf.rows()}
+    rows = [made.get(r["name"], r) for r in rows]
+    doubt = ["%s%s: %s" % (h["where"], ", line %d" % h["line"] if h["line"] else "", h["kind"]) for h in got["maybe"]]
+    journal.info("%s shared %s", a.who(), ", ".join("“%s”" % r["name"] for r in rows))
     talk = a.api.missions.talk if getattr(a.here, "talk", "") == "mission" else a.api.chat
-    if talk.share(rows, note):
-        return "Shown in the chat, with a button to save each."
-    return "Listed for the owner in ModTrap, on the Chat tab under “Files Claude made”, with a button to save each."
+    said = "Swept: %s." % ("what was private is taken out now" if got["taken_out"] else "nothing private was found") + (
+        " It may hold something private all the same, and the owner is told so: %s. If it is the owner's, take it out and share it again." % "; ".join(doubt[:8]) if doubt else "")
+    if talk.share(rows, note, {"taken": got["taken_out"], "maybe": doubt[:12]}):
+        return "Shown in the chat, with a button to save each. " + said
+    return "Listed for the owner in ModTrap, on the Chat tab, with a button to save each. " + said
 
 
 # --- what acts ----------------------------------------------------------------------------------------------------------
@@ -940,6 +1009,6 @@ def modtrap_code(a, args: dict) -> object:
 
 
 HANDLERS = {"status": status, "log": log, "modlist": modlist, "mod_check": mod_check, "files": files, "records": records, "crashes": crashes, "game_logs": game_logs, "skse_plugins": skse_plugins,
-            "saves": saves_tool, "updates": updates, "notes": notes, "given_files": given_files, "make_files": make_files, "ask_to_do": ask_to_do, "modtrap_code": modtrap_code}
+            "saves": saves_tool, "updates": updates, "notes": notes, "given_files": given_files, "make_files": make_files, "ask_to_do": ask_to_do, "modtrap_code": modtrap_code, "sweep": sweep}
 
 __all__ = ["HANDLERS", "given_text", "notes_file", "notes_text"]

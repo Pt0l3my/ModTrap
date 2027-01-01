@@ -35,7 +35,7 @@ STAGES = {
     "demaster": (("dry", "Read what depends on the mods"), ("decide", "Settle what needs judging"), ("approve", "You confirm it"), ("change", "Demaster"),
                  ("tools", "Run the tools"), ("check", "Check the result"), ("report", "Report")),
 }
-TITLES = {"convert": "Turn this modlist into one for AI gameplay", "demaster": "Demaster with Claude"}
+TITLES = {"convert": "Turn this modlist into one for AI gameplay", "demaster": "Demaster with an agent"}
 DO = ("remove", "add", "tool", "setting", "todo")       # a row: a mod out, a mod in, a tool run, a setting, something for the owner
 STAGE_STATES = ("waiting", "going", "yours", "done", "skipped", "failed")
 ROW_STATES = ("planned", "going", "done", "failed", "skipped", "yours")
@@ -49,7 +49,7 @@ SOURCE = re.compile(r"(?i)nexus:\d{1,9}|github:[\w.-]{1,80}/[\w.-]{1,120}|hub:[\
 
 
 class Talk(chat_mod.Chat):
-    """The job's own conversation with Claude Code, kept with the job."""
+    """The job's own conversation with the agent, kept with the job."""
     NAME = "mission"
 
     def __init__(self, api, agent, missions: "Missions") -> None:
@@ -70,25 +70,31 @@ class Talk(chat_mod.Chat):
 
     def stop(self) -> None:
         """A pause leaves a question standing that waits for the owner and not for Claude: their answer goes on with the job."""
-        if self.going:
+        with self._lock:                                    # a message that is just being sent is waited for, and ended
+            going = self.going
+        if going:
             super().stop()
 
-    def take(self, fresh: bool) -> None:
-        """Begins anew, or reads what was kept of the job's conversation."""
+    def answered(self, row: dict, queued: bool = False) -> None:
+        if row["kind"] == "plan":                           # its answer is what was ticked, which the plan itself has
+            row = dict(row, title="Is the plan right?", answer={"words": self.missions.verdict((row.get("answer") or {}).get("words", ""))})
+        super().answered(row, queued)
+
+    def send(self, *args, **more) -> None:
         with self._lock:
-            self.rows, self.sid, self.epoch = [], "", self.epoch + 1
-            self.rev += 1
-            if fresh:
-                return
+            if not self.missions.at_work():                 # paused or stopped in the moment before
+                raise Bad("the job stands still")
+            super().send(*args, **more)
+
+    def take(self, fresh: bool) -> None:
+        """Begins anew, with the agent that is chosen, or reads what was kept of the job's conversation."""
+        data: object = {"who": self.who, "choice": self.choice, "sids": {}}
+        if not fresh:
             try:
                 data = json.loads(self._file().read_text(encoding="utf-8"))
-                self.sid = str(data.get("sid", ""))
-                self.model = data.get("model") if data.get("model") in chat_mod.MODELS else ""
-                for r in data.get("rows", [])[-chat_mod.KEPT:]:
-                    self.rev += 1
-                    self.rows.append(dict(r, id=self.rev, rev=self.rev, **({"going": False} if r.get("going") else {})))
-            except (OSError, ValueError, TypeError, AttributeError):
+            except (OSError, ValueError):
                 pass
+        self._load(data)
 
 
 class Missions:
@@ -101,7 +107,7 @@ class Missions:
         self.folder: Path | None = None
         self.rev = 0
         self.idle = 0
-        self.inbox: list[str] = []          # what the owner said that Claude has not been told yet
+        self.inbox: list[tuple[str, dict | None]] = []      # what the owner said that no agent has been told yet, with its row of the conversation
         self._for: str | None = None        # the ModTrap session the job belongs to
         self.talk = Talk(api, agent, self)
         agent.asks.late = self.answered
@@ -184,14 +190,14 @@ class Missions:
     def start(self, body: dict) -> dict:
         kind = body.get("kind")
         if kind not in STAGES:
-            raise Bad("that is not a job Claude can be given")
-        if not self.agent.on():
-            raise Bad("Claude Code is not switched on here yet: the Chat page does that")
+            raise Bad("that is not a job an agent can be given")
+        if not self.talk.allowed(self.talk.kind):
+            raise Bad("%s is not switched on here yet: the Chat page does that" % self.talk.kind.name)
         cmd, why = self.talk.found(True)
         if not cmd:
             raise Bad(why)
         if self.api.changes is None:
-            raise Bad("this ModTrap was started without the leave to change a modlist, so Claude could not carry anything out")
+            raise Bad("this ModTrap was started without the leave to change a modlist, so an agent could not carry anything out")
         m = self.api._need()
         if self.api._locked():
             raise Bad(self.api._locked())
@@ -226,7 +232,7 @@ class Missions:
                         "stages": [{"key": k, "title": t, "state": "waiting", "note": ""} for k, t in STAGES[kind]], "rows": [], "report": []}
             self.idle, self.inbox = 0, []
             self.talk.take(True)
-            self._say("you", "You gave Claude this job: %s%s." % (TITLES[kind][0].lower() + TITLES[kind][1:] if kind == "convert" else "demaster " + ", ".join("“%s”" % n for n in mods),
+            self._say("you", "You gave %s this job: %s%s." % (self.talk.speaker(), TITLES[kind][0].lower() + TITLES[kind][1:] if kind == "convert" else "demaster " + ", ".join("“%s”" % n for n in mods),
                                                                  ", in a profile of its own, “%s”" % self.api.profile if self.now["profile_was"] else ""))
             if self.now["profile_was"]:             # MO2 can keep the game's own settings files outside the profiles: then both use them
                 from .instance import _decode, _read_bytes, parse_ini
@@ -236,8 +242,8 @@ class Missions:
                     pass
             self._keep()
         self._record("mission begun", what=TITLES[kind], mods=mods)
-        log.info("Claude has a job: %s", TITLES[kind])
-        self._tell(self._brief(), "ModTrap gave Claude the job.")
+        log.info("%s has a job: %s", self.talk.speaker(), TITLES[kind])
+        self._tell(self._brief(), "ModTrap gave %s the job." % self.talk.speaker())
         return self.public()
 
     def _brief(self) -> str:
@@ -266,6 +272,9 @@ class Missions:
         if what == "answer":
             self.agent.asks.answer(body.get("id"), body.get("picked"), body.get("words"))
             return self.public()
+        if what == "model":                             # for the job in hand, or for the one begun next
+            self.talk.choose(body)
+            return self.public()
         if self.now is None:
             raise Bad("there is no job in hand")
         if what == "pause":
@@ -278,11 +287,6 @@ class Missions:
             self.owner_says(body.get("text"))
         elif what == "approve":
             self.approve(body)
-        elif what == "model":
-            if body.get("model") not in chat_mod.MODELS:
-                raise Bad("that is not a model that can be chosen here")
-            self.talk.model = body["model"]
-            self.talk._keep()
         elif what == "skip":
             self.agent.getting.drop(str(body.get("id") or ""))
         elif what == "back":
@@ -310,13 +314,13 @@ class Missions:
             if not self.going():
                 raise Bad("this job is over")
             if self.talk.going or self._telling:
-                raise Bad("Claude is at work already")
+                raise Bad("%s is at work already" % self.talk.speaker())
             if self.astray():
                 raise Bad(self.astray())
             if self._asked():
                 self.now.update(state="yours", note="")
                 self._keep()
-                raise Bad("Claude waits for your answer first")
+                raise Bad("%s waits for your answer first" % self.talk.speaker())
             self.idle = 0
             self._telling = True
             self.now.update(state="working", note="")
@@ -365,8 +369,7 @@ class Missions:
             if idle and self.astray():
                 raise Bad(self.astray())
             if not idle:
-                self.inbox.append(text)
-                self.talk._add("you", text)
+                self.inbox.append((text, self.talk._add("you", text, queued=True)))
             else:
                 self._telling = True
                 if self.now["state"] in ("working", "paused"):
@@ -377,21 +380,26 @@ class Missions:
 
     # --- Claude's answers, one after another --------------------------------------------------------------------------
 
-    def _tell(self, text: str, shown: str | None, you: str = "") -> None:
-        """Gives Claude the next message. `shown` stands in the conversation for it; for the owner's own words, `you` does."""
+    def _tell(self, text: str, shown: str | None, you: str = "", row: dict | None = None) -> None:
+        """Gives Claude the next message. `shown` stands in the conversation for it; for the owner's own words, `you` does, and for an
+        answer of theirs the row that is there already."""
         with self._lock:
             self._telling = True
             self.now["turns"] += 1
             more, self.inbox = self.inbox, []
         if more:
-            text += "\n\nThe owner said meanwhile:\n" + "\n".join(more)
-        if you:
-            self.talk._add("you", you)
+            text += "\n\nThe owner said meanwhile:\n" + "\n".join(t for t, _r in more)
+        carried = tuple(r for r in (row, *(r for _t, r in more)) if r is not None)
         try:
-            self.talk.send(text, None, shown or "")
+            self.talk.send(text, None, shown or "", you, carried)
         except Bad as e:
+            self.talk.missed(carried)
+            if you:
+                self.talk._add("you", you, unheard=True)
+            self.talk._keep()
             with self._lock:
-                self.now.update(state="paused", note=str(e))
+                if self.at_work():
+                    self.now.update(state="paused", note=str(e))
                 self._keep()
         finally:
             self._telling = False
@@ -435,7 +443,7 @@ class Missions:
             if n is None or n["state"] in (*OVER, "paused") or self.talk.going:
                 return
             if why:
-                n.update(state="paused", note="You stopped Claude." if why == "stopped" else why)
+                n.update(state="paused", note="You stopped %s." % self.talk.speaker() if why == "stopped" else why)
                 self._keep()
                 return
             wait = self._pressing()
@@ -449,7 +457,7 @@ class Missions:
                 return
             self.idle = 0 if used else self.idle + 1
             if self.idle >= IDLE_MOST or n["turns"] >= TURNS_MOST:
-                n.update(state="paused", note="Claude stopped without ending the job. Press “Go on”, or write to it what it should do." if self.idle >= IDLE_MOST else "This job has become very long. Press “Go on” if it should go on.")
+                n.update(state="paused", note="%s stopped without ending the job. Press “Go on”, or write to it what it should do." % self.talk.speaker() if self.idle >= IDLE_MOST else "This job has become very long. Press “Go on” if it should go on.")
                 if n["turns"] >= TURNS_MOST:
                     n["turns"] = 0
                 self._keep()
@@ -465,17 +473,18 @@ class Missions:
         if row.get("talk") != "mission" or self.now is None or self.now["state"] in OVER:
             return
         said = self.words_of(row)
+        mine = next((r for r in reversed(self.talk.rows) if r["who"] == "asked" and r.get("ask") == row["id"]), None)
         with self._lock:
             if self.now["state"] == "paused":           # an answer is a word to go on
                 self.now.update(state="working", note="")
             if self._asked() or not self._next():
-                self.inbox.append(said)
+                self.inbox.append((said, mine))
                 self._keep()
                 return
             self.now.update(state="working", note="")
             self.idle = 0
             self._keep()
-        self._tell(said, "You answered: %s" % (row.get("result") or "done"))
+        self._tell(said, "", row=mine)
 
     PRESS = "%d download(s) wait for your press: the button beside each opens its page."
 
@@ -506,7 +515,8 @@ class Missions:
         """What the owner wrote while Claude was at work, to go with the answer of whatever tool it uses next."""
         with self._lock:
             more, self.inbox = self.inbox, []
-        return "\n\n[The owner wrote meanwhile: %s]" % " / ".join(more) if more else ""
+        self.talk.reached([r for _t, r in more if r is not None])
+        return "\n\n[The owner wrote meanwhile: %s]" % " / ".join(t for t, _r in more) if more else ""
 
     # --- what Claude does with the job (agenttools.mission) --------------------------------------------------------------
 
@@ -672,7 +682,7 @@ class Missions:
         if body.get("ask") != ask["id"]:                        # the page shows an older one: what is ticked there is not this plan
             raise Bad("the plan has changed since it was shown: look at it again")
         if again and not words.strip():
-            raise Bad("write what Claude should change")
+            raise Bad("write what should be changed")
         with self._lock:
             n = self.now
             new = [r for r in n["rows"] if r["approved"] is None]
@@ -715,14 +725,14 @@ class Missions:
             self._keep()
         name = ""
         try:
-            name = self.agent.shelf.write("%s %s.md" % ("AI conversion" if n["kind"] == "convert" else "Demaster with Claude", time.strftime("%Y-%m-%d %H-%M")), self.report())["name"]
+            name = self.agent.shelf.write("%s %s.md" % ("AI conversion" if n["kind"] == "convert" else "Demaster with an agent", time.strftime("%Y-%m-%d %H-%M")), self.report())["name"]
             n["file"] = name
         except (shelf.Refused, OSError) as e:
             log.warn("the report could not be written: %s", e)
         with self._lock:
             self._keep()
         self._record("mission done", what=n["title"], done=[r["name"] for r in n["rows"] if r["state"] == "done"])
-        log.info("Claude's job is done: %s", n["title"])
+        log.info("the agent's job is done: %s", n["title"])
         return "The job is done%s. End your answer with a line or two for the owner." % (", and its report is kept as “%s”" % name if name else "")
 
     def report(self) -> str:
@@ -747,18 +757,18 @@ class Missions:
         now = n["state"] if n is not None else ""
         if now in ("working", "yours"):                 # as it is at this moment
             now = "yours" if self._asked() or self._pressing() and not self.talk.going else "working" if self.talk.going or self._working() else now
-        return {"rev": self.rev, "state": now, "kind": n["kind"] if n is not None else "", "title": n["title"] if n is not None else "",
+        return {"rev": self.rev, "speaker": self.talk.speaker(), "state": now, "kind": n["kind"] if n is not None else "", "title": n["title"] if n is not None else "",
                 "stage": next((s["title"] for s in n["stages"] if s["state"] in ("going", "yours")), "") if n is not None else "", "press": sum(r["state"] == "press" for r in self.agent.getting.waiting())}
 
     def public(self, after: int = 0) -> dict:
         self.follow()
-        on = self.agent.on()
+        on = self.talk.allowed(self.talk.kind)
         cmd, why = self.talk.found() if on else ([], "")
         with self._lock:
             n = self.now
             return {**self.brief(), "now": dict(n) if n is not None else None, "past": self.past(), "on": on, "ready": bool(cmd), "why": why, "changes": self.api.changes is not None,
                     "modlist": self.api.status == "ready", "profile": self.api.profile or "", "work": self.agent.works.public(), "asks": self.agent.asks.public(),
-                    "fetches": self.agent.getting.public(), "talk": {"going": self.talk.going, "rev": self.talk.rev, "epoch": self.talk.epoch, "model": self.talk.model, "models": list(chat_mod.MODELS),
+                    "fetches": self.agent.getting.public(), "talk": {"going": self.talk.going, "rev": self.talk.rev, "epoch": self.talk.epoch, **self.talk.chooser(),
                                                                       "rows": [r for r in self.talk.rows if r["rev"] > after]}}
 
     def told(self, offset: int = 0) -> dict:

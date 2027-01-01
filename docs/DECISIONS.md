@@ -160,6 +160,8 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
 - **2027-01-01.** MT129 (a modlist turned into one for AI gameplay, as a job Claude carries out: a plan the owner approves, in a copy of the
   profile). MT130 (what mods script, counted; look-ups at Nexus, GitHub and the plugin hub). MT131 (questions as a box on any page). MT132
   (getting mods). MT133 (the demaster with Claude, a switch). MT134 (new programs are always asked). MT135 (two profiles, one set of mods).
+  MT136 (the agents keep nothing private, sweep for it, and send nothing out). MT137 (Google Antigravity as a second agent, one talk with either).
+  MT138 (model and thinking, chosen for each agent).
 - **Open.** MT117 (what of Concord is still to come; the look-ups at Nexus came with MT130), MT118 (the owner's own Claude Code window can reach more than the Chat tab). Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
 
@@ -3614,3 +3616,50 @@ takes away agency from the AI to roleplay freely. […] you are given free hand,
 - **Nothing is uninstalled in a copied profile** when a newer version takes a mod's place, whatever Settings says.
 - **A settings file of a mod the other profile uses is left as it is** in the copied one.
 - **What was done in a profile is put back in that profile**: elsewhere its Revert is not offered, and is refused with the profile's name.
+
+## MT136
+
+**The agents keep nothing private, sweep for it, and send nothing out** · *2027-01-01 · From the owner's message*
+
+The owner: "yeah definitely the agents must be told not to keep anything private about the user, a comprehensive sweep tool, and also instruct the
+agent to carry out sweep, and never to send anything out from the user's PC."
+
+- **Told so**, in the first rules every agent reads, in the Chat, in a job and in the owner's own window: privacy comes before the task; what
+  counts as private; where it must not stand (notes, known crashes, files, plans, code, a memory of its own).
+- **A tool to sweep with.** It goes through all the agents keep here: files, also inside archives, their names, notes, known crashes, the job, a
+  change to ModTrap. What is private for sure is taken out; what may be is shown, for the agent or the owner to judge.
+- **Not left to the agent alone.** Before a file is shown to the owner, ModTrap sweeps it itself, whatever the agent did, and the card says
+  what came of it. The owner has the same sweep as a button, "Sweep now".
+- **The owner's own words.** A list of what no rule can know: a real name, a place, a nickname. They are taken out wherever a name of the PC is.
+  The list stays on the PC, out of a saved session too, and no agent can read it.
+- **Nothing leaves by an agent's hand.** It is told so, and has no tool that sends. A look-up at a site that would carry something private is refused
+  whole. A change to ModTrap's own code that could send something is marked before the owner puts it in place.
+- **What does leave, said plainly:** what an agent reads goes to its maker, cleaned. That is how such an agent works, and it is why each is switched
+  on by the owner (MT116, MT137).
+
+## MT137
+
+**Google Antigravity as a second agent, and a talk that goes on with either** · *2027-01-01 · From the owner's message*
+
+The owner: "Can you also add Google Antigravity support? then allow the chat to carry on with any agent selected."
+
+- **The owner's own installed program**, signed in by them, as with Claude Code. Its terms permit that (AG01§1).
+- **Switched on for itself.** Leave for Claude Code is none for Antigravity: Google may keep what it gets, have people read it and learn from it,
+  unless the owner switches that off at Google (AG01§2). ModTrap says so first, in the same words on the card, in the box and in the guide.
+- **The same tools, the same Allows, nothing of its own.** Its own tools for files, commands and other agents are shut, and a run that uses one
+  all the same is ended (AG01§5). Web search as with Claude Code: only when ticked.
+- **One talk.** Another agent can be chosen between any two messages, in the Chat and in a job. The one that takes over is given what was said and
+  done since it last took part, cleaned, as a record. That is said before, and a line in the talk says that it happened.
+- **A picture goes to the one it was shown for.** The owner approved it with its maker's name beside it. For the other agent it is given again.
+- **Not offered:** ModTrap's tools in the owner's own Antigravity window (AG01§7), and the models called Orchestrator (AG01§4).
+
+## MT138
+
+**Model and thinking, chosen for each agent** · *2027-01-01 · From the owner's message*
+
+The owner: "also add the models and their thinking efforts (from both Claude code and AG)".
+
+- Agent, model and thinking stand side by side at the top of the Chat and of AI jobs, and hold from the next message on. Each agent keeps its own
+  choice. "Usual" leaves it to the agent.
+- Claude Code: its families, by the names it takes, and its five levels (CC01§8). Antigravity: what `agy models` says the account has, each with the
+  levels it has (AG01§4).

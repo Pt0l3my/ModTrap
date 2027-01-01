@@ -26,6 +26,7 @@ KNOWN = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 ANSWER_MOST = 16 * 1024 * 1024          # bytes of one answer: a picture is up to 4 MB, and more as text
 WAIT = 28 * 60.0                        # an answer may wait for the owner's Allow (agent.ASK_WAIT, agentwork.MISSION_WAIT); Claude Code gives it half an hour
 IN_CHAT = "MODTRAP_IN_CHAT"
+AGENT = "MODTRAP_AGENT"                 # which agent the bridge was started for
 CLOSED = "ModTrap is not running, or is too old for this. Start ModTrap on this PC, then try again."
 
 
@@ -38,7 +39,7 @@ def ask(tool: str, args: dict, opened: Callable[[http.client.HTTPConnection], No
     try:
         conn = http.client.HTTPConnection(handover.HOST, r["port"], timeout=WAIT)
         try:
-            conn.request("POST", PATH, body=json.dumps({"tool": tool, "args": args, "talk": os.environ.get(IN_CHAT, "")}).encode("utf-8"), headers={HEADER: key, "Content-Type": "application/json"})
+            conn.request("POST", PATH, body=json.dumps({"tool": tool, "args": args, "talk": os.environ.get(IN_CHAT, ""), "agent": os.environ.get(AGENT, "")}).encode("utf-8"), headers={HEADER: key, "Content-Type": "application/json"})
             if opened is not None:
                 opened(conn)
             resp = conn.getresponse()

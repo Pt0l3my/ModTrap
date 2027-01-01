@@ -62,3 +62,14 @@ Read in Claude Code's documentation on 2027-01-01; not tried with a real one.
 - **FACT (documentation).** An answer of a tool over 25,000 tokens is refused, and a text over 50,000 characters is put into a file that
   Claude would have to open. ModTrap cuts its answers at 45,000 characters.
 - **SO:** no call of ModTrap's waits longer than 25 minutes, and the bridge gives up after 28.
+
+## 8. Which model, and how hard it thinks (2027-01-01)
+
+Read in Claude Code's documentation (model configuration, command line) on 2027-01-01; not tried with a real one.
+
+- **FACT (documentation).** `--model` takes a family's name (`fable`, `opus`, `sonnet`, `haiku`), which stands for the newest of it the account has.
+- **FACT (documentation).** `--effort` takes `low`, `medium`, `high`, `xhigh` and `max`. A level a model does not have falls to the next one below
+  that it has, so that none of the five ends a run.
+- **FACT (documentation).** What counts first is the environment's `CLAUDE_CODE_EFFORT_LEVEL`, then the session, then `--effort`, then the settings.
+- **SO:** where the owner chose a level in ModTrap, that variable is left out of what Claude Code is started with; where they chose none, all is as
+  they have it.

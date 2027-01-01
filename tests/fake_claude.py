@@ -14,7 +14,8 @@ def say(**m) -> None:
 
 args = sys.argv[1:]
 text = sys.stdin.buffer.read().decode("utf-8")
-word = text.split()[0]
+END = "The owner's message:]"                       # of what an agent is given that takes a conversation up
+word = os.environ.get("FAKE_CLAUDE_DOES") or (text.rsplit(END, 1)[1] if END in text else text).split()[0]
 
 
 def job(steps: list) -> None:

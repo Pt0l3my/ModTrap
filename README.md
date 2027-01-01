@@ -87,12 +87,14 @@ starts it again.
 ModTrap updates itself: the version at the top of the page is a button, and a release file dropped in its box is
 checked, put in place (the version in use is kept aside), tried, and started.
 
-The **Chat** tab talks with the Claude Code you have installed and signed in to, and gives it ModTrap's tools: it can read
+The **Chat** tab talks with an AI agent you have installed and signed in to, Claude Code or Google's Antigravity, and gives it ModTrap's tools: it can read
 the modlist, ModTrap's log, Skyrim's crash, script extender and Papyrus logs, and which plugins your saves need, and it can
-write a change to ModTrap itself in a copy, for you to look at. It is off until you switch it on. What Claude reads goes to
-Anthropic through your own account, after ModTrap has taken out your folders, your Windows name, addresses, keys and
-passwords, by rules that catch the usual forms. Whatever would change the modlist is shown to you first and waits for
-your Allow. One line, copied from the tab, gives the same tools to your own Claude Code window. Once you and Claude have
+write a change to ModTrap itself in a copy, for you to look at. It is off until you switch it on, each agent for itself. What Claude reads goes to
+Anthropic and what Antigravity reads to Google, through your own account, after ModTrap has taken out your folders, your Windows name, addresses, keys and
+passwords, and any word you name yourself, by rules that catch the usual forms. Google may keep it and learn from it unless you switch that off in
+Antigravity. You choose the agent, its model and how hard it thinks, and can change agents in the middle of a talk. The agents are told to keep nothing private about
+you and to send nothing anywhere; a sweep looks through all they keep, before a file is shown to you and whenever you press for it. Whatever would change the modlist is shown to you first and waits for
+your Allow. One line, copied from the tab, gives the same tools to your own Claude Code window. Once you and the agent have
 found out what a crash was, it goes on a list of known crashes on your PC, for all your modlists, and a later crash like it
 is recognised; the list begins empty. It also makes files for you to keep or to send on: texts such as a report in `.md`, copies
 of logs, and `.zip` or `.7z` archives of them, with the same private parts taken out. They show in the talk, where you can look
@@ -100,19 +102,19 @@ inside and save them; ModTrap sends them nowhere. And you can give it files of y
 log, a settings file), or a `.zip` or `.7z` of them, and it goes with your next message. A picture works too, also a pasted screenshot: it is shown to
 you first, and you can black out parts of it, since no rule can take private parts out of a picture.
 
-The **Crashes** page tells the modlist's crash logs apart without Claude Code: which crash came how often and when last,
+The **Crashes** page tells the modlist's crash logs apart without any agent: which crash came how often and when last,
 whether it came again after you called it fixed, in which mod's file it fell, and whether it is one of the known crashes.
 Each log can be read there, and copied to be shown to others with your folders, your Windows name and the description of
 your PC taken out. Skyrim writes no crash logs by itself: a crash logger, an SKSE plugin, does.
 
-On the **AI jobs** page Claude Code carries out longer work with you. It can turn a modlist made for scripted play into one for AI
+On the **AI jobs** page the agent carries out longer work with you. It can turn a modlist made for scripted play into one for AI
 gameplay with SkyrimNet: it looks at what each mod scripts, asks what only you can say, shows a plan for you to tick, takes mods
 out by the demaster, gets and installs the AI mods, runs the tools again, and ends with a report. It works in a copy of your MO2
-profile, so your own stays as it is. The demaster can be given to it too, with the switch "With Claude" beside its button.
+profile, so your own stays as it is. The demaster can be given to it too, with the switch "With an agent" beside its button.
 Nothing is changed before you have approved the plan, and a new program is never set up without your word.
 
 The **User guide** page shows how to use all of this in pictures and steps: each step has a drawing of where to press, and a
-press that goes there. It begins with the five steps that get ModTrap ready, and one guide sets up Claude Code for the Chat.
+press that goes there. It begins with the five steps that get ModTrap ready, and two guides set up Claude Code and Antigravity for the Chat.
 It can be read before a modlist is open.
 
 To try it on Windows from the package (`ModTrap-<version>-win64.zip`, built by `tools/build_exe.py`): unpack it and

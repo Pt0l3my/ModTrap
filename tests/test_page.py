@@ -34,7 +34,7 @@ class PageTests(unittest.TestCase):
         for place in ("askPut(pop,", "askPut(box, now.map(", "askPut(box, [...now.map("):
             self.assertIn(place, self.js)
         go = self.js[self.js.index("async function demasterGo("):]
-        self.assertLess(go.index("demasterWithClaude()"), go.index("/api/probe/start"))
+        self.assertLess(go.index("demasterWithAgent()"), go.index("/api/probe/start"))
 
     def test_nothing_is_loaded_from_outside_and_nothing_runs_inline(self):
         page = server.assemble("nonce", "token").decode("utf-8")
@@ -746,6 +746,40 @@ class TheChatPage(unittest.TestCase):
         for word in ("goes to Anthropic", "your own Claude account", "changes nothing by itself", "not every form there could be", 'id="chat-on"'):
             self.assertIn(word, card)
         self.assertNotIn("sends nothing anywhere", self.html)
+
+    def test_antigravity_is_switched_on_with_its_own_words_only(self) -> None:
+        """MT137. What goes to Google, and what Google may do with it, is said before, on the card and in the box alike."""
+        card = self.html[self.html.index('id="what-antigravity"'):self.html.index('id="chat-talk"')]
+        for word in ("goes to Google", "your own Google account", "stored, read by people who work for Google, and used for its products and models", "Enable Telemetry", "ModTrap cannot see or change that switch",
+                     "a talk begun here with another agent", "changes nothing by itself", 'id="chat-on-agy"'):
+            self.assertIn(word, card)
+        allow = self.js[self.js.index("async function agentAllow"):self.js.index("async function agentConnect")]
+        self.assertIn('$("what-" + a.id).cloneNode(true)', allow)                                 # the same words, not others
+        self.assertLess(allow.index("if (!a.allowed)"), allow.index("return agentConnect("))
+        # Where an agent is chosen, here or on AI jobs, one that is not allowed yet goes by that box.
+        self.assertIn("if (a && (a.allowed || await agentAllow(a, take))) await choose({ agent: a.id });", self.js)
+        jobs = (PAGE / "mission.js").read_text(encoding="utf-8")
+        self.assertEqual((self.js + jobs).count("agentPicksWork(\""), 2)
+        self.assertEqual((self.js + jobs).count("/api/chat/connect"), 1)
+
+    def test_agent_model_and_thinking_are_chosen_on_both_pages(self) -> None:
+        """MT138."""
+        for at in ("chat", "ai"):
+            for what in ("agent", "model", "effort"):
+                self.assertIn('<select id="%s-%s">' % (at, what), self.html)
+        self.assertIn("d.levels[e]", self.js)
+
+    def test_the_owners_private_words_and_the_sweep(self) -> None:
+        """MT136. The list is asked for when its box is opened, and never stands among what the round brings."""
+        box = self.js[self.js.index("function chatPrivacy()"):]
+        box = box[:box.index("\n}\n")]
+        self.assertIn("if (!box.open || read) return;", box)
+        self.assertIn('await api("/api/chat/private", {})', box)
+        self.assertEqual(self.js.count("/api/chat/private"), 2)
+        self.assertIn('api("/api/chat/sweep", { fix: !!fix })', box)
+        self.assertIn('id="chat-privacy"', self.html)
+        self.assertIn("chatSwept(r.swept)", self.js)
+        self.assertIn("w.sends.length", self.js)
 
     def test_its_own_questions_do_not_start_a_round(self) -> None:
         app = (PAGE / "app.js").read_text(encoding="utf-8")

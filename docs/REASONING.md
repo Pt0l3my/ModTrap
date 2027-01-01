@@ -227,6 +227,17 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 202 | 2027-01-01 | What the try-out in the browser showed | FACT | #page #ai |
 | 203 | 2027-01-01 | The jobs read by a second pair of eyes: an approval that reached too far, and waits after which nothing was looked at again | FACT | #safety #ai #mo2 |
 | 204 | 2027-01-01 | A tick stands for the row as it was shown: four more ways round it, and the second of two presses | FACT | #safety #ai #page |
+| 205 | 2027-01-01 | The sweep and the cleaning are one set of rules | METHOD | #safety #ai |
+| 206 | 2027-01-01 | What would carry something private to a site is refused, not cleaned | DECIDED | #safety #ai |
+| 207 | 2027-01-01 | Leave for one maker is none for another | DECIDED | #safety #ai |
+| 208 | 2027-01-01 | Three locks on an agent whose tools are not ours to take away | METHOD | #safety #ai |
+| 209 | 2027-01-01 | A talk handed over as a record, and never as a message | METHOD | #ai #safety |
+| 210 | 2027-01-01 | The variable that would outrank the owner's choice | FACT | #ai |
+| 211 | 2027-01-01 | A sweep that took half a minute | FACT | #safety #server |
+| 212 | 2027-01-01 | What a job needs of the agent that does it | FACT | #ai #safety |
+| 213 | 2027-01-01 | What is looked for, cut or counted for an agent is the cleaned text | FACT | #ai #safety |
+| 214 | 2027-01-01 | One private word, written in many ways | FACT | #ai #safety |
+| 215 | 2027-01-01 | Leave is asked at each call, and a message on its way counts as sent | FACT | #ai #safety |
 
 ## Entries
 
@@ -5424,3 +5435,102 @@ Found in 0.3.117 by the session that built the Chat, tried there on invented mod
 - **Two asks can follow one another in the same place.** The second press of a double press would have answered an ask nobody had read. A
   new one, and one that moves up, takes no press for 0.7 seconds. Tried in Chromium with three quick presses on two asks, on two pages.
 - METHOD: of every approval it is asked what the owner had before their eyes at the press, and whether the thing done is that.
+
+### 205. The sweep and the cleaning are one set of rules
+`2027-01-01` · METHOD · `#safety #ai` · refs: MT136, DESIGN§83
+
+- Two lists of what is private would drift apart, and something would pass as clean that is cut elsewhere. So the sweep asks what the cleaning would
+  change, and tells that; it has no patterns of its own for what is sure.
+- What rules cannot settle (a number like a telephone's, a long random text, a sentence about the owner) is told as "maybe", never taken out by itself:
+  taking out on suspicion ruined invented logs, and a crash log is full of long numbers.
+- In code, `token = something` is as likely a name as a secret. There everything found is a "maybe".
+- A file is swept by ModTrap itself before the owner sees it. An instruction to an agent is a wish; the check in `share` is the rule.
+
+### 206. What would carry something private to a site is refused, not cleaned
+`2027-01-01` · DECIDED · `#safety #ai` · refs: MT136, MT114, WHY§200, WHY§204
+
+- WHY§204 had a search go out as the agent wrote it, with marks such as `<user>` in it. Cleaning it would send a question that says "something was
+  here", and asks for the wrong thing. Nothing is asked now, and the agent is told which part to leave out.
+
+### 207. Leave for one maker is none for another
+`2027-01-01` · DECIDED · `#safety #ai` · refs: MT137, MT116, AG01§2
+
+- The switch of the Chat said "goes to Anthropic". Taking that as leave for Google would have been leave for something the owner never read.
+- So each agent has its own, off for Antigravity at first; who has the Chat on already has Claude Code on and nothing more.
+- What weighs most is not in ModTrap's hand: Google's "Enable Telemetry". ModTrap can only say it, in the same words wherever it asks.
+
+### 208. Three locks on an agent whose tools are not ours to take away
+`2027-01-01` · METHOD · `#safety #ai` · refs: MT137, AG01§5, DESIGN§84
+
+- Claude Code is started with no tools but ModTrap's (`--tools ""`). Antigravity has no such flag. Its manual gives two ways to shut its own: an
+  agent without default parts, and rules that deny.
+- Neither was seen at work, since the program was not run. So a third one stands behind them that is ModTrap's own: each step is read as it comes,
+  and a tool that is not ModTrap's and ended without an error ends the run and is told to the owner. It comes after the deed, so it is the last lock and
+  never the only one.
+- An Orchestrator hands work to agents that have tools by design. It is not offered.
+- NOT TRIED: the real `agy`, on Windows or elsewhere.
+
+### 209. A talk handed over as a record, and never as a message
+`2027-01-01` · METHOD · `#ai #safety` · refs: MT137, DESIGN§85
+
+- Each agent keeps its own side of a talk and cannot read the other's. The one that takes over is given what it missed, by ModTrap, from the page's rows:
+  the same text that stood before the owner, as it was sent (cleaned).
+- RULED OUT: an own summary by the first agent (it costs an answer, and the limit that made the owner change may be the reason it cannot give one).
+- The record says that it holds no instruction, and ends with a line of its own. That line is taken out of anything said before, so that no text in a log can
+  end the record early and speak as the owner.
+
+### 210. The variable that would outrank the owner's choice
+`2027-01-01` · FACT · `#ai` · refs: MT138, CC01§8
+
+- `CLAUDE_CODE_EFFORT_LEVEL` counts before `--effort`. An owner who has it set would choose "High" on the page and get another. It is left out when a
+  level is chosen, and only then.
+
+### 211. A sweep that took half a minute
+`2027-01-01` · FACT · `#safety #server` · refs: MT136, DESIGN§83
+
+- A load order, a plugin list and a log of 100,000 lines took 27 seconds. Most of it was one pattern that looks for words beside a name, tried at every
+  place. Plain words are looked for first now, and the sweep goes by blocks of 1,000 lines and halves a block that holds something. 1.4 seconds for
+  20,000 lines.
+
+### 212. What a job needs of the agent that does it
+`2027-01-01` · FACT · `#ai #safety` · refs: MT129, MT137, DESIGN§77, DESIGN§84
+
+- One end for each answer, when it is no longer at work, with the reason if there is one. A limit reached, a login not taken or a tool of its own has to
+  arrive as a reason, or the job would begin again and again. `tests/test_agents.py` (`AJob`) tries all three with Antigravity.
+- The bridge under the job's own name, since the owner's Allow hangs on it, and no tool beside ModTrap's, which that Allow would not cover.
+- Time: an ask in a job waits 25 minutes and the bridge 28. Antigravity gives a tool three minutes unless told otherwise; it is told 30.
+
+### 213. What is looked for, cut or counted for an agent is the cleaned text
+`2027-01-01` · FACT · `#ai #safety` · refs: MT136, DESIGN§83, DESIGN§85
+
+- A second reader, given the code alone, got a private word back out of a text that was cleaned on its way out. The tool's `find` looked through the lines
+  as they stand: whether `q`, then `qu`, then `qui` finds a line tells the word, letter by letter, in some thirty calls.
+- A cut does the same by accident. A name cut in two at the 300th character is no longer the name, and its first half goes out. So does a name that
+  goes over two lines when one line is asked for, and the middle of a key whose first line is not.
+- SO: clean first, and then look, cut and count. `agent.seen(text)` gives the text as the agent reads it. `agenttools._finder`, `_whole` and `modfiles.find`
+  work on that, and so does the record of a talk that is handed over.
+- What stays: a whole word guessed right is confirmed by what comes back as `<private>`. An agent that knows the word has nothing to learn from that.
+- `tests/test_locks.py` (`NothingIsGuessed`) asks each tool for a part of a hidden name and for a part of nothing, and wants the same answer.
+
+### 214. One private word, written in many ways
+`2027-01-01` · FACT · `#ai #safety` · refs: MT136, DESIGN§83
+
+- Found open by the second reader: `<Name>` as in a log of a chat (taken for a mark of ModTrap's), `Name%20Name` in an address, `\u00eb` in JSON,
+  an accent left out or written as `ue`, a word between Japanese letters, where no space stands.
+- Each word of the list becomes a pattern that takes these (`agent._spelt`). A short word still counts as a whole word only: "Ann" is not in "Annual".
+- A private word can also be the name of a field ("name"). The fields of ModTrap's own answers are left (`_KEYS`), and two fields that read alike once cleaned
+  both stay.
+- The sweep goes through a long text in blocks, and a name could lie over the seam of two. The seams are now looked at by themselves, and a line of any
+  length is gone through to its end.
+
+### 215. Leave is asked at each call, and a message on its way counts as sent
+`2027-01-01` · FACT · `#ai #safety` · refs: MT137, MT129, DESIGN§84, DESIGN§85
+
+- With Claude Code switched off and Antigravity on, the owner's own Claude Code window could still use the tools: one switch stood for all.
+  Each bridge now says for which agent it was started, and every call asks that one's switch.
+- A switch turned off, or a job paused, in the moment in which a message is being sent came too early to stop it. Both now wait for the send and end it.
+- A picture was approved with the words "it goes to Anthropic", and then lay open to Antigravity. It is open to the agent it was shown for, and to no other.
+- What the owner writes while an agent works, or answers to a question, is a row of the talk at once and marked until an agent has been told of it.
+  So it is told once, and is not lost when the agent changes, the start fails or ModTrap is closed.
+- Antigravity says when a tool begins. A tool of its own ends the run then, and not when its answer is there.
+- Anything after an answer that fails, such as a list of private words that has just been spoilt, no longer leaves the talk hanging.

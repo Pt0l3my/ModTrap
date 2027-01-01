@@ -2255,3 +2255,49 @@ them; `guide.css` the looks. No guide is a page of its own to the rest of ModTra
   `askNode` keeps one element for each ask, so that a half-written answer stays.
 - "With Claude": the setting `agent_demaster`; `demasterGo` hands over to `demasterWithClaude`. While a job goes, the Process page offers
   nothing to press beside it (`aiAtIt`).
+
+## 83. The owner's privacy: one set of rules, the words, the sweep (MT136, WHY§205, WHY§206)
+
+- `agent.Clean` is the one place that says what is private for sure. `private.words()` (`private-words.json` in ModTrap's folder) and, on Windows, the
+  account's full name go into it; what they stood for reads `<private>`. A list that is there and cannot be read stops every tool (`Bad`).
+- Whatever a tool looks for, cuts or counts is the cleaned text (`agent.seen`, WHY§213). How a word may be spelt: `agent._spelt` (WHY§214).
+- `sweep.find(text, clean)` is the difference `Clean` would make, told by line and kind. `sweep.maybe(text)` is what rules can only suspect.
+  `sweep.sends(diff)` marks new lines of code that could send. `sweep.look(a, what, names, text, fix)` goes through the places; with `fix` it
+  takes out, packing an archive anew (`_anew`). A place that cannot be read is a finding.
+- The tool `sweep`; `make_files` `share` calls `look(…, fix=True)` itself and refuses what is still private. Notes, crash marks and known
+  crashes are cleaned as they are kept, and the answer names what may still be private (`_doubt`).
+- `Agent._leaving`: an argument that goes to a site (`look_up`, `LEAVES`) and would be changed by `Clean`, or holds one of its marks, is
+  refused before anything is asked.
+- The page: `chatPrivacy` (words, "Sweep now"), `chatSwept` on a shared file's card, `workshop.public()["sends"]` on the card of a change.
+  `POST /api/chat/sweep {fix}`, `/api/chat/private`, `/api/chat/private/keep {words}`. No tool reaches the last two.
+
+## 84. The agents (MT137, MT138, AG01, CC01§8)
+
+- `agents.Kind`: what an agent is called, its maker, its setting, where it is found, how it is started (`start` gives `Started`), its models, and
+  the `Turn` that reads its lines into the chat's rows. `ClaudeCode` and `Antigravity`; `agents.make()` at the start of `Agent`, one set for all.
+- Settings `agent_on`, `agent_claude` (on), `agent_google` (off). `Chat.allowed(kind)` needs the first and its own. Switching one off ends what it has
+  in hand. `Chat.connect` switches on the one named; with everything off before, the others are switched off with it.
+- Antigravity starts in `%ProgramData%\ModTrap\antigravity\<chat>`, outside the owner's folders, or in ModTrap's own where that cannot be had. There
+  stand `.agents/mcp_config.json` and `.agents/agents/modtrap.md` alone; a folder with anything else in it is not used. The run's settings are a
+  file of ModTrap's given by `--settings`.
+- `AntigravityTurn` ends the run when it comes with tools of its own, or when a tool that is not ModTrap's begins.
+- The bridge says for which agent it was started (`MODTRAP_AGENT`, none for the owner's own Claude Code window); each call asks that one's switch
+  (`Agent._kind`, WHY§215). A switch turned off ends a message that is being sent at that moment too.
+- A picture is open to the agents it was shown for (`shelf.Given.shown_for`, kept beside the folder); giving it again adds one.
+- The choice of agent, model and thinking is kept with the conversation and, as the last one, in `chat/agents.json`, with the models named.
+
+## 85. A conversation carried on by another agent (MT137, WHY§209)
+
+- One list of rows; each has `by`. Each agent has its own conversation id (`sids`). `Chat._meanwhile` makes the record of what came since this agent
+  last took part: at most 60,000 characters, the newest, 6,000 of one message, each cleaned before it is cut. Every line of it begins with "|", and it
+  ends with a line that holds a mark made anew each time; the owner's message follows.
+- A question an agent asked and its answer are a row (`asked`), so the next agent has them too.
+- What the owner says while an agent works is a row marked `queued` until an agent has been told of it (`Chat.reached`, `Chat.missed`).
+- A message no answer came to is marked `unheard` and goes into the next record. An agent that forgot its conversation is given all of it.
+- `mission.Talk` is the same class, so a job can change hands too.
+
+## 86. Choosing, on the page (MT137, MT138)
+
+- `agentPicks(at, d)` draws the three choices from `chooser()`, on the Chat (`chat-`) and on AI jobs (`ai-`). `agentPicksWork` takes the change.
+- `agentAllow` shows an agent's own card (`#what-<id>`) in a box before it is switched on; there is no other way to it on these pages.
+- The User guide has a guide for each: `chat` and `agy`. `POST /api/chat/setup {agent}` is the check behind "How far are you?".

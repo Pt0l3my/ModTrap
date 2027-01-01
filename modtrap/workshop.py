@@ -18,12 +18,12 @@ import time
 import zipfile
 from pathlib import Path
 
-from . import paths, selfupdate, version
+from . import paths, selfupdate, sweep, version
 
 FILE_CAP = 1024 * 1024
 KINDS = version.KINDS + (".md", ".txt")
 # What keeps ModTrap safe: a change to one of these is pointed out before it is put in place.
-GUARDS = ("agent.py", "agentdefs.py", "agenttools.py", "shelf.py", "chat.py", "chat.js", "mcp.py", "workshop.py", "server.py", "api.py", "secret.py", "savelog.py", "safe.py", "handover.py", "selfupdate.py", "changes.py",
+GUARDS = ("agent.py", "agents.py", "agentwork.py", "private.py", "sweep.py", "agentdefs.py", "agenttools.py", "shelf.py", "chat.py", "chat.js", "mcp.py", "workshop.py", "server.py", "api.py", "secret.py", "savelog.py", "safe.py", "handover.py", "selfupdate.py", "changes.py",
           "listjob.py", "demaster.py", "__main__.py")
 
 
@@ -235,7 +235,8 @@ class Workshop:
                 return self._seen[1]
             changed = self._differ()
             out = {"files": [{"file": k, "what": v} for k, v in changed.items()], "from": self._made().get("version", ""), "stale": self._stale(),
-                   "guards": [k for k in changed if k.rsplit("/", 1)[-1] in GUARDS], "faults": self.check()["faults"]} if changed else None
+                   "guards": [k for k in changed if k.rsplit("/", 1)[-1] in GUARDS], "faults": self.check()["faults"],
+                   "sends": ["%s, line %d: %s" % (r["where"], r["line"], r["shown"]) for r in sweep.sends(self.diff())][:20]} if changed else None     # what could send something out (MT136)
             self._seen = (time.monotonic(), out)
             return out
 

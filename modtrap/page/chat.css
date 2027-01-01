@@ -91,6 +91,15 @@ body.dragging:has(#tab-chat:not([hidden]) #chat-talk:not([hidden])) .drop.compac
 .chat-more summary { font-weight: 600; }
 .chat-more li { margin: 5px 0; }
 .chat-wrap { flex-wrap: wrap; }
+/* Agent, model and thinking (MT137, MT138), here and on AI jobs; the privacy panel (MT136). */
+.agent-pick { display: inline-flex; flex-wrap: wrap; gap: 6px 12px; }
+.agent-pick[hidden] { display: none; }
+.agent-pick select { max-width: 190px; }
+#chat-welcome .card + .card { margin-top: 12px; }
+#chat-privacy { border-bottom: 1px solid var(--line); }
+#chat-privacy textarea { width: 100%; box-sizing: border-box; resize: vertical; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 11px; font: inherit; }
+#chat-privacy textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sweep-list { padding-left: 18px; overflow-wrap: anywhere; font-size: 13px; }
 .chat-diff { max-height: 62vh; border-radius: 8px; border: 1px solid var(--line); margin-bottom: 10px; }
 .chat-diff .add { color: var(--good); }
 .chat-diff .del { color: var(--bad); }

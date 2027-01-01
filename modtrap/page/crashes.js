@@ -86,7 +86,7 @@ function renderCrashes() {
     crashChip(!crash.list && !crash.filter, "All", d.crashes.length, "Every different crash in this modlist's logs, the latest first", () => { crash.list = false; crash.filter = ""; renderCrashes(); }),
     ...Object.keys(CRASH_STATE).filter((k) => by[k]).map((k) => crashChip(!crash.list && crash.filter === k, CRASH_STATE[k][0][0].toUpperCase() + CRASH_STATE[k][0].slice(1), by[k], CRASH_STATE[k][2], () => { crash.list = false; crash.filter = k; crash.sel = ""; renderCrashes(); })),
     el("span", { class: "crash-bar", "aria-hidden": "true" }),
-    crashChip(crash.list, "Known crashes", d.known.length, "What crashes were and what fixed them, as you and Claude found out: one list for every modlist on this PC", () => { crash.list = true; renderCrashes(); }));
+    crashChip(crash.list, "Known crashes", d.known.length, "What crashes were and what fixed them, as you and an agent found out: one list for every modlist on this PC", () => { crash.list = true; renderCrashes(); }));
   if (crash.list) crashKnownList(d, text, list, side); else crashHere(d, text, list, side);
 }
 function crashRow(id, on, tag, title, more, pick) {
@@ -145,7 +145,7 @@ function crashStands(c) {
   return "";
 }
 function crashDetail(d, c) {
-  const ask = el("button", { type: "button", class: "primary", text: "Ask Claude about it", title: "Writes the question on the Chat page. It is sent when you press Send" });
+  const ask = el("button", { type: "button", class: "primary", text: "Ask the agent about it", title: "Writes the question on the Chat page. It is sent when you press Send" });
   ask.addEventListener("click", () => chatAsk("Look at the crash " + c.crash + (c.at ? " (" + c.at + ")" : "") + ": what is behind it, and what can I do about it?"));
   const word = el("button", { type: "button", text: c.marked ? "Take “fixed” back" : "Mark as fixed…", title: c.marked ? "Calls this crash open again" : "ModTrap then tells you if it comes again" });
   word.addEventListener("click", async () => {

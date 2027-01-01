@@ -255,7 +255,7 @@ class TheTool(Giving):
 
     def test_switched_off_nothing_is_taken(self) -> None:
         self.api.settings_set({"name": "agent_on", "value": False})
-        with self.assertRaisesRegex(Bad, "not switched on"):
+        with self.assertRaisesRegex(Bad, "switched on"):
             self.give("a.log", b"x")
         self.assertEqual(self.api.agent.given.rows(), [])
 
@@ -277,7 +277,7 @@ class WithAMessage(Giving):
         self.said = self.dir / "claude.log"
         os.environ["FAKE_CLAUDE_LOG"] = str(self.said)
         self.addCleanup(os.environ.pop, "FAKE_CLAUDE_LOG", None)
-        self.api.chat.finder = lambda: ([sys.executable, str(Path(__file__).with_name("fake_claude.py"))], "")
+        self.api.agent.kinds["claude"].find = lambda: ([sys.executable, str(Path(__file__).with_name("fake_claude.py"))], "")
 
     def send(self, body: dict) -> str:
         self.api.chat.do("send", body)

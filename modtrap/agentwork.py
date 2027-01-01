@@ -68,7 +68,7 @@ def _may(a, covered: bool, title: str, lines: list[str], args: dict, button: str
     why = a.clean().text(str(args.get("why") or "").strip())[:400]
     row = a.asks.ask(title, lines, warnings or [], why, button, lists, getattr(a.here, "gone", None), talk=getattr(a.here, "talk", ""), wait=MISSION_WAIT if _mission(a) else None)
     if row["state"] == "late" and _mission(a):
-        _jobs(a).pause("Claude asked for your Allow (%s), and nobody was there. Press “Go on” when you are back: it then asks again." % title)
+        _jobs(a).pause("%s asked for your Allow (%s), and nobody was there. Press “Go on” when you are back: it then asks again." % (a.who(), title))
     if row["state"] != "allowed":
         raise ToolError({"refused": "The owner refused. Nothing was done; do not ask for the same again.", "late": "Nobody answered, so nothing was done.",
                          "stopped": "It was stopped before an answer. Nothing was done.", "left": "The call was given up before an answer. Nothing was done."}[row["state"]])
@@ -218,7 +218,7 @@ def _facts(a, m, do: str, name: str, source: str) -> tuple[str, str, bool, list[
 
 def mission(a, args: dict) -> object:
     if not _mission(a):
-        raise ToolError("there is no job here: that is for the work begun on ModTrap's AI conversion page or with “Let Claude demaster”")
+        raise ToolError("there is no job here: that is for the work begun on ModTrap's AI conversion page or with “Demaster Selected” given to an agent")
     j, do, clean = _jobs(a), args["do"], a.clean()
     if do == "state":
         return j.told(max(0, int(args.get("offset", 0))))
@@ -315,8 +315,8 @@ def ai_census(a, args: dict) -> object:
         adult = args.get("adult") is True
         return {"for_this_modlist": ["%s: %s" % (m.plugins[f].name if f in m.plugins else f, "; ".join("%s (hub:%s%s)" % (p["title"], p["id"], ", adult" if p["adult"] else "") for p in ps if adult or not p["adult"])) for f, ps in sorted(made.items())
                                      if any(adult or not p["adult"] for p in ps)]}
-    find = fold(args.get("find", ""))
-    rows = [r for r in got["mods"] if not find or find in fold(" ".join((r["mod"], r["section"], r["category"], *r["plugins"])))]
+    find = agenttools._finder(args)
+    rows = [r for r in got["mods"] if find(" ".join((r["mod"], r["section"], r["category"], *r["plugins"])))]
     rows.sort(key=lambda r: (-aifit.weight(r), fold(r["mod"])))
     at, n = max(0, int(args.get("offset", 0))), agenttools._limit(args, ROWS, 250)
     return "\n".join(["%d mod(s) with talk, quests, scenes, packages or characters; %d to %d, the heaviest first" % (len(rows), at + 1 if rows else 0, min(len(rows), at + n))] + ([left] if left else []) + [aifit.line(r) for r in rows[at:at + n]])
@@ -329,7 +329,7 @@ def _web(a) -> None:
     asked for once, and holds until ModTrap closes."""
     if _mission(a) or a.memo.get("web_allowed"):
         return
-    row = _may(a, False, "Let Claude look mods up on the web", ["ModTrap asks Nexus, GitHub and SkyrimNet's plugin hub for it: pages, files and searches. What goes there is the number of a mod or the words searched for, and nothing of your modlist.", "This holds until you close ModTrap."],
+    row = _may(a, False, "Let %s look mods up on the web" % a.who(), ["ModTrap asks Nexus, GitHub and SkyrimNet's plugin hub for it: pages, files and searches. What goes there is the number of a mod or the words searched for, and nothing of your modlist.", "This holds until you close ModTrap."],
                {"why": "to answer from what the pages say today"}, "Allow: look things up")
     a.memo["web_allowed"] = True
     _ended(a, row, "done", "until ModTrap closes")
@@ -337,8 +337,6 @@ def _web(a) -> None:
 
 def look_up(a, args: dict) -> object:
     _web(a)
-    clean = a.clean()
-    args = {k: clean.text(v) if k in ("words", "text") else v for k, v in args.items()}
     look, what = a.look, args["what"]
     words, n, at = args.get("words", ""), agenttools._limit(args, 15, 40), max(0, int(args.get("offset", 0)))
     source = args.get("source", "")
@@ -409,13 +407,13 @@ def _staged(a, ids: list[str]) -> list[dict]:
 
 def _report(api, got: dict) -> dict:
     """What ModTrap's look at mods to add found, short."""
-    out: dict = {"summary": got.get("summary", "")}
+    clean, out = api.agent.clean().text, {"summary": got.get("summary", "")}        # cleaned before it is cut: of a name cut in two, half would stay
     for st in got.get("steps", []):
-        items = [str(i.get("text") or "")[:300] for i in st.get("items", [])[:14]]
+        items = [clean(str(i.get("text") or ""))[:300] for i in st.get("items", [])[:14]]
         if st.get("state") not in ("done", "nothing") or items:
             out.setdefault("steps", []).append({"step": st.get("title"), "state": st.get("state"), **({"items": items} if items else {}), **({"note": st["note"]} if st.get("note") else {})})
     for x in got.get("mods", []):
-        said = {"mod": x["name"], "plugins": ["%s%s" % (p["name"], ": " + " ".join(p["notes"])[:300] if p.get("notes") else "") for p in x.get("plugins", [])[:12]]}
+        said = {"mod": x["name"], "plugins": ["%s%s" % (p["name"], ": " + clean(" ".join(p["notes"]))[:300] if p.get("notes") else "") for p in x.get("plugins", [])[:12]]}
         for key, title in (("wins", "its_files_win_over"), ("loses", "its_files_lose_to")):
             if x.get(key):
                 said[title] = ["%s (%d files%s)" % (o["mod"], o["files"], ", " + ", ".join(o["notable"]) if o.get("notable") else "") for o in x[key][:12]]
@@ -535,7 +533,7 @@ def get_mod(a, args: dict) -> object:
     try:
         plan = api.post("/api/add/plan", body)[1]
     except Bad as e:
-        raise ToolError("%s. What ModTrap found: %s" % (e, json.dumps(_report(api, got), ensure_ascii=False)[:3000])) from None
+        raise ToolError("%s. What ModTrap found: %s" % (e, a.clean().text(json.dumps(_report(api, got), ensure_ascii=False))[:3000])) from None
     planned = [_jobs(a).sourced(r["source"], ("add",)) for r in rows] if _mission(a) else []
     named = all(not x.get("updates") or any(p is not None and fold(p.get("replaces") or "") == fold(x["updates"]) for p in planned) for x in plan["mods"])
     lines = ["Install “%s”%s%s" % (x["name"], ", in place of “%s”" % x["updates"] if x.get("updates") else "", ", directly before “%s”" % x["before"] if x.get("before") else "") for x in plan["mods"]] + ["Plugin %s, before %s" % (p["name"], p["before"] or "the end") for p in plan["plugins"]]
@@ -594,11 +592,11 @@ def _dry_files(api, args: dict) -> dict:
     if whole is None or not whole.get("result"):
         raise ToolError("there is no finished dry run: demaster do=dry_run with mods")
     res = whole["result"]
-    files, find = res.get("files", []), fold(args.get("plugin", ""))
+    files, find, named = res.get("files", []), args.get("plugin", ""), agenttools._finder(args, "plugin")
     by: dict[str, int] = {}
     for f in files:
         by[f["reading"]] = by.get(f["reading"], 0) + 1
-    hits = [f for f in files if (find in fold(f["name"]) if find else f["reading"] == "needs you" or f.get("choices"))]
+    hits = [f for f in files if (named(f["name"]) if find else f["reading"] == "needs you" or f.get("choices"))]
     at, n = max(0, int(args.get("offset", 0))), agenttools._limit(args, 40, 150)
     from . import dryrun
     rows = []
@@ -609,7 +607,7 @@ def _dry_files(api, args: dict) -> dict:
         if f.get("choices"):
             r["choices"] = [{k: c.get(k) for k in ("key", "words", "records", "taken") if c.get(k) is not None} for c in f["choices"][:12]]
         if find:
-            r["records"] = [{"what": it.get("what") or it.get("record") or it.get("id"), "elements": [str(e)[:200] for e in (it.get("elements") or [])[:6]]} for it in (f.get("items") or [])[:12]]
+            r["records"] = [{"what": it.get("what") or it.get("record") or it.get("id"), "elements": [agent_mod.seen(str(e))[:200] for e in (it.get("elements") or [])[:6]]} for it in (f.get("items") or [])[:12]]
         rows.append(r)
     return {"stale": whole["stale"], "mods": (whole.get("plan") or {}).get("trapped_mods", []), "dependants": len(files), "verdicts": by, "shown": "those that need a judgement" if not find else "those with “%s”" % args.get("plugin"), "found": len(hits), "plugins": rows,
             "next": "settle the choices with do=decide (take=true takes the condition out), then do=plan, then do=run"}
@@ -628,20 +626,20 @@ def _steps(a, mods: list[str]) -> dict:
         if not got["looking"] or time.monotonic() > end:
             break
         time.sleep(0.3)
-    out = []
+    out, clean = [], a.clean().text
     for st in got["steps"]:
         row = {"step": st["title"], "state": st["state"], "who": st["who"]}
         if st["state"] not in ("done", "nothing"):
-            row["why"] = str(st["why"])[:400]
+            row["why"] = clean(str(st["why"]))[:400]
             items = []
             for i in st["items"][:20]:
-                items.append({k: (v if not isinstance(v, str) else v[:300]) for k, v in i.items() if k in ("text", "plugin", "mod", "tool", "file", "path", "what", "why", "verdict", "needs_words", "title", "how", "names", "lines") and v not in ("", None, [])} if isinstance(i, dict) else str(i)[:300])
+                items.append({k: (v if not isinstance(v, str) else clean(v)[:300]) for k, v in i.items() if k in ("text", "plugin", "mod", "tool", "file", "path", "what", "why", "verdict", "needs_words", "title", "how", "names", "lines") and v not in ("", None, [])} if isinstance(i, dict) else str(i)[:300])
             if items:
                 row["items"] = items
             if len(st["items"]) > 20:
                 row["items_in_all"] = len(st["items"])
         if st.get("note"):
-            row["note"] = str(st["note"])[:400]
+            row["note"] = clean(str(st["note"]))[:400]
         out.append(row)
     return {"steps": out}
 

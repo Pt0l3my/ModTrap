@@ -12,9 +12,9 @@
   <div class="brand"><svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="6.5"/><path d="M5 13.2a7 7 0 0 1 14 0l-2.3-2.7-2.4 2.7L12 10.5l-2.3 2.7-2.4-2.7zM5 16.8h14"/></svg><span class="mark">ModTrap</span><button id="version" type="button" class="verbtn" title="This ModTrap's version. Press to update ModTrap from a release file."></button></div>
   <nav id="tabs" hidden aria-label="Pages">
     <button data-group="home" data-tab="home" class="on" title="Your modlist at a glance: what needs you, what is worth a look, and what is in order"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.3 8 2.8l5.5 4.5v6h-4V9.6h-3v3.7h-4z"/></svg><span class="t">Home</span></button>
-    <button data-group="chat" data-tab="chat" title="Talk with your own Claude Code about this modlist: it reads the modlist, ModTrap and Skyrim's logs, and asks before anything is changed"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.2h11v7.6H7.4l-3 2.6v-2.6H2.5z"/></svg><span class="t">Chat</span><span id="chat-dot" class="live-dot" hidden></span></button>
-    <button data-group="mission" data-tab="mission" title="Longer work that Claude carries out with you: this modlist turned into one for AI gameplay, or a demaster"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 2.6 8.3 6 11.7 7.3 8.3 8.6 7 12 5.7 8.6 2.3 7.3 5.7 6zM12 10.2l.6 1.5 1.5.6-1.5.6-.6 1.5-.6-1.5-1.5-.6 1.5-.6z"/></svg><span class="t">AI jobs</span><span id="mission-dot" class="live-dot" hidden></span></button>
-    <button data-group="guide" data-tab="guide" title="Every function of ModTrap in pictures and steps, setting up Claude Code among them"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4.2C6.6 3.1 4.6 2.8 2.4 3v9.4c2.2-.2 4.2.1 5.6 1.2 1.4-1.1 3.4-1.4 5.6-1.2V3C11.4 2.8 9.4 3.1 8 4.2zM8 4.2v9.4"/></svg><span class="t">User guide</span></button>
+    <button data-group="chat" data-tab="chat" title="Talk with your own Claude Code or Antigravity about this modlist: it reads the modlist, ModTrap and Skyrim's logs, and asks before anything is changed"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.2h11v7.6H7.4l-3 2.6v-2.6H2.5z"/></svg><span class="t">Chat</span><span id="chat-dot" class="live-dot" hidden></span></button>
+    <button data-group="mission" data-tab="mission" title="Longer work that an agent carries out with you: this modlist turned into one for AI gameplay, or a demaster"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 2.6 8.3 6 11.7 7.3 8.3 8.6 7 12 5.7 8.6 2.3 7.3 5.7 6zM12 10.2l.6 1.5 1.5.6-1.5.6-.6 1.5-.6-1.5-1.5-.6 1.5-.6z"/></svg><span class="t">AI jobs</span><span id="mission-dot" class="live-dot" hidden></span></button>
+    <button data-group="guide" data-tab="guide" title="Every function of ModTrap in pictures and steps, setting up the Chat among them"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4.2C6.6 3.1 4.6 2.8 2.4 3v9.4c2.2-.2 4.2.1 5.6 1.2 1.4-1.1 3.4-1.4 5.6-1.2V3C11.4 2.8 9.4 3.1 8 4.2zM8 4.2v9.4"/></svg><span class="t">User guide</span></button>
     <div class="sec" data-sec="modlist">
     <button type="button" class="cap" data-fold="modlist" aria-expanded="true" title="Press to fold this part of the list, or to unfold it. Look at the modlist: its mods, its plugins, the health check, its tools"><span class="t">Modlist</span><span class="fold" aria-hidden="true"></span></button>
     <button data-group="modlist" data-tab="mods" title="MO2's own list: tick a mod to enable or disable it, drag a row to move it, right-click for more"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.6M2.5 8h.6M2.5 12h.6"/></svg><span class="t">Mods</span></button>
@@ -54,7 +54,7 @@
   </nav>
   <div class="side-foot">
     <button id="side-rail" type="button" aria-pressed="false" title="Makes this column narrow, with the pictures only, or wide again"><span class="fold" aria-hidden="true"></span><span class="t">Narrow</span></button>
-    <p class="side-note" title="ModTrap runs on this PC only. It asks Nexus and GitHub about newer versions of your mods. Your modlist is sent nowhere unless you switch Claude Code on, on the Chat page.">On this PC only</p>
+    <p class="side-note" title="ModTrap runs on this PC only. It asks Nexus and GitHub about newer versions of your mods. Your modlist is sent nowhere unless you switch an agent on, on the Chat page.">On this PC only</p>
   </div>
 </aside>
 <header>
@@ -129,7 +129,7 @@
         <div id="recent-list" class="recent-list"></div>
       </div>
       <p class="dim">Adding a mod instead? Once the modlist is open, drop the mod's archive on the page: the Install mods tab tells what it needs, where it should go, what it replaces, and the steps to add it safely.</p>
-      <p class="dim small">ModTrap runs on this PC only. It asks Nexus and GitHub about newer versions of your mods, and nothing about you or your modlist is sent anywhere unless you switch Claude Code on (Chat).</p>
+      <p class="dim small">ModTrap runs on this PC only. It asks Nexus and GitHub about newer versions of your mods, and nothing about you or your modlist is sent anywhere unless you switch an agent on (Chat).</p>
     </div>
   </section>
 
@@ -223,7 +223,7 @@
     <div class="tools">
       <button id="dry-run" class="primary gated" disabled>Dry run through xEdit</button>
       <button id="demaster" class="gated" disabled>Demaster Selected</button>
-      <label class="with-ai"><input id="demaster-ai" type="checkbox"> With Claude</label>
+      <label class="with-ai"><input id="demaster-ai" type="checkbox"> With an agent</label>
       <span class="dim" id="demaster-hint">The dry run starts your xEdit through MO2 and lists what would be taken out of each dependant. It changes nothing.</span>
       <button id="dm-purge" type="button" class="gated" title="Takes out every demaster in place on this modlist, newest first, each by its own Revert. Asks first.">Purge demasters…</button>
       <button id="probe-reset" type="button" title="Forgets that the probe passed on this modlist, so that it is made again before the next demaster. Asks first.">Reset the probe…</button>
@@ -403,7 +403,7 @@
   <section id="tab-process" class="tab" hidden>
     <div class="tools">
       <button id="process-go" type="button" class="primary gated" disabled>Demaster Selected</button>
-      <label class="with-ai"><input id="process-ai" type="checkbox"> With Claude</label>
+      <label class="with-ai"><input id="process-ai" type="checkbox"> With an agent</label>
       <strong id="process-summary">Nothing is going on</strong>
       <span class="spacer"></span>
       <span class="legend"><span class="t-waiting">to come</span><span class="t-going">going on now</span><span class="t-done">done</span><span class="t-failed">stopped with an error</span><span class="t-yours">waits for you</span><span class="t-skipped">not needed</span></span>
@@ -417,46 +417,64 @@
 
   <section id="tab-chat" class="tab" hidden>
     <div class="tools">
-      <strong>Claude Code</strong>
+      <strong id="chat-name">Chat</strong>
       <span id="chat-state" class="dim" role="status"></span>
       <span class="spacer"></span>
-      <label id="chat-model-box" title="Which Claude answers, by Claude Code's own names. It holds from the next message on." hidden>Model <select id="chat-model"></select></label>
-      <label id="chat-web-box" title="Claude may search the web while it answers. What it searches for leaves this PC through Claude Code; ModTrap fetches nothing for it." hidden><input id="chat-web" type="checkbox"> May search the web</label>
+      <span id="chat-model-box" class="agent-pick" hidden>
+        <label title="Who answers from the next message on. The talk goes on: the one you choose is given what was said so far.">Agent <select id="chat-agent"></select></label>
+        <label title="Which model answers, by the agent's own names. It holds from the next message on.">Model <select id="chat-model"></select></label>
+        <label title="How hard the model thinks before it answers. More takes longer and uses more of your plan. It holds from the next message on.">Thinking <select id="chat-effort"></select></label>
+      </span>
+      <label id="chat-web-box" title="The agent may search the web while it answers. What it searches for leaves this PC through the agent; ModTrap fetches nothing for it." hidden><input id="chat-web" type="checkbox"> May search the web</label>
       <button id="chat-new" type="button" title="Begins a new conversation" hidden>New chat</button>
-      <button id="chat-off" type="button" title="Claude Code gets nothing from ModTrap any more, here or in your own window, until you switch it on again" hidden>Switch off</button>
+      <button id="chat-off" type="button" title="No agent gets anything from ModTrap any more, here or in your own window, until you switch one on again" hidden>Switch off</button>
     </div>
     <div class="split">
       <div class="chat-main">
         <div id="chat-welcome" class="pad" hidden>
           <div class="card">
-            <h2>Let Claude Code look at this modlist with you</h2>
-            <p>ModTrap can give the Claude Code on this PC its own tools: to read the modlist, to see what ModTrap is doing, to read ModTrap's and Skyrim's logs, and to work out a fix for ModTrap itself. You talk with it here.</p>
-            <ul>
+            <h2>Let an agent look at this modlist with you</h2>
+            <p>ModTrap can give an AI agent on this PC its own tools: to read the modlist, to see what ModTrap is doing, to read ModTrap's and Skyrim's logs, and to work out a fix for ModTrap itself. You talk with it here. There are two to choose from; you can switch the other on later, and change between them in the middle of a talk. Is there something no agent may ever read, such as a name or a place? Tell ModTrap first, under “Your privacy” on this page.</p>
+          </div>
+          <div class="card">
+            <h2>Claude Code, by Anthropic</h2>
+            <ul id="what-claude">
               <li><strong>It uses your own Claude account.</strong> ModTrap starts the Claude Code you have installed and signed in to. It holds no key and no password, and your plan's limits or costs are the ones that count.</li>
-              <li><strong>What Claude reads goes to Anthropic</strong>, as with anything you do in Claude Code: names of mods and plugins, lines of logs and settings files, what you write, and what it reads in files you give it. A picture you give it goes as it is, once you have looked at it. Your folders' paths, your Windows name (also inside the names of files and mods), this PC's name, e-mail and internet addresses, keys and passwords are taken out first. That is done by rules and catches the usual forms, not every form there could be. Claude Code itself tells Anthropic whose account it is, as it always does.</li>
+              <li><strong>What Claude reads goes to Anthropic</strong>, as with anything you do in Claude Code: names of mods and plugins, lines of logs and settings files, what you write, what it reads in files you give it, and a talk begun here with another agent, if you let Claude Code take it up. A picture you give it goes as it is, once you have looked at it. Your folders' paths, your Windows name (also inside the names of files and mods), this PC's name, e-mail and internet addresses, keys, passwords and the words you name yourself are taken out first. That is done by rules and catches the usual forms, not every form there could be. Claude Code itself tells Anthropic whose account it is, as it always does.</li>
               <li><strong>It changes nothing by itself.</strong> Whatever would change the modlist, start a program or ask a site is shown to you first, in ModTrap's words, with Allow and Refuse.</li>
               <li><strong>It can be switched off</strong> at any time, at the top of this tab.</li>
             </ul>
-            <div class="actions"><button id="chat-on" type="button" class="primary">Switch it on</button></div>
+            <div class="actions"><button id="chat-on" type="button" class="primary">Switch Claude Code on</button></div>
+          </div>
+          <div class="card">
+            <h2>Antigravity, by Google</h2>
+            <ul id="what-antigravity">
+              <li><strong>It uses your own Google account.</strong> ModTrap starts the Antigravity program (agy) you have installed and signed in to. It holds no key and no password, and your plan's limits are the ones that count.</li>
+              <li><strong>What Antigravity reads goes to Google</strong>: names of mods and plugins, lines of logs and settings files, what you write, what it reads in files you give it, and a talk begun here with another agent, if you let Antigravity take it up. A picture goes as it is, once you have looked at it. The same private parts are taken out first as for Claude Code: folders' paths, names of yours, this PC's name, addresses, keys, passwords and the words you name yourself. Rules do that; they catch the usual forms, not every form there could be.</li>
+              <li><strong>Google may keep it, look at it and learn from it.</strong> By its terms, what goes to Antigravity may be stored, read by people who work for Google, and used for its products and models, unless you switch <strong>Enable Telemetry</strong> off in Antigravity: type <code>/config</code> in agy, or look under Settings, Account in its app. ModTrap cannot see or change that switch. <button type="button" class="linkish agy-terms">Google's terms ↗</button></li>
+              <li><strong>It changes nothing by itself.</strong> It gets ModTrap's tools alone, none of its own, and whatever would change the modlist, start a program or ask a site is shown to you first, with Allow and Refuse.</li>
+              <li><strong>It can be switched off</strong> at any time, here or in Settings.</li>
+            </ul>
+            <div class="actions"><button id="chat-on-agy" type="button">Switch Antigravity on</button></div>
           </div>
         </div>
         <div id="chat-talk" hidden>
-          <div id="chat-missing" class="card warn" hidden><p id="chat-missing-why"></p><div class="actions"><button id="chat-look" type="button">Look again</button></div></div>
+          <div id="chat-missing" class="card warn" hidden><p id="chat-missing-why"></p><div class="actions"><button id="chat-allow" type="button" class="primary" hidden></button><button id="chat-look" type="button">Look again</button></div></div>
           <div id="chat-first" hidden><h2>Ask about this modlist, its crashes, or ModTrap</h2><p class="dim">For instance:</p><div id="chat-first-list"></div></div>
           <div id="chat-rows" class="scroll" role="log" aria-label="The conversation" tabindex="0"></div>
           <div id="chat-asks" aria-live="assertive"></div>
           <div id="chat-give" aria-label="Files that go with your next message" hidden></div>
           <form id="chat-form" autocomplete="off">
-            <button id="chat-add" type="button" title="Give Claude a file: a log, a settings file, any text, a .zip or .7z of them, or a picture, which is shown to you first. You can also drop files anywhere on this page, or paste a screenshot.">Add files</button>
+            <button id="chat-add" type="button" title="Give the agent a file: a log, a settings file, any text, a .zip or .7z of them, or a picture, which is shown to you first. You can also drop files anywhere on this page, or paste a screenshot.">Add files</button>
             <input id="chat-pick" type="file" multiple hidden>
-            <textarea id="chat-input" rows="2" maxlength="15000" placeholder="Write to Claude, or drop a file here for it to read. Enter sends, Shift+Enter begins a new line." aria-label="Your message to Claude"></textarea>
+            <textarea id="chat-input" rows="2" maxlength="15000" placeholder="Write here, or drop a file here for the agent to read. Enter sends, Shift+Enter begins a new line." aria-label="Your message to the agent"></textarea>
             <button id="chat-send" type="submit">Send</button>
             <button id="chat-stop" type="button" hidden>Stop</button>
           </form>
-          <div id="chat-drop" aria-hidden="true"><strong>Let go to give it to Claude</strong><span>Logs, crash logs, settings files, any text, a .zip or .7z of them, or a picture. It goes with your next message.</span></div>
+          <div id="chat-drop" aria-hidden="true"><strong>Let go to give it to the agent</strong><span>Logs, crash logs, settings files, any text, a .zip or .7z of them, or a picture. It goes with your next message.</span></div>
         </div>
       </div>
-      <aside id="chat-side" class="detail" aria-label="About this chat"></aside>
+      <aside id="chat-side" class="detail" aria-label="About this chat"><div id="chat-privacy"></div><div id="chat-beside"></div></aside>
     </div>
   </section>
 
@@ -465,11 +483,15 @@
       <strong id="ai-name">AI jobs</strong>
       <span id="ai-state" class="jstate" role="status"></span>
       <span class="spacer"></span>
-      <label title="Which Claude does the work, by Claude Code's own names. It holds from its next answer on.">Model <select id="ai-model"></select></label>
+      <span class="agent-pick">
+        <label title="Who does the work, from its next answer on. The job goes on: the one you choose is given what was said and done so far.">Agent <select id="ai-agent"></select></label>
+        <label title="Which model does the work, by the agent's own names. It holds from its next answer on.">Model <select id="ai-model"></select></label>
+        <label title="How hard the model thinks at each step. More takes longer and uses more of your plan. It holds from its next answer on.">Thinking <select id="ai-effort"></select></label>
+      </span>
       <button id="ai-back" type="button" class="primary" title="ModTrap goes back to the profile this job was begun from. The new one stays, here and in MO2" hidden></button>
       <button id="ai-new" type="button" title="Puts this job among those before it" hidden>Another job</button>
       <button id="ai-on" type="button" class="primary" hidden>Go on</button>
-      <button id="ai-pause" type="button" title="Claude stops where it is, and goes on when you say so" hidden>Pause</button>
+      <button id="ai-pause" type="button" title="The agent stops where it is, and goes on when you say so" hidden>Pause</button>
       <button id="ai-stop" type="button" title="Ends the job for good. What was done stays, and can be undone" hidden>Stop…</button>
     </div>
     <div class="split">
@@ -484,11 +506,11 @@
           <div id="ai-report"></div>
         </div>
       </div>
-      <aside id="ai-side" class="detail" aria-label="What Claude says and does" hidden>
-        <h2>What Claude says and does</h2>
-        <div id="ai-rows" class="scroll" role="log" aria-label="What Claude says and does" tabindex="0"></div>
+      <aside id="ai-side" class="detail" aria-label="What the agent says and does" hidden>
+        <h2>What the agent says and does</h2>
+        <div id="ai-rows" class="scroll" role="log" aria-label="What the agent says and does" tabindex="0"></div>
         <form id="ai-form" autocomplete="off">
-          <textarea id="ai-input" rows="2" maxlength="15000" placeholder="Write to Claude at any time: it hears it at its next step. Enter sends." aria-label="Your message to Claude"></textarea>
+          <textarea id="ai-input" rows="2" maxlength="15000" placeholder="Write to the agent at any time: it hears it at its next step. Enter sends." aria-label="Your message to the agent"></textarea>
           <button type="submit">Send</button>
         </form>
       </aside>
@@ -538,7 +560,7 @@
   </div>
 </div>
 <div id="scan-note" class="scannote" hidden></div>
-<div id="asks-pop" class="asks-pop" role="region" aria-label="What Claude needs from you" aria-live="assertive" hidden></div>
+<div id="asks-pop" class="asks-pop" role="region" aria-label="What the agent needs from you" aria-live="assertive" hidden></div>
 <div id="toast" class="toast" role="status" hidden></div>
 <script nonce="__NONCE__">/*__JS__*/</script>
 </body>

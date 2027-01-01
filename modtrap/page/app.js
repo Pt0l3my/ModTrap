@@ -344,9 +344,11 @@ function renderTools(s) {
 
 // The Settings tab (DESIGN§19): how ModTrap goes about its work. Kept by the server, for every session.
 const SETTING_TEXT = [
-  ["agent_on", "Let Claude Code use ModTrap's tools", "On: the Chat tab and AI jobs work with the Claude Code you have installed, and Claude Code may read this modlist, ModTrap's log and Skyrim's logs through ModTrap. What it reads goes to Anthropic through your own Claude account, with your folders' paths, your Windows name, addresses, keys and passwords taken out first. It changes nothing without your Allow. Off: every one of its questions is refused."],
-  ["agent_demaster", "Let Claude carry out the demaster", "On: “Demaster Selected” gives the demaster to your Claude Code (AI jobs). It makes the dry run, settles what the evidence settles, asks you what only you can say, shows you the whole plan once, and runs the tools again. Off: ModTrap does it alone and leaves what needs a judgement to you. It needs Claude Code switched on. The same switch stands beside the button."],
-  ["agent_web", "On the Chat tab and in AI jobs, let Claude search the web", "On: Claude Code's own web search may be used for an answer; what is searched for leaves this PC. Off: it has ModTrap's tools only."],
+  ["agent_on", "Let agents use ModTrap's tools", "On: the Chat tab and AI jobs work with the agents switched on below, and your own Claude Code window too, if you gave it the tools. An agent may then read this modlist, ModTrap's log and Skyrim's logs through ModTrap, with your folders' paths, names of yours, addresses, keys and passwords taken out first. It changes nothing without your Allow. Off: every one of its questions is refused."],
+  ["agent_claude", "Claude Code may be one of them", "What it reads goes to Anthropic, through your own Claude account. Off: it is not started, here or on AI jobs."],
+  ["agent_google", "Antigravity may be one of them", "What it reads goes to Google, through your own Google account. By its terms Google may keep it, have people look at it and learn from it, unless Enable Telemetry is switched off in Antigravity itself; the Chat tab says more. Off: it is not started, here or on AI jobs."],
+  ["agent_demaster", "Let an agent carry out the demaster", "On: “Demaster Selected” gives the demaster to the agent chosen on AI jobs. It makes the dry run, settles what the evidence settles, asks you what only you can say, shows you the whole plan once, and runs the tools again. Off: ModTrap does it alone and leaves what needs a judgement to you. It needs an agent switched on. The same switch stands beside the button."],
+  ["agent_web", "On the Chat tab and in AI jobs, let the agent search the web", "On: the agent's own web search may be used for an answer; what is searched for leaves this PC. Off: it has ModTrap's tools only."],
   ["auto_go", "After the dry run, go ahead without asking", "When the plan leaves nothing to you, the demaster goes on by itself: no “Go ahead” to press. If anything is left to you, or a plugin cannot be demastered, it still stops and asks. Off: it always shows the plan and waits."],
   ["follow", "Show the Process tab when a demaster starts", "“Demaster Selected” takes you to the Process tab, where each stage and task is shown as it happens."],
   ["close_mo2", "Close this modlist's MO2 without asking", "Some steps change MO2's lists and need MO2 closed (putting a demaster in place, Revert, adding a mod). On: ModTrap asks MO2 to close, as a click on its X does, without asking you first. It never ends MO2 by force. The one go closes MO2 for its last step either way: its plan says so."],
@@ -2180,7 +2182,7 @@ function updateDemasterButton() {
   b.disabled = !state.changes || !waits || !!locked || !!going || !!dryBusy || !!probing || ai;
   b.title = !state.changes ? "Switched off. ModTrap changes a modlist only when it is started with --allow-changes, which is for once it has been proven on your PC. Until then the Steps tab lists the steps to do by hand." :
     locked ? "Not now: " + locked : !state.picked.size ? "Tick a mod first" : !waits ? "Every mod of the library is demastered already: tick another on Pick mods to add it" : probing ? "The probe is running; the demaster follows by itself if you started it from here" :
-    ai ? "Claude has a demaster in hand: see AI jobs" : dryBusy ? "The dry run is going" : going ? "A demaster is already in hand: see below" :
+    ai ? "An agent has a demaster in hand: see AI jobs" : dryBusy ? "The dry run is going" : going ? "A demaster is already in hand: see below" :
     probe ? "First runs the probe (" + probe + "), then goes on by itself" :
     !dryDone ? "Runs the dry run first, then shows what ModTrap would do and asks before doing it" : "Shows what ModTrap would do, and asks before doing it";
   const pg = $("process-go");                       // the same button on the Process tab
@@ -2190,7 +2192,7 @@ function updateDemasterButton() {
   hint.className = probe && waits && !aiDemaster() ? "would-needs" : "dim";
   hint.textContent = probing ? "The probe is running (Tools tab)." :
     state.picked.size && !waits ? "Every mod of the library is demastered. Tick another mod on Pick mods to add it; “Run the tools again” below runs only the tools." :
-    aiDemaster() && waits ? "“Demaster Selected” gives the demaster to Claude, on AI jobs: it makes the dry run, settles what it can, asks you the rest, shows you the whole plan once, and runs the tools again." :
+    aiDemaster() && waits ? "“Demaster Selected” gives the demaster to your agent, on AI jobs: it makes the dry run, settles what it can, asks you the rest, shows you the whole plan once, and runs the tools again." :
     probe && waits ? "“Demaster Selected” will first run the probe again (a few minutes, on invented test plugins, undone afterwards): " + probe + ". Then it goes on by itself." :
     state.changes ? "“Demaster Selected” does the whole demaster in one go: the dry run if needed, its plan for you to confirm, then everything. “Dry run through xEdit” only looks, and changes nothing." :
     "The dry run starts your xEdit through MO2 and lists what would be taken out of each dependant. It changes nothing.";
@@ -2204,7 +2206,7 @@ const BEING_READ = /being read|still at work/;
 
 async function demasterGo() {
   if (!state.changes || !libWaiting().length) { showTab("selection"); return; }
-  if (aiDemaster() && state.dmChain !== "wait") { demasterWithClaude(); return; }        // the owner's switch (MT133)
+  if (aiDemaster() && state.dmChain !== "wait") { demasterWithAgent(); return; }        // the owner's switch (MT133)
   if ((state.settings || {}).follow) showTab("process");            // the owner's setting: watch it where it shows
   if (state.probe && state.probe.state === "working") { goTab("tools"); return; }
   if (probeReason()) {
@@ -5990,8 +5992,8 @@ function processIdle() {
 function taskActions(stage, task, first, firstOpen) {
   const d = state.demaster, out = [];
   const can = state.changes && state.picked.size;
-  if (aiAtIt() && task.state !== "failed") {                    // Claude has it in hand: nothing is pressed beside it (MT133)
-    if (first && firstOpen || task.state === "yours") out.push(el("span", { class: "act-note", text: "Claude has this in hand." }), navButton("mission", "AI jobs"));
+  if (aiAtIt() && task.state !== "failed") {                    // an agent has it in hand: nothing is pressed beside it (MT133)
+    if (first && firstOpen || task.state === "yours") out.push(el("span", { class: "act-note", text: "An agent has this in hand." }), navButton("mission", "AI jobs"));
     return out;
   }
   if (stage.key === "plan" && task.key === "confirm" && task.state === "yours" && can) {
@@ -6603,7 +6605,7 @@ async function dropMods(drops) {
         continue;
       }
       if (!file || !ARCHIVE_NAME.test(it.name)) {
-        notes.push({ name: it.name, bad: true, text: file ? "ModTrap takes in .zip, .7z and .rar archives, and mods MO2 has installed. This is neither." + (/\.(log|txt|md|json|ini|toml|ya?ml|csv|xml)$/i.test(it.name) ? " To have Claude read it, drop it on the Chat page." : "") :
+        notes.push({ name: it.name, bad: true, text: file ? "ModTrap takes in .zip, .7z and .rar archives, and mods MO2 has installed. This is neither." + (/\.(log|txt|md|json|ini|toml|ya?ml|csv|xml)$/i.test(it.name) ? " To have an agent read it, drop it on the Chat page." : "") :
           "MO2 has no mod of this name. Drop the mod's archive (.zip, .7z or .rar) instead of a folder." });
         continue;
       }
@@ -8238,7 +8240,7 @@ let dragDepth = 0;
 const dragOn = (yes) => {
   if (!yes) zoneGlow(null);
   document.body.classList.toggle("dragging", yes);
-  $("drop-words").textContent = state.status === "ready" ? (state.tab === "chat" ? "Claude Code is switched off: switch it on below to give it files. Another modlist's folder opens that" : state.tab === "bulk" ? "Drop the mods here: archives, or folders of them" : "Drop a mod's archive here to add it, or another modlist's folder to open that") : "Drop your modlist folder here";
+  $("drop-words").textContent = state.status === "ready" ? (state.tab === "chat" ? "No agent is switched on: switch one on below to give it files. Another modlist's folder opens that" : state.tab === "bulk" ? "Drop the mods here: archives, or folders of them" : "Drop a mod's archive here to add it, or another modlist's folder to open that") : "Drop your modlist folder here";
 };
 // A drag of the page's own (mods on the Transfer tab, MT89) is no file from outside: the page's drop zones stay out of it.
 document.addEventListener("dragenter", (e) => {
@@ -8277,7 +8279,7 @@ document.addEventListener("drop", (e) => {
   dragDepth = 0; dragOn(false);
   fileOver(null);
   if (at) dropAtPlace(e, at);
-  else if (state.tab === "chat" && state.status === "ready") chatDropped(e);          // for Claude to read (MT127), whatever it is
+  else if (state.tab === "chat" && state.status === "ready") chatDropped(e);          // for the agent to read (MT127), whatever it is
   else if (state.tab === "updates" && state.status === "ready") updatesDropped(e);
   else if (state.tab === "bulk" && state.status === "ready") bulkDropped(e); else dropped(e);
 });

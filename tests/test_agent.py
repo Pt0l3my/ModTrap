@@ -15,7 +15,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from modtrap import agent, agentdefs, agenttools, agentwork, api, changes, chat, gamelogs, handover, knowncrashes, loadcheck, logbook, mcp, paths, selfupdate, server, version, workshop
+from modtrap import agent, agentdefs, agents, agenttools, agentwork, api, changes, chat, gamelogs, handover, knowncrashes, loadcheck, logbook, mcp, paths, selfupdate, server, version, workshop
 from modtrap.server import Bad
 from tests import _fixtures as fx
 
@@ -645,7 +645,7 @@ class TheBridge(Base):
     def test_the_page_s_own_way_to_the_chat(self) -> None:
         mine = {server.TOKEN_HEADER: self.app.token, "Origin": "http://127.0.0.1:%d" % self.httpd.port}
         self.assertEqual(self.post(mine, "/api/chat/model", {"model": "opus"})[0], 200)
-        self.assertEqual(self.api.chat.model, "opus")
+        self.assertEqual(self.api.chat.choice["claude"]["model"], "opus")
         self.assertEqual(self.post(mine, "/api/chat/model", {"model": "--dangerous"})[0], 400)
         self.assertEqual(self.post(mine, "/api/chat/anything", {})[0], 400)
         self.assertEqual(self.post({"Origin": mine["Origin"]}, "/api/chat/stop", {})[0], 403)
@@ -728,7 +728,7 @@ class TheChat(Base):
         self.said = self.dir / "claude.log"
         os.environ["FAKE_CLAUDE_LOG"] = str(self.said)
         self.addCleanup(os.environ.pop, "FAKE_CLAUDE_LOG", None)
-        self.api.chat.finder = lambda: ([sys.executable, str(Path(__file__).with_name("fake_claude.py"))], "")
+        self.api.agent.kinds["claude"].find = lambda: ([sys.executable, str(Path(__file__).with_name("fake_claude.py"))], "")
 
     def send(self, text: str) -> list[dict]:
         self.api.chat.send(text)
@@ -791,14 +791,14 @@ class TheChat(Base):
     def test_what_goes_wrong_is_said_plainly(self) -> None:
         self.assertIn("a fault of its own", self.send("silent")[-1]["text"])
         t = time.monotonic()
-        self.assertEqual(self.send("login")[-1]["text"], chat.LOGIN)
+        self.assertEqual(self.send("login")[-1]["text"], agents.ClaudeCode.login)
         self.assertLess(time.monotonic() - t, 15)
-        self.api.chat.sid = "x"
+        self.api.chat.sids["claude"] = "x"
         self.assertIn("begins anew", self.send("lost")[-1]["text"])
         self.assertEqual(self.api.chat.sid, "")
         rows = self.send("toolfault")
         self.assertTrue(next(r for r in rows[-3:] if r["who"] == "tool")["bad"])
-        self.api.chat.finder = lambda: ([], "not here")
+        self.api.agent.kinds["claude"].find = lambda: ([], "not here")
         self.api.chat.found(True)
         with self.assertRaisesRegex(Bad, "not here"):
             self.api.chat.send("hello")
@@ -810,7 +810,7 @@ class TheChat(Base):
             self.api.chat.send("another")
         with self.assertRaises(Bad):
             self.api.chat.new()
-        self.assertEqual(self.api.in_hand(), "an answer of Claude's")
+        self.assertEqual(self.api.in_hand(), "an answer of the agent's")
         self.assertNotIn("Claude", json.dumps(self.api.working()))                       # it does not hold back the page's own buttons
         self.api.chat.do("stop", {})
         self.until(lambda: not self.api.chat.going, 10)

@@ -270,6 +270,16 @@ def confirm(ident: object, yes: bool) -> dict:
         return e
 
 
+def reword(ident: object, **words: str) -> dict:
+    """Puts other words in place of an entry's, one the owner confirmed too: a sweep took something private out (sweep.py)."""
+    with _lock:
+        rows = [dict(e) for e in entries()]
+        e = _find(rows, ident)
+        e.update({k: v[:LONG[k]] for k, v in words.items() if k in LONG})
+        _write(rows)
+        return e
+
+
 def forget(ident: object) -> dict:
     with _lock:
         rows = entries()
@@ -278,4 +288,4 @@ def forget(ident: object) -> dict:
         return e
 
 
-__all__ = ["ALIKE", "FILE", "MAYBE", "Refused", "SAME", "brief", "confirm", "entries", "forget", "learn", "like", "matches", "rank", "seen", "sign_of"]
+__all__ = ["ALIKE", "FILE", "MAYBE", "Refused", "SAME", "brief", "confirm", "entries", "forget", "learn", "like", "matches", "rank", "reword", "seen", "sign_of"]

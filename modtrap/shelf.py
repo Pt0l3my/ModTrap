@@ -19,6 +19,7 @@ ModTrap's folder) until the owner deletes them.
 from __future__ import annotations
 
 import filecmp
+import json
 import lzma
 import os
 import re
@@ -363,12 +364,12 @@ class Given(Shelf):
         if low.endswith(PICTURES):
             return said + "is a picture that was not shown to you first: drop it on the Chat page, as .png or .jpg"
         if low.endswith((".esp", ".esm", ".esl")):
-            return said + "is a plugin. Claude reads the plugins of this modlist by itself: name it in your message"
+            return said + "is a plugin. The agent reads the plugins of this modlist by itself: name it in your message"
         if low.endswith((".ess", ".skse")):
-            return said + "is a save. Claude looks at the saves of this modlist by itself: ask about them"
+            return said + "is a save. The agent looks at the saves of this modlist by itself: ask about them"
         if low.endswith(".rar"):
             return said + "is a .rar, which ModTrap does not open by itself: give the files in it, or pack them as .zip or .7z"
-        return said + "is no text, so Claude cannot read it. It reads texts of every kind (logs, settings files, lists), and .zip and .7z archives of them"
+        return said + "is no text, so the agent cannot read it. It reads texts of every kind (logs, settings files, lists), and .zip and .7z archives of them"
 
     @staticmethod
     def pictured(name: str) -> bool:
@@ -383,6 +384,30 @@ class Given(Shelf):
         except Refused:
             raise Refused("“%s” is no picture" % path.name) from None
 
+    def _list_of(self) -> Path:
+        """Beside the folder, so that it is no file of the owner's: for which agents each picture was shown to them."""
+        folder = self.folder()
+        return folder.with_name(folder.name + "-shown.json")
+
+    def _shown(self) -> dict:
+        try:
+            got = json.loads(self._list_of().read_text(encoding="utf-8"))
+            return got if isinstance(got, dict) else {}
+        except (OSError, ValueError, Refused):
+            return {}
+
+    def shown_for(self, name: str) -> list[str]:
+        """The agents the owner gave a picture to, having seen where it goes (MT137). One given before there were two went to Claude."""
+        got = self._shown().get(name.casefold())
+        return got if isinstance(got, list) else ["claude"]
+
+    def show_for(self, name: str, who: str, fresh: bool) -> None:
+        with self._lock:
+            there = {r["name"].casefold() for r in self.rows()}
+            got = {k: v for k, v in self._shown().items() if k in there}
+            got[name.casefold()] = sorted({who, *([] if fresh else got.get(name.casefold(), ["claude"]))})
+            paths.write_atomic(self._list_of(), json.dumps(got, ensure_ascii=False).encode("utf-8"))
+
     def take(self, name: object, length: int, stream: BinaryIO, shown: bool = False) -> dict:
         """A file as its bytes arrive, looked at, and put beside what is there, never over it: {"name", "size", "fresh"}.
         One that is here already, byte for byte, is that file; `fresh` says that it was not. `shown`: a picture, as the page
@@ -391,7 +416,7 @@ class Given(Shelf):
         if length <= 0:
             raise Refused(said + "is empty")
         if length > GIVEN_MOST:
-            raise Refused(said + "is larger than %d MB, the most Claude can be given in one file" % (GIVEN_MOST // 1024 // 1024))
+            raise Refused(said + "is larger than %d MB, the most an agent can be given in one file" % (GIVEN_MOST // 1024 // 1024))
         if shown and length > PICTURE_MOST:
             raise Refused(said + "is larger than %d MB, the most a picture can be" % (PICTURE_MOST // 1024 // 1024))
         folder = self.folder()
@@ -400,7 +425,7 @@ class Given(Shelf):
             if len(rows) >= FILES_MOST:
                 raise Refused("there are %d files here already: delete some, beside the chat" % len(rows))
             if sum(r["size"] for r in rows) + length > ROOM:
-                raise Refused("the files given to Claude would be more than %d MB together: delete some, beside the chat" % (ROOM // 1024 // 1024))
+                raise Refused("the files you gave would be more than %d MB together: delete some, beside the chat" % (ROOM // 1024 // 1024))
         part = folder / (".giving-%s.tmp" % secrets.token_hex(6))      # a name no file here can have
         try:
             folder.mkdir(parents=True, exist_ok=True)

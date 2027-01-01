@@ -95,10 +95,11 @@ class Jobs(unittest.TestCase):
                 self.fail("it did not come to that in time: %s" % json.dumps({"now": self.m.now, "heard": self.heard[-3:]}, default=str)[:3000])
             time.sleep(0.01)
 
-    def _send(self, text, names=None, shown=None) -> None:
+    def _send(self, text, names=None, shown=None, you="", carried=()) -> None:
         """Claude Code's place: the next turn is played."""
         self.heard.append(text)
         talk = self.api.missions.talk
+        talk.reached(carried)
         talk.going = True
 
         def play() -> None:
@@ -205,6 +206,7 @@ class AConversion(Jobs):
         self.assertFalse(inst.mod("Bramble").enabled)
         self.assertTrue(any(x.enabled and x.name.startswith("Heather") for x in inst.mods))
         self.assertTrue(instance.load(self.root, "Default").mod("Bramble").enabled)
+        self.until(lambda: self.m.now.get("file"))          # the report is written a moment after the job is called done
         self.assertTrue(any("AI conversion" in r["name"] for r in self.api.agent.shelf.rows()))
         # Undoing belongs to the profile it was done in.
         job = self.api.changes.demaster_jobs()[0]["job"]
@@ -681,10 +683,15 @@ class TheModlistsTools(Jobs):
         self.assertIn("nothing of your modlist", row["lines"][0])
         with mock.patch.object(self.api.agent, "clean", lambda: agent.Clean({}, "", home="C:\\Users\\" + "Quillby", user="Quillby")):
             self.net.public = lambda q: (200, {}, {"data": {"mods": {"totalCount": 0, "nodes": []}}})
-            got, _row = self.asked(True, "look_up", what="search", words="<user>'s patch by Quillby")
+            for args in (dict(what="search", words="<user>'s patch"), dict(what="search", words="patch by Quillby"), dict(what="search", text="a patch of Quillby's"), dict(what="repo", source="github:quillby/x")):
+                got = self.api.agent.call({"tool": "look_up", "args": args, "talk": "chat"})                # not even the owner is asked
+                self.assertIn("nothing was looked up", got["text"], args)
+                self.assertNotIn("uillby", got["text"])
+            self.assertFalse(self.api.agent.asks.waiting() or getattr(self.net, "questions", []))
+            got, _row = self.asked(True, "look_up", what="search", words="lantern patch")
             self.assertFalse(got["error"], got["text"])
             self.assertFalse(self.api.agent.call({"tool": "look_up", "args": {"what": "hub"}})["error"])      # once is enough
-        self.assertFalse([q for q in self.net.questions if "uillby" in q])
+        self.assertTrue(self.net.questions)
 
     def test_a_new_program_is_set_up_at_the_owners_word_only(self) -> None:
         self.net.files = {ASSET: zipped({"Patcher/Patcher.exe": b"MZ", "Patcher/readme.txt": b"x"})}

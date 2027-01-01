@@ -23,10 +23,11 @@ import tempfile
 import threading
 import time
 import unicodedata
+import urllib.parse
 from pathlib import Path
 from typing import Callable
 
-from . import agentdefs, getting, logbook, lookup, paths, savelog, shelf, works, workshop
+from . import agentdefs, agents, getting, logbook, lookup, paths, private, savelog, shelf, works, workshop
 from .server import Bad
 
 log = logbook.get("chat")
@@ -54,21 +55,30 @@ class ToolError(Exception):
 # --- taking private things out -------------------------------------------------------------------------------------
 
 SECRET = "<secret left out>"
+PRIVATE = "<private>"
 _NAMED = re.compile(r"""(?ix)
     ( ["']? [\w.\-]* (?: api[_\-\ ]?key | secret | passw(?:or)?d | passphrase | auth[_\-]?token | access[_\-]?token | refresh[_\-]?token | bearer | authori[sz]ation | credential s? | \b token ) [\w.\-]* (?<! \.es[pml] ) ["']?
       \s* [:=] \s* )
     ( "(?:[^"\\]|\\.){4,}" | '[^']{4,}' | (?! (?:true|false|null|none|yes|no|\d{1,7}) \b ) [^\s"',;{}\[\]<>]{6,} (?:[ ][^\s"',;{}\[\]<>]{16,})? )""")
 # The two slow looks are made only where one of these stands: every text they could find anything in has one.
-_MAY_NAME = re.compile(r"(?i)key|secret|passw|passphrase|token|bearer|authori|credential")
+_MAY_NAME = ("key", "secret", "passw", "passphrase", "token", "bearer", "authori", "credential")
 _MAY_FOUR = re.compile(r"\d\.\d{1,3}\.\d")
 _SHAPED = re.compile(r"""(?x) \b (?: sk-[A-Za-z0-9_\-]{16,} | gh[pousr]_[A-Za-z0-9]{20,} | github_pat_[A-Za-z0-9_]{20,} | AIza[A-Za-z0-9_\-]{30,} | hf_[A-Za-z0-9]{20,} | xox[abps]-[A-Za-z0-9\-]{10,}
-    | AKIA[A-Z0-9]{16} | eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]* ) """)
+    | AKIA[A-Z0-9]{16} | eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]* | sk_[A-Za-z0-9]{24,} | gsk_[A-Za-z0-9]{24,} | (?:xai|pplx|nvapi|glpat)-[A-Za-z0-9_\-]{18,} | npm_[A-Za-z0-9]{30,}
+    | ya29\.[A-Za-z0-9_\-]{20,} | GOCSPX-[A-Za-z0-9_\-]{16,} | 1//0[A-Za-z0-9_\-]{24,} | AQ\.[A-Za-z0-9_\-]{30,} | [MNO][A-Za-z0-9_\-]{23,27}\.[A-Za-z0-9_\-]{6}\.[A-Za-z0-9_\-]{27,} ) """)
+# A private key whole; an address that is itself the key to a channel; and what an address carries along as a key, as the
+# links that hand a download to MO2 do (nxm://...?key=...&user_id=...).
+_PEM = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\Z)", re.DOTALL)
+_HOOK = re.compile(r"(?i)(\b(?:discord(?:app)?\.com/api/(?:v\d+/)?webhooks|hooks\.slack\.com/services)/)[A-Za-z0-9/_\-]+")
+_CARRIED = re.compile(r"(?i)([?&](?:amp;)?(?:key|sig|signature|auth|code|session|sid|user_?id|(?:access_?)?token|api_?key|password|passwd|pass|pwd)=)[^&\s\"'<>]+")
 _BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9+/_\-.=]{12,}")
 _MAIL = re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}\b")
 _WEB_LOGIN = re.compile(r"(?i)\b([a-z][a-z0-9+.\-]*://)[^\s/@:]+:[^\s/@]+@")
 _WEB_NUMBER = re.compile(r"(?i)\b([a-z][a-z0-9+.\-]*://)(?!127\.0\.0\.1\b)(\d{1,3}(?:\.\d{1,3}){3})(?=[:/\s\"']|$)")
 _NEAR = re.compile(r"(?<![\d.])(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])|169\.254)\.\d{1,3}\.\d{1,3}(?![\d.])")
-_STEAM = re.compile(r"\b7656119\d{10}\b")
+# What an account is known by, at Steam and in Windows itself.
+_STEAM = re.compile(r"\b7656119\d{10}\b|\[U:1:\d{3,}\]|\bSTEAM_[0-5]:[01]:\d{3,}\b|\bS-1-5-21(?:-\d{3,}){3,}")
+_STEAM_PLACE = re.compile(r"(?i)(\bsteamcommunity\.com/(?:id|profiles)/|\buserdata[\\/]+(?=\d{4}))[^\s/\\\"'<>?#]+")
 # Addresses on the internet. Four numbers alone are as likely a version, so there a word before them or a port after them
 # has to say so; and an IPv6 address is only looked for in the ranges in use (2..., 3..., fc00 to feff).
 _PART = r"(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)"
@@ -109,15 +119,117 @@ def _forms(user: str, home: str) -> list[str]:
     return sorted(out, key=len, reverse=True)
 
 
+def _accented() -> dict[str, str]:
+    """a -> àáâ..., for each letter that has such kin."""
+    out: dict[str, str] = {"d": "đð", "h": "ħ", "i": "ı", "l": "ł", "o": "ø", "t": "ŧ"}
+    for n in (*range(0xC0, 0x250), *range(0x1E00, 0x1F00)):
+        c = chr(n)
+        d = unicodedata.normalize("NFKD", c)
+        if d[0].isascii() and d[0].isalpha() and len(d) > 1 and all(unicodedata.combining(x) for x in d[1:]) and c == c.lower():
+            out[d[0].lower()] = out.get(d[0].lower(), "") + c
+    return out
+
+
+_KIN = _accented()
+_PAIRS = {"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss", "æ": "ae", "œ": "oe", "å": "aa", "þ": "th"}       # one letter here, two there
+_MARKS_ON = r"[\u0300-\u036f]*"                       # an accent written after its letter
+_TICKS = "'’‘ʼ´`"
+# What ModTrap has put in place of something; whatever else stands between < and > is a text like any other.
+_OURS = r"(?-i:<(?:private|user|computer|address|account|secret\ left\ out|home|temp|modtrap|modlist|game|mods|overwrite|profiles|downloads)>)"
+
+
+def _coded(c: str) -> list[str]:
+    """A letter as an address on the web and a file of code have it."""
+    return [re.escape(x) for y in {c, c.upper(), c.lower(), unicodedata.normalize("NFD", c)} if len(y) <= 4 for x in (urllib.parse.quote(y), json.dumps(y)[1:-1])] if not c.isascii() else []
+
+
+def _spelt(form: str, wide: bool) -> str:
+    """One name as a pattern, its parts joined in any of the usual ways. `wide`: with accents, curly marks and the spellings of the web, which a
+    text of plain letters cannot hold."""
+    parts, form = [], unicodedata.normalize("NFC", form)
+    for part in re.split(r"[\s._\-+,/\\]+", form):
+        if not part:
+            continue
+        out, i = "", 0
+        while i < len(part):
+            c = part[i]
+            low, two = c.lower(), part[i:i + 2].lower()
+            base = unicodedata.normalize("NFKD", c)[0].lower()
+            base = base if base in _KIN else next((b for b, kin in _KIN.items() if low in kin), low)
+            one = next((x for x, pair in _PAIRS.items() if pair == two), "")
+            if c in _TICKS:
+                out += "(?:[%s]|%%27|&\\#0?39;|&apos;)?" % _TICKS if wide else "['`]?"
+            elif low in _PAIRS:                             # Müller is Mueller and Muller too
+                ways = [_PAIRS[low], *([base] if base.isascii() else []), *([low + "|" + (base + r"[\u0300-\u036f]" if base.isascii() else low), *_coded(c)] if wide else [])]
+                out += "(?:%s)" % "|".join(ways)
+            elif one and wide:
+                kin = unicodedata.normalize("NFKD", one)[0]
+                out += "(?:%s|%s%s)" % (two, one, "|" + kin + r"[\u0300-\u036f]" if kin.isascii() else "")
+                i += 1
+            elif base in _KIN or base.isascii() and base.isalpha():
+                out += ("(?:[%s%s]%s%s)" % (base, _KIN.get(base, ""), _MARKS_ON, "".join("|" + x for x in _coded(c)))) if wide else base
+            else:
+                out += "(?:%s)" % "|".join(dict.fromkeys([re.escape(c), *(_coded(c) if wide else [])])) if wide else re.escape(c)
+            i += 1
+        parts.append(out)
+    return (r"(?:[\s._\-+,/\\]|%20|%2[Bb]|&nbsp;|\\u0020){0,12}" if wide else r"[\s._\-+,/\\]{0,12}").join(parts)
+
+
+class _Names:
+    """Finds any of these names, longest first, and what ModTrap put in place of something, which is left as it is."""
+
+    def __init__(self, forms: list[str]) -> None:
+        self.plain, self.wide = (re.compile("|".join([_OURS, *ways]), re.IGNORECASE) for ways in ([w for f in forms for w in [_spelt(f, wide)] if w] for wide in (False, True)))
+
+    def sub(self, put: Callable[[re.Match], str], s: str) -> str:
+        rx = self.plain if s.isascii() and "%" not in s and "&" not in s and "\\u" not in s else self.wide
+        return rx.sub(lambda m: m.group(0) if m.group(0)[0] == "<" else put(m), s)
+
+
+def _any_of(forms: list[str]) -> _Names | None:
+    forms = [f for f in forms if re.search(r"\w", f)]
+    return _Names(forms) if forms else None
+
+
+# Scripts that write their words without a space between, or put an ending of theirs straight to a foreign name.
+_JOINED = re.compile("[\u0e00-\u0eff\u1000-\u109f\u1100-\u11ff\u1780-\u17ff\u3040-\u30ff\u3130-\u318f\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\uff66-\uffdc\U00020000-\U0003ffff]")
+
+
+def _latin(c: str) -> bool:
+    return c < "\u0250" or "\u1e00" <= c < "\u1f00"
+
+
+def _edges(s: str, i: int, j: int) -> tuple[bool, bool]:
+    """Whether what stands from i to j in a text begins where a word can begin, and ends where one can end."""
+    def apart(c: str, own: str) -> bool:
+        return not c.isalpha() or not own.isalpha() or _JOINED.match(c) is not None or _JOINED.match(own) is not None or _latin(c) != _latin(own)
+    left = i == 0 or apart(s[i - 1], s[i]) or s[max(0, i - 2):i] in ("\\n", "\\t", "\\r")        # a line's end as code writes it
+    right = j >= len(s) or apart(s[j], s[j - 1])
+    return left, right
+
+
+def _ending(s: str, j: int) -> bool:
+    """Is what follows only an ending: Anns, Jamess?"""
+    return re.match(r"e?s(?![^\W\d_])", s[j:j + 3], re.IGNORECASE) is not None
+
+
+# The words ModTrap's own answers have for what they hold; a mod's name can stand in their place, which is cleaned.
+_KEYS = frozenset("""about active archive at by cause count counts crash crashes different do done errors events example file files findings fix folder found game games group groups holds host id in_all items kind kinds
+    known last level line lines list log logs message mod mods name names newest note notes number owner page path place places plan plugin plugins priority profile program programs reading record records result row rows
+    say session shown size source stage stages state status summary text texts tied_to title titles tool tools total type types update version versions what when where who why word words""".split())
+
+
 class Clean:
     """Takes secrets, addresses, the account's name, the PC's name and the owner's folders (savelog.Cleaner) out of what
     leaves.
 
     The account's name goes wherever it can be told to be one: apart from other letters (NAME_backup.esp, NAME2), at the
     hump of a joined word (NAMEPatch), and, from five letters on, at either end of a longer word (namepatch). That holds in
-    the names of mods and plugins too: `back` finds the real one again when Claude gives it back."""
+    the names of mods and plugins too: `back` finds the real one again when Claude gives it back.
 
-    def __init__(self, folders: dict[str, str | None], computer: str | None = None, home: str | None = None, user: str | None = None) -> None:
+    The owner's own private words (private.py) go in the same way, and no list of everyday words holds them back."""
+
+    def __init__(self, folders: dict[str, str | None], computer: str | None = None, home: str | None = None, user: str | None = None, words: list[str] | None = None) -> None:
         self.folders = savelog.Cleaner(folders, home=home, user=user)
         if user is None:
             try:
@@ -126,11 +238,25 @@ class Clean:
                 user = ""
         forms = _forms(user, os.path.expanduser("~") if home is None else home)
         self.user = forms[0] if user not in forms and forms else user
-        spaced = [r"[\s._\-]*".join(re.escape(p) for p in re.split(r"[\s._\-]+", f) if p) for f in forms]
-        self._user = re.compile("|".join(spaced), re.IGNORECASE) if spaced else None
+        self._user = _any_of(forms)
+        full = private.full_name() if words is None else ""
+        self.words = private.words() if words is None else list(words)
+        self._private = _any_of(sorted([*self.words, *(f for f in _forms(full, "") if f not in forms)], key=len, reverse=True))
         self.computer = platform.node() if computer is None else computer
         self._computer = re.compile(r"(?<![^\W_])" + re.escape(self.computer) + r"(?![^\W_])", re.IGNORECASE) if len(self.computer) >= 5 else None
         self._done: dict[str, str] = {}                 # short texts already cleaned: a modlist's records say the same names over and over
+
+    @staticmethod
+    def _word(m: re.Match) -> str:
+        """One of the owner's private words: taken out where it stands apart, at a hump, or, from five letters on, at either
+        end of a longer word."""
+        s, i, j, name = m.string, m.start(), m.end(), m.group(0)
+        before, after = s[i - 1:i], s[j:j + 1]
+        left, right = _edges(s, i, j)
+        right = right or left and _ending(s, j)
+        hump = left or before.islower() and name[0].isupper()
+        ends = right or after.isupper() and (name[-1].islower() or s[j + 1:j + 2].islower())
+        return PRIVATE if hump and ends or len(name) >= 5 and (left or right) else name
 
     @staticmethod
     def _name(m: re.Match) -> str:
@@ -138,11 +264,13 @@ class Clean:
         before, after = s[i - 1:i], s[j:j + 1]
         # In a FormID or an address a name of a to f only (Ada, Abe) is a number.
         number = re.fullmatch(r"[a-fA-F]+", name) is not None
-        left, right = (not (x.isalpha() or number and x.isdigit()) for x in (before, after))
+        left, right = _edges(s, i, j)
+        if number:
+            left, right = left and not before.isdigit(), right and not after.isdigit()
         if name.lower() in _IN_WORDS or number:         # max_count is no name; Max_patch and "Max" are
             joined = any(x == "_" or x.isdigit() for x in (before, after))
             return "<user>" if left and right and (name[0].isupper() or not joined) else name
-        if left and right:
+        if left and (right or _ending(s, j)):
             return "<user>"
         hump = left or (before.islower() and name[0].isupper())
         ends = right or (after.isupper() and (name[-1].islower() or s[j + 1:j + 2].islower()))
@@ -156,15 +284,24 @@ class Clean:
                 got = self._text(s)
             except Exception:
                 return savelog.LEFT_OUT
-            if len(s) <= 200 and len(self._done) < 100_000:
+            if len(s) <= 200:
+                if len(self._done) > 100_000:
+                    self._done = {}
                 self._done[s] = got
         return got
 
     def _text(self, s: str) -> str:
+        if "PRIVATE KEY" in s:
+            s = _PEM.sub(SECRET, s)
         s = _WEB_LOGIN.sub(r"\1", s)
+        if "/" in s:
+            s = _HOOK.sub(r"\1" + SECRET, s)
+        if "=" in s:
+            s = _CARRIED.sub(r"\1" + SECRET, s)
         s = _SHAPED.sub(SECRET, s)
         s = _BEARER.sub(r"\1 " + SECRET, s)
-        if _MAY_NAME.search(s):
+        low = s.lower()
+        if any(w in low for w in _MAY_NAME):
             s = _NAMED.sub(lambda m: m.group(1) + (m.group(2)[0] + SECRET + m.group(2)[0] if m.group(2)[0] in "\"'" else SECRET), s)
         s = _MAIL.sub("<address>", s)
         s = _WEB_NUMBER.sub(r"\1<address>", s)
@@ -174,10 +311,12 @@ class Clean:
         s = _PORT.sub("<address>", s)
         s = _SIX.sub(self._six, s)
         s = _CARD.sub("<address>", s)
-        s = _STEAM.sub("<account>", s)
+        s = _STEAM_PLACE.sub(r"\1<account>", _STEAM.sub("<account>", s))
         if self._computer is not None:
             s = self._computer.sub("<computer>", s)
-        s = self.folders.text(s)
+        s = self.folders.text(s)                        # before the words: one can be part of a folder's name
+        if self._private is not None:
+            s = self._private.sub(self._word, s)
         return self._user.sub(self._name, s) if self._user is not None else s
 
     @staticmethod
@@ -192,12 +331,13 @@ class Clean:
 
     def back(self, v: object, known: Callable[[], list[str]] = list) -> object:
         """What Claude gives, with the real name in place of <user> and <computer>. One of `known` that Claude read under
-        that very name is meant; else the account's name is put in as it is."""
+        that very name is meant; else the account's name is put in as it is. Which private word <private> stood for can only
+        be told from a name that is known."""
         if isinstance(v, list):
             return [self.back(x, known) for x in v]
         if isinstance(v, dict):
             return {k: self.back(x, known) for k, x in v.items()}
-        if not isinstance(v, str) or not ("<user>" in v or "<computer>" in v):
+        if not isinstance(v, str) or not ("<user>" in v or "<computer>" in v or PRIVATE in v):
             return v
         meant = {k.casefold(): k for k in known() if self.text(k).casefold() == v.strip().casefold()}
         if len(meant) > 1:
@@ -217,9 +357,23 @@ class Clean:
                 k = str(k)
                 # A key's name says what its value is, where the two stand apart in a parsed file.
                 named = isinstance(x, str) and len(x) >= 4 and _NAMED.search("%s: \"%s\"" % (k, "x" * 12))
-                out[self.text(k)] = SECRET if named else self.value(x, depth + 1)
+                key = k if k in _KEYS else self.text(k)
+                n = 2
+                while key in out:                       # two names that read alike once cleaned: none is lost
+                    key, n = "%s (%d)" % (self.text(k), n), n + 1
+                out[key] = SECRET if named else self.value(x, depth + 1)
             return out
         return v
+
+
+SEEN = threading.local()                # .clean: what cleans for the tool that runs on this thread
+
+
+def seen(text: str) -> str:
+    """A text as the agent on whose word this thread works gets to read it. Whatever is looked for, cut or counted for it is looked
+    for, cut and counted in this: over the text as it stands, try after try would tell what was taken out of it (WHY§213)."""
+    clean = getattr(SEEN, "clean", None)
+    return clean.text(text) if clean is not None else savelog.LEFT_OUT
 
 
 def folders_of(api) -> dict[str, str | None]:
@@ -251,6 +405,7 @@ class Asks:
         self._rows: list[dict] = []
         self._events: dict[str, threading.Event] = {}
         self.wait = ASK_WAIT                    # shorter in tests
+        self.said: Callable[[dict, bool], None] | None = None       # told of each answer, and whether nobody waits for it any more
         self.late: Callable[[dict], None] | None = None     # told of a kept question's answer that nobody waits for any more (mission.py)
 
     def ask(self, title: str, lines: list[str], warnings: list[dict], why: str, button: str = "Allow", lists: bool = False, gone: Callable[[], bool] | None = None,
@@ -272,7 +427,7 @@ class Asks:
             self._rows = [r for r in self._rows if r["state"] == "waiting"] + [r for r in self._rows if r["state"] != "waiting"][-ASKS_KEPT:]
             self._rows.append(row)
             self._events[row["id"]] = event
-        log.info("Claude Code asks: %s. It waits for Allow or Refuse on the Chat tab", title)
+        log.info("the agent asks: %s. It waits for Allow or Refuse on the Chat tab", title)
         end, left = time.monotonic() + (self.wait if wait is None else wait), False
         while not event.wait(max(0.0, min(ASK_LOOK, end - time.monotonic()))) and time.monotonic() < end and not left:
             left = gone is not None and gone()
@@ -286,7 +441,7 @@ class Asks:
             elif row["state"] == "waiting":
                 row["state"] = "late"
         if row["state"] in ("late", "left"):
-            log.info("%s “%s”: nothing was done", "nobody answered" if row["state"] == "late" else "Claude Code gave up waiting for", title)
+            log.info("%s “%s”: nothing was done", "nobody answered" if row["state"] == "late" else "the agent gave up waiting for", title)
         return row
 
     def decide(self, ask_id: object, allow: object) -> dict:
@@ -320,6 +475,8 @@ class Asks:
             row["result"] = "; ".join([*row["answer"]["picked"], *([words[:200]] if words else [])])
             event = self._events.get(row["id"])
         log.info("you answered: %s", row["title"][:160])
+        if self.said is not None:
+            self.said(dict(row), event is None)
         if event is not None:
             event.set()
         elif self.late is not None:
@@ -371,6 +528,7 @@ class Agent:
     def __init__(self, api) -> None:
         self.api = api
         self.asks = Asks()
+        self.asks.said = self._answered
         self.workshop = workshop.Workshop()
         self.shelf = shelf.Shelf(lambda: self._folder("chat-files"))    # the files Claude makes for the owner
         self.given = shelf.Given(lambda: self._folder("chat-given"))    # and those the owner gives Claude to read (MT127)
@@ -378,8 +536,10 @@ class Agent:
         self.acting = threading.Lock()          # one change at a time
         self.here = threading.local()           # .gone: whether the one who asked on this thread is still there
         self.last = 0.0                         # when a tool was last called, from anywhere
+        self._clean: tuple | None = None        # what cleans, for the folders and the private words as they were
         self.works = works.Works()              # one long piece of work at a time (MT132)
         self.look = lookup.Lookup(lambda: api.updating.net, paths.home)      # Nexus, GitHub and the plugin hub, asked when Claude asks
+        self.kinds = agents.make()                      # the agents there are, for the chat and the jobs alike (MT137)
         self.getting = getting.Getting(api, self.look)                                  # mods that are not in the modlist yet
 
     def place(self) -> tuple[str, str]:
@@ -391,11 +551,44 @@ class Agent:
         s = self.api.session
         return self.api.store.dir(s.id) / name if s is not None else None
 
+    def agent_here(self) -> agents.Kind:
+        """The agent the tool in hand works for."""
+        return self._kind(getattr(self.here, "talk", ""), getattr(self.here, "agent", ""))
+
+    def who(self) -> str:
+        return self.agent_here().speaker
+
+    def models_told(self, asked) -> None:
+        """An agent has named its models, asked from one conversation: the other learns of it too."""
+        for talk in (self.api._chat, self.api._missions.talk if self.api._missions is not None else None):
+            if talk is not None and talk is not asked:
+                talk.models_told(False)
+        asked.models_told()
+
+    def _answered(self, row: dict, late: bool) -> None:
+        talk = self.api.chat if row["talk"] == "chat" else self.api.missions.talk if row["talk"] == "mission" else None
+        if talk is not None:
+            talk.answered(row, late)
+
     def on(self) -> bool:
         return bool(self.api.settings().get("agent_on"))
 
     def clean(self) -> Clean:
-        return Clean(folders_of(self.api))
+        try:
+            folders = folders_of(self.api)
+            key = (tuple(folders.items()), tuple(private.words()))
+            if self._clean is None or self._clean[0] != key:
+                self._clean = (key, Clean(folders))
+            return self._clean[1]
+        except (OSError, ValueError) as e:              # the owner's private words are there and cannot be read
+            log.error("the list of private words could not be read, so nothing leaves: %s", logbook.why(e))
+            raise Bad("your list of private words could not be read, so nothing is handed on. Look at it on the Chat page, under “Your privacy”, and keep it anew") from None
+
+    def _kind(self, talk: str, who: object) -> agents.Kind:
+        """Which agent a tool is called by: the one the bridge was started for, or the one its conversation is with. A bridge of no
+        conversation is in the owner's own Claude Code window."""
+        c = self.api.chat if talk == "chat" else self.api.missions.talk if talk == "mission" else None
+        return self.kinds[who if who in self.kinds else "claude" if c is None else c.by or c.who]
 
     def _named(self) -> list[str]:
         m = self.api.model
@@ -406,6 +599,23 @@ class Agent:
         clean = self.clean()
         return {k: v if k in agentdefs.LEAVES else [self._meant(x) if isinstance(x, dict) else clean.back(x, self._named) for x in v] if isinstance(v, list) else clean.back(v, self._named) for k, v in args.items()}
 
+    def _leaving(self, name: str, args: dict) -> None:
+        """What goes out to a site holds nothing of the owner's: where it does, nothing is asked at all (MT136)."""
+        clean = self.clean()
+
+        def look(k: str, v: object, out: bool) -> None:
+            out = out or k in agentdefs.LEAVES
+            if isinstance(v, dict):
+                for kk, x in v.items():
+                    look(kk, x, out)
+            elif isinstance(v, list):
+                for x in v:
+                    look(k, x, out)
+            elif out and isinstance(v, str) and (clean.text(v) != v or any(x in v for x in ("<user>", "<computer>", PRIVATE, "<address>", "<account>", SECRET))):
+                raise ToolError("nothing was looked up: “%s” would carry something private about the owner out of this PC. Ask with a mod's name or number, or an error's own words" % k)
+        for k, v in args.items():
+            look(k, v, name == "look_up")
+
     def call(self, body: dict, gone: Callable[[], bool] | None = None) -> dict:
         """One tool, as the bridge asks for it: {"tool", "args"} -> {"text", "error"}, and "image" for a picture. `gone` says whether the bridge has
         hung up meanwhile: an ask it can no longer be answered about is taken back."""
@@ -413,8 +623,12 @@ class Agent:
         self.here.gone = gone
         self.here.talk = body.get("talk") if body.get("talk") in TALKS else ""
         self.here.place = self.place()
+        self.here.agent = body.get("agent")
         if not self.on():
-            return {"text": "ModTrap's tools for Claude Code are switched off. The owner switches them on in ModTrap, on its Chat tab.", "error": True}
+            return {"text": "ModTrap's tools for agents are switched off. The owner switches them on in ModTrap, on its Chat tab.", "error": True}
+        kind = self._kind(self.here.talk, body.get("agent"))
+        if not self.api.settings().get(kind.option):        # leave for one maker is none for another (MT137)
+            return {"text": "%s is not switched on in ModTrap. The owner switches it on there, on its Chat tab." % kind.name, "error": True}
         name, args = body.get("tool"), body.get("args")
         tool = agentdefs.BY_NAME.get(name) if isinstance(name, str) else None
         if tool is None or not isinstance(args, dict):
@@ -424,8 +638,13 @@ class Agent:
         if self.here.talk == "mission" and not self.api.missions.at_work():
             return {"text": "The owner has paused or stopped the job. Do nothing more: end your answer.", "error": True}
         self.last = time.time()
+        try:                                                    # with no way to clean what it says, nothing is done at all
+            SEEN.clean = self.clean()
+        except Bad as e:
+            return {"text": str(e), "error": True}
         try:
             args = _checked(tool, args)
+            self._leaving(name, args)
             if name not in agentdefs.AS_WRITTEN:
                 args = self._meant(args)
             got, error = (agenttools.HANDLERS.get(name) or agentwork.HANDLERS[name])(self, args), False
@@ -438,12 +657,15 @@ class Agent:
             heard = self.api.missions.heard()
             if heard and not isinstance(got, Picture):
                 got = told(got) + heard
-        clean, image = self.clean(), None
+        try:                                                    # the owner can have spoilt or changed the list meanwhile
+            clean, image = self.clean(), None
+        except Bad as e:
+            return {"text": str(e), "error": True}
         if isinstance(got, Picture):
             got, image = got.words, {"data": base64.b64encode(got.data).decode("ascii"), "mimeType": got.kind}
         text = told(clean.text(got) if isinstance(got, str) else clean.value(got))
         if tool["acts"] or error:
-            log.info("Claude Code %s%s%s", tool["label"], " (%s)" % args["do"] if isinstance(args.get("do"), str) else "", ": " + text[:160].splitlines()[0] if error and text else "")
+            log.info("%s %s%s%s", self.who(), tool["label"], " (%s)" % args["do"] if isinstance(args.get("do"), str) else "", ": " + text[:160].splitlines()[0] if error and text else "")
         return {"text": text, "error": error, **({"image": image} if image else {})}
 
 
@@ -480,4 +702,4 @@ def _checked(tool: dict, args: dict) -> dict:
     return out
 
 
-__all__ = ["Agent", "Asks", "Clean", "Picture", "ToolError", "folders_of", "told"]
+__all__ = ["Agent", "Asks", "Clean", "Picture", "ToolError", "folders_of", "seen", "told"]
