@@ -2,7 +2,7 @@
 // questions. The questions come as a box on whatever page is open. Shares app.js's and chat.js's helpers; everything that
 // Claude or a site says is put on the page as text.
 const job = { rev: 0, epoch: null, d: null, timer: 0, busy: false, rows: new Map(), ticks: new Map(), of: "", seenRev: -1, error: "", starting: "", form: null, note: "", pressed: new Map(), all: false };
-const asked = { rows: [], text: "", later: "", nodes: new Map(), told: new Set(), busy: false };
+const asked = { rows: [], text: "", later: "", nodes: new Map(), told: new Set(), met: new Set(), busy: false };
 const JOB_STATE = { working: "Claude is at work", yours: "waits for you", paused: "stands still", done: "done", stopped: "stopped" };
 const ROW_STATE = { planned: "", going: "going on", done: "done", failed: "did not work", skipped: "left out", yours: "yours to do" };
 const ROW_KINDS = [["remove", "Take out"], ["add", "Add"], ["tool", "Tools to run"], ["setting", "Settings"], ["todo", "For you to do"]];
@@ -36,7 +36,24 @@ function askPlan(a) {
   go.addEventListener("click", () => { showTab("mission"); const p = $("ai-plan"); if (p) p.scrollIntoView({ block: "start" }); });
   return el("div", { class: "card warn chat-ask" }, el("h2", { text: a.title }), a.lines.length ? el("p", { text: a.lines.join(", ") + "." }) : null, el("div", { class: "actions" }, go));
 }
-const askCard = (a, after) => (a.kind === "question" ? askQuestion(a, after) : a.kind === "plan" ? askPlan(a) : askAllow(a, after));
+// One ask can follow another in the same place: for a moment a new one takes no press, so that a double press on the first
+// does not answer the second unread (WHY§204).
+const ASK_STILL = 700;
+function askCard(a, after) {
+  const box = a.kind === "question" ? askQuestion(a, after) : a.kind === "plan" ? askPlan(a) : askAllow(a, after);
+  if (!asked.met.has(a.id)) { asked.met.add(a.id); askStill(box); }
+  return box;
+}
+function askStill(box) { clearTimeout(box.__still); box.inert = true; box.__still = setTimeout(() => { box.inert = false; }, ASK_STILL); }
+// Puts what waits into its place. Where one has gone and the next moves up, all of it holds still for that moment; where one
+// has only been added, whoever is writing an answer goes on writing.
+function askPut(box, nodes) {
+  const was = [...box.querySelectorAll(".chat-ask")], at = document.activeElement;
+  const writing = at && at !== box && box.contains(at);
+  box.replaceChildren(...nodes);
+  if (was.some((x) => !box.contains(x))) askStill(box);
+  else if (writing && box.contains(at)) at.focus();
+}
 // The same element for the same ask, so that what is being written in it stays when something else on the page changes.
 function askNode(a, after) {
   const key = a.id + "|" + (a.lists && mo2Open() ? "m" : ""), had = asked.nodes.get(key);
@@ -91,7 +108,7 @@ function asksShow() {
   const list = el("button", { type: "button", class: "primary", text: "Open the list" });
   list.addEventListener("click", () => showTab("mission"));
   pop.className = "asks-pop";
-  pop.replaceChildren(...[el("div", { class: "asks-head" }, el("strong", { text: words }), later), ...away.slice(0, 1).map((a) => askNode(a, asksAgain)),
+  askPut(pop, [el("div", { class: "asks-head" }, el("strong", { text: words }), later), ...away.slice(0, 1).map((a) => askNode(a, asksAgain)),
     away.length > 1 ? el("p", { class: "dim", text: "And " + (away.length - 1) + " more after it." }) : null,
     !away.length && press ? el("div", { class: "card warn chat-ask" }, el("p", { text: plural(press, "download") + (press === 1 ? " waits" : " wait") + " for you to press the button on its page. ModTrap takes each file when it is whole." }), el("div", { class: "actions" }, list)) : null].filter(Boolean));
 }
@@ -194,7 +211,7 @@ function jobAsks(d) {
   if (state.tab !== "mission") return;                   // the box on any page shows them then
   const now = d.asks.filter((a) => a.state === "waiting" && a.talk === "mission" && a.kind !== "plan"), box = $("ai-asks");
   // The box on another page may have taken an element meanwhile: it is put back here.
-  if (fresh(box, JSON.stringify([now.map((a) => a.id), mo2Open()])) || box.childElementCount !== now.length) box.replaceChildren(...now.map((a) => askNode(a, asksAgain)));
+  if (fresh(box, JSON.stringify([now.map((a) => a.id), mo2Open()])) || box.childElementCount !== now.length) askPut(box, now.map((a) => askNode(a, asksAgain)));
 }
 // The downloads a site gives only to the owner's own browser: one press for each page, and its own button there.
 function jobFetches(d) {
@@ -224,10 +241,10 @@ function jobFetches(d) {
 // --- the plan --------------------------------------------------------------------------------------------------------------------
 const planTicked = (r) => (job.ticks.has(r.id) ? job.ticks.get(r.id) : r.sure !== "low");
 function jobPlan(d) {
-  const n = d.now, box = $("ai-plan"), waits = d.asks.some((a) => a.state === "waiting" && a.kind === "plan");
+  const n = d.now, box = $("ai-plan"), ask = d.asks.find((a) => a.state === "waiting" && a.kind === "plan"), waits = !!ask;
   const fresh_ = n.rows.filter((r) => r.approved === null);
   const show = waits ? n.rows : n.rows.filter((r) => r.approved !== null || n.state !== "working" || fresh_.length);
-  if (!fresh(box, JSON.stringify([show, waits, waits && n.summary]))) return;
+  if (!fresh(box, JSON.stringify([show, ask && ask.id, waits && n.summary]))) return;
   if (!show.length) { box.replaceChildren(); return; }
   const parts = [el("h2", { text: waits ? "The plan: tick what should be done" : n.rows.some((r) => r.approved) ? "The plan" : "The plan, as Claude is making it" })];
   if (waits && n.summary) parts.push(el("div", { class: "card chat-text" }, ...chatMarkdown(n.summary)));
@@ -252,8 +269,8 @@ function jobPlan(d) {
     })));
   }
   if (waits) {
-    yes.addEventListener("click", () => { const ticks = fresh_.filter(planTicked).map((r) => r.id); job.note = ""; jobDo("approve", { ticks, words: note.value }); });
-    again.addEventListener("click", () => { if (!note.value.trim()) { toast("Write what should be different first."); note.focus(); return; } job.note = ""; jobDo("approve", { ticks: [], words: note.value, again: true }); });
+    yes.addEventListener("click", () => { const ticks = fresh_.filter(planTicked).map((r) => r.id); job.note = ""; jobDo("approve", { ask: ask.id, ticks, words: note.value }); });
+    again.addEventListener("click", () => { if (!note.value.trim()) { toast("Write what should be different first."); note.focus(); return; } job.note = ""; jobDo("approve", { ask: ask.id, ticks: [], words: note.value, again: true }); });
     drawn();
     parts.push(el("div", { class: "jgo" }, note, el("div", { class: "actions" }, yes, again, count)));
   }

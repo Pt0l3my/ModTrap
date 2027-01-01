@@ -2201,6 +2201,8 @@ them; `guide.css` the looks. No guide is a page of its own to the rest of ModTra
   False), state, note, `replaces`. `covers(do, names, talk)` says whether the approved plan names it; only `talk == "mission"` is ever covered.
   What comes from the web is covered by its source alone (`sourced`, a hub's id taken to where it leads), never by a name. An approved row is
   never written over, and no number is given twice.
+- Nothing of the plan changes while it waits for its answer (`_not_shown`); `approve` names the plan the page shows (`ask`). A row to add covers
+  what it brought (`mod`) and the mods ModTrap itself found for it here (`had`); a tool's row covers its download and its starts (WHY§204).
 - `agentwork.still(a)` looks again, after every wait and right before every change: is the same session and profile open as when the call
   began (`Agent.place`), and is the job still at work? The thread of a long work carries both with it.
 - One message at a time: whoever sends Claude the next one takes `_telling` first (`_next`): an answer's end (`turned`), the end of a long work

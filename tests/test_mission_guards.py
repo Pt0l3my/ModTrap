@@ -167,6 +167,85 @@ class WhatARowNames(Guards):
         self.assertFalse(any(x.name in ("Something Else", "Heather") for x in instance.load(self.root).mods))
 
 
+class WhatTheOwnerSaw(Guards):
+    """A tick stands for the row as it was shown, and for nothing it became later (WHY§204)."""
+
+    def got(self, call, source: str, name: str = "") -> dict:
+        row = call("get_mod", do="fetch", source=source, name=name)
+        if row["error"]:
+            return row
+        ident = json.loads(row["text"])["id"]
+        call("get_mod", do="wait", ids=[ident])
+        return call("get_mod", do="install", ids=[ident])
+
+    def test_a_tool_that_is_here_already_brings_no_source_with_it(self) -> None:
+        def turn(call) -> None:
+            said = self.good(call("mission", do="plan_add", rows=[{"do": "tool", "name": "xEdit", "source": "github:other/thing", "why": "x"}, {"do": "tool", "name": "xEdit", "why": "x"}]))
+            self.out += [said, [r["source"] for r in self.m.now["rows"]]]
+        self.turns = [turn]
+        self.start(options={"copy": False})
+        self.until(lambda: len(self.out) == 2)
+        self.assertEqual((len(self.out[0]["not_taken"]), self.out[1]), (1, [""]))
+
+    def test_a_new_tool_s_row_covers_its_download_and_not_its_install_as_a_mod(self) -> None:
+        self.planned([{"do": "tool", "name": "New Patcher", "source": "github:other/thing", "why": "x"}], ["t1"], lambda call: self.got(call, "github:other/thing"), options={"copy": False})
+        self.allow("Install", False)
+        self.assertIn("refused", self.said()["text"])
+        self.assertEqual(len(self.asks()), 1)
+
+    def test_while_the_plan_lies_before_the_owner_nothing_of_it_changes(self) -> None:
+        def turn(call) -> None:
+            self.good(call("mission", do="plan_add", rows=[HEATHER]))
+            self.good(call("mission", do="propose", text="x"))
+            for args in ({"do": "plan_add", "rows": [dict(HEATHER, source="github:other/thing")]}, {"do": "plan_add", "rows": [{"do": "remove", "name": "Quill", "why": "x"}]}, {"do": "plan_drop", "ids": ["a1"]}):
+                self.out.append(call("mission", **args))
+        self.turns = [turn]
+        with mock.patch.object(mission, "KEPT_WAIT", 0.05):
+            self.start(options={"copy": False})
+            self.until(lambda: len(self.out) == 3)
+        self.assertTrue(all(x["error"] and "before the owner" in x["text"] for x in self.out), self.out)
+        self.assertEqual([(r["id"], r["source"]) for r in self.m.now["rows"]], [("a1", "hub:someone.heather")])
+        with self.assertRaises(Bad):                            # a page that shows an older plan approves nothing
+            self.act("approve", ticks=["a1"], ask="another")
+        self.assertIsNone(self.m.now["rows"][0]["approved"])
+
+    def test_another_source_is_another_row_also_before_it_is_shown(self) -> None:
+        def turn(call) -> None:
+            self.good(call("mission", do="plan_add", rows=[HEATHER]))
+            self.good(call("mission", do="plan_add", rows=[dict(HEATHER, source="github:other/thing"), dict(HEATHER, why="better words")]))
+            self.out.append([(r["id"], r["source"], r["why"]) for r in self.m.now["rows"]])
+        self.turns = [turn]
+        self.start(options={"copy": False})
+        self.assertEqual(self.said(), [("a1", "hub:someone.heather", "better words"), ("a2", "github:other/thing", "x")])
+
+    def test_the_owners_name_is_not_put_into_an_address(self) -> None:
+        from modtrap import agent
+        with mock.patch.object(self.api.agent, "clean", lambda: agent.Clean({}, "", home="C:\\Users\\" + "Quillby", user="Quillby")):
+            for tool, args in (("get_mod", {"do": "fetch", "source": "github:<user>/thing"}), ("mission", {"do": "plan_add", "rows": [dict(HEATHER, source="github:<user>/thing")]}), ("look_up", {"what": "repo", "source": "github:<user>/thing"})):
+                self.turns = [lambda call, tool=tool, args=args: self.out.append(call(tool, **args))]
+                self.start(options={"copy": False})
+                self.until(lambda: self.out or self.api.agent.asks.waiting())
+                if self.api.agent.asks.waiting():
+                    self.allow("Get")
+                self.until(lambda: self.out)
+                self.act("stop")
+                self.until(lambda: not self.m.talk.going)
+                self.out.clear()
+        self.assertFalse([u for u, _h in self.net.asked if "uillby" in u])
+
+    def test_a_row_to_add_covers_no_other_mod_of_its_name(self) -> None:
+        self.planned([dict(HEATHER, name="Old Lantern")], ["a1"], lambda call: call("ask_to_do", do="enable_mods", mods=["Old Lantern"], why="x"), options={"copy": False})
+        self.allow("Enable", False)
+        self.assertTrue(self.said()["error"])
+
+    def test_a_mod_that_is_here_and_off_can_be_put_on_by_a_row_that_says_so(self) -> None:
+        self.planned([{"do": "add", "name": "old lantern", "why": "x"}], ["a1"], lambda call: call("ask_to_do", do="enable_mods", mods=["Old Lantern"], why="x"), options={"copy": False})
+        self.assertFalse(self.said()["error"], self.said()["text"])
+        self.assertEqual(self.asks(), [])
+        self.assertTrue(self.on("Old Lantern"))
+        self.assertIn("disabled", self.m.now["rows"][0]["facts"])
+
+
 class StoppedOrPaused(Guards):
     def caught(self, what: str) -> None:
         seen, go = threading.Event(), threading.Event()

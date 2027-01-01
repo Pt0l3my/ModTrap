@@ -547,23 +547,25 @@ class Missions:
                 self.stage(key, "going")
 
     def add_rows(self, rows: list[dict], facts) -> list[dict]:
-        """Rows for the plan. `facts(do, name, source)` gives ModTrap's own (name, facts) for a row, or refuses it."""
+        """Rows for the plan. `facts(do, name, source)` gives ModTrap's own (name, facts, the mods here that the row stands for)
+        for a row, or refuses it."""
         out = []
         with self._lock:
             n = self.need()
+            self._not_shown()
             for r in rows:
                 if len(n["rows"]) >= ROWS_MOST:
                     raise shelf.Refused("the plan has %d rows already" % ROWS_MOST)
                 do, name, source = r.get("do"), str(r.get("name") or "").strip()[:200], str(r.get("source") or "").strip()
                 if do not in DO or not name or not SOURCE.fullmatch(source):
                     raise shelf.Refused("a row needs do (%s) and name; source is nexus:<number>, github:<owner>/<repository> or hub:<id>" % ", ".join(DO))
-                name, said = facts(do, name, source)
-                same = next((x for x in n["rows"] if x["do"] == do and fold(x["name"]) == fold(name) and (x["approved"] is None or x["approved"] and x["source"].lower() == source.lower())), None)
+                name, said, had = facts(do, name, source)
+                same = next((x for x in n["rows"] if x["do"] == do and fold(x["name"]) == fold(name) and x["approved"] is not False and x["source"].lower() == source.lower()), None)      # another source is another row
                 if same is not None and same["approved"]:          # the owner approved it as it stands: it is not written over
                     out.append(same)
                     continue
                 row = {"why": str(r.get("why") or "").strip()[:TEXT_MOST], "sure": r.get("sure") if r.get("sure") in ("high", "medium", "low") else "medium", "source": source, "page": lookup.page_of(source), "facts": said[:300],
-                       "adult": r.get("adult") is True, "replaces": str(r.get("replaces") or "") if do == "add" else ""}
+                       "adult": r.get("adult") is True, "replaces": str(r.get("replaces") or "") if do == "add" else "", "had": had}
                 if same is not None:
                     same.update(row)
                     out.append(same)
@@ -576,9 +578,18 @@ class Missions:
             self._keep()
         return out
 
+    def _plan_ask(self) -> dict | None:
+        return next((r for r in self.agent.asks.public() if r["state"] == "waiting" and r["kind"] == "plan"), None)
+
+    def _not_shown(self) -> None:
+        """What lies before the owner does not change under their eyes: a tick stands for what they saw (WHY§204)."""
+        if self._plan_ask() is not None:
+            raise shelf.Refused("the plan lies before the owner now, and does not change until they have answered it: end your answer, you are told as soon as they have")
+
     def drop_rows(self, ids: list[str]) -> int:
         with self._lock:
             n = self.need()
+            self._not_shown()
             gone = [r for r in n["rows"] if r["id"] in ids and r["approved"] is None]          # what the owner decided on stays, and is told of
             n["rows"] = [r for r in n["rows"] if r not in gone]
             self._keep()
@@ -601,15 +612,18 @@ class Missions:
             self._keep()
 
     def find(self, do: str, name: str) -> dict | None:
-        """The approved row for a mod or a tool, by its name here."""
-        return next((r for r in self.now["rows"] if r["do"] == do and r["approved"] and fold(name) in (fold(r["name"]), fold(r.get("mod") or ""))), None) if self.now is not None and name else None
+        """The approved row for a mod or a tool that is here. A row to add stands for what it brought, and for a mod that the
+        row itself said is here; what else is called so is another mod."""
+        def means(r: dict) -> set[str]:
+            return {fold(x) for x in ([r.get("mod") or "", *(r.get("had") or [])] if do == "add" else [r["name"]]) if x}
+        return next((r for r in self.now["rows"] if r["do"] == do and r["approved"] and fold(name) in means(r)), None) if self.now is not None and name else None
 
-    def sourced(self, source: str) -> dict | None:
+    def sourced(self, source: str, do: tuple[str, ...] = ("add", "tool")) -> dict | None:
         """The approved row that names this very source. A name alone is not enough to get something from the web: the owner
         approved a page, and another page's file under the same name is another thing."""
         real = self.agent.look.real
         want = real(source) if source else ""
-        return next((r for r in self.now["rows"] if r["do"] in ("add", "tool") and r["approved"] and r["source"] and real(r["source"]) == want), None) if self.now is not None and want else None
+        return next((r for r in self.now["rows"] if r["do"] in do and r["approved"] and r["source"] and real(r["source"]) == want), None) if self.now is not None and want else None
 
     def covers(self, do: str, names: list[str], talk: str) -> bool:
         """Is this on the plan the owner approved, and asked for by the job's own conversation?"""
@@ -652,9 +666,11 @@ class Missions:
             raise Bad("what is ticked did not arrive")
         words = body.get("words") if isinstance(body.get("words"), str) else ""
         again = body.get("again") is True                  # not yet: Claude is to change it first
-        ask = next((r for r in self.agent.asks.public() if r["state"] == "waiting" and r["kind"] == "plan"), None)
+        ask = self._plan_ask()
         if ask is None:
             raise Bad("no plan waits for you")
+        if body.get("ask") != ask["id"]:                        # the page shows an older one: what is ticked there is not this plan
+            raise Bad("the plan has changed since it was shown: look at it again")
         if again and not words.strip():
             raise Bad("write what Claude should change")
         with self._lock:

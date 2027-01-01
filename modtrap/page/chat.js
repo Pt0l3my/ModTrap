@@ -394,10 +394,10 @@ function askAllow(a, after) {
 }
 function chatAsks(d) {
   const now = d.asks.filter((a) => a.state === "waiting"), last = d.asks.filter((a) => a.state !== "waiting").slice(-1);
-  const text = JSON.stringify([now, last, mo2Open()]);
-  if (text === chat.asksText) return;
+  const text = JSON.stringify([now, last, mo2Open()]), box = $("chat-asks");
+  if (state.tab !== "chat" || text === chat.asksText && box.querySelectorAll(".chat-ask").length === now.length) return;      // the box on another page has them then
   chat.asksText = text;
-  $("chat-asks").replaceChildren(...now.map((a) => askCard(a, chatPoll)), ...(now.length ? [] : last.map((a) => el("p", { class: "dim small", text: a.title + ": " + ASK_WORDS[a.state] + (a.result ? ". " + a.result : "") }))));
+  askPut(box, [...now.map((a) => askNode(a, asksAgain)), ...(now.length ? [] : last.map((a) => el("p", { class: "dim small", text: a.title + ": " + ASK_WORDS[a.state] + (a.result ? ". " + a.result : "") })))]);
 }
 
 // --- beside the conversation: a change to ModTrap, Claude's memory, the owner's own window -----------------------------------

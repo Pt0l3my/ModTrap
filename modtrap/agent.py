@@ -401,6 +401,11 @@ class Agent:
         m = self.api.model
         return [r["name"] for r in self.given.rows()] + ([] if m is None else [x.name for x in m.instance.mods] + [r.name for r in m.plugins.values()])
 
+    def _meant(self, args: dict) -> dict:
+        """What Claude gives, with the owner's real names put back where they stood (`Clean.back`), but for what goes out to a site."""
+        clean = self.clean()
+        return {k: v if k in agentdefs.LEAVES else [self._meant(x) if isinstance(x, dict) else clean.back(x, self._named) for x in v] if isinstance(v, list) else clean.back(v, self._named) for k, v in args.items()}
+
     def call(self, body: dict, gone: Callable[[], bool] | None = None) -> dict:
         """One tool, as the bridge asks for it: {"tool", "args"} -> {"text", "error"}, and "image" for a picture. `gone` says whether the bridge has
         hung up meanwhile: an ask it can no longer be answered about is taken back."""
@@ -422,7 +427,7 @@ class Agent:
         try:
             args = _checked(tool, args)
             if name not in agentdefs.AS_WRITTEN:
-                args = self.clean().back(args, self._named)
+                args = self._meant(args)
             got, error = (agenttools.HANDLERS.get(name) or agentwork.HANDLERS[name])(self, args), False
         except (ToolError, Bad, shelf.Refused, workshop.Refused, lookup.Refused) as e:
             got, error = str(e), True

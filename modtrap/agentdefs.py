@@ -121,7 +121,7 @@ TOOLS = (
           {"do": _one("list", "start", "wait", "log", "stop", "programs", "setup", "remove"), "tool": STR, "text": STR, "ids": _names("the download's id"), "program": STR, "arguments": STR, "why": STR}, ("do",), acts=True),
     _tool("mission", "kept the job's plan",
           "This job's plan and progress, which the owner watches. do=state (where it stands); guide (what AI gameplay means, which kinds of mods go and stay, which tools there are: read it before you plan); "
-          "stage (stage, state, text: a short note); plan_add (rows: do=remove, add, tool, setting or todo; name; why in plain words; sure; source=nexus:<number>, github:<owner>/<name> or hub:<id> for add, and for a tool that is not set up; replaces: the mod here that it is a newer version of); plan_drop (ids: rows not decided yet); "
+          "stage (stage, state, text: a short note); plan_add (rows: do=remove, add, tool, setting or todo; name; why in plain words; sure; source=nexus:<number>, github:<owner>/<name> or hub:<id> for add, and for a tool that is not set up; without a source, add is for a mod that is here and off; replaces: the mod here that it is a newer version of); plan_drop (ids: rows not decided yet); "
           "propose (text: a short summary): shows the owner the plan, who ticks and approves; row (ids: one, state, text: what came of it); say (text; state=say, done, warn or fail): one line for the owner; finish (text: the summary).",
           {"do": _one("state", "guide", "stage", "plan_add", "plan_drop", "propose", "row", "say", "finish"), "stage": STR, "state": STR, "text": STR, "ids": _names("rows of the plan"),
            "rows": _rows({"do": _one("remove", "add", "tool", "setting", "todo"), "name": STR, "why": STR, "sure": _one("high", "medium", "low"), "source": STR, "replaces": STR, "adult": BOOL}, ("do", "name", "why"), "rows to put on the plan"), "offset": INT}, ("do",), only="mission"),
@@ -148,6 +148,9 @@ SAID = {("crashes", "known"): "looked at the known crashes", ("crashes", "learn"
         ("make_files", "list"): "looked at the files it made", ("make_files", "copy"): "copied logs", ("make_files", "pack"): "packed files", ("make_files", "share"): "shared files with you"}
 # What these are given is taken as it stands: there <user> is a word of the text, and the owner's name has no place in it.
 AS_WRITTEN = ("modtrap_code", "make_files", "look_up")        # what is looked up leaves for a site: no name is put in there
+
+# What leaves for a site, whichever tool it is given to: nothing private is put into it, so an address with <user> in it is no address.
+LEAVES = ("source",)
 
 
 def said(tool: dict, do: object) -> str:
@@ -227,4 +230,4 @@ MISSIONS = {
         "6. report and finish: what was made anew, what you settled and why, what is left to the owner.\n"),
 }
 
-__all__ = ["AS_WRITTEN", "BY_NAME", "CHAT", "INSTRUCTIONS", "MISSION", "MISSIONS", "SERVER", "TOOLS", "listing", "said"]
+__all__ = ["AS_WRITTEN", "BY_NAME", "CHAT", "INSTRUCTIONS", "LEAVES", "MISSION", "MISSIONS", "SERVER", "TOOLS", "listing", "said"]

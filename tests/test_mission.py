@@ -134,6 +134,8 @@ class Jobs(unittest.TestCase):
             return got["text"]
 
     def act(self, what: str, **body) -> dict:
+        if what == "approve" and "ask" not in body:             # the page says which plan it shows
+            body["ask"] = next((r["id"] for r in self.api.agent.asks.public() if r["state"] == "waiting" and r["kind"] == "plan"), "")
         return self.api.post("/api/mission/" + what, body)[1]
 
     def start(self, kind: str = "convert", **more) -> dict:

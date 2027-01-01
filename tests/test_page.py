@@ -30,6 +30,9 @@ class PageTests(unittest.TestCase):
         self.assertLess(self.html.index('id="ai-fetches"'), self.html.index('id="ai-now"'))       # shown without a job too: the Chat can ask for a mod
         asks = self.js[self.js.index("function jobAsks("):self.js.index("// The downloads a site gives only")]
         self.assertIn('if (state.tab !== "mission") return;', asks)                               # else it takes the question out of the box in view (WHY§202)
+        # A new ask, and one that moves up, takes no press for a moment: a double press answers one only (WHY§204).
+        for place in ("askPut(pop,", "askPut(box, now.map(", "askPut(box, [...now.map("):
+            self.assertIn(place, self.js)
         go = self.js[self.js.index("async function demasterGo("):]
         self.assertLess(go.index("demasterWithClaude()"), go.index("/api/probe/start"))
 

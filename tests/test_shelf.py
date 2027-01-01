@@ -241,7 +241,7 @@ class TheTool(Base):
             self.assertNotIn(private, text)
         self.assertTrue(text.endswith("and <user> again"))
         self.make("write", name="Someone's report.md", text="x")
-        self.assertEqual(self.api.agent.shelf.rows()[0]["name"], "user's report.md")
+        self.assertEqual({r["name"] for r in self.api.agent.shelf.rows()}, {"a.md", "user's report.md"})       # two written in one moment come in either order
         self.make("write", name="<user>'s report.md", text="y")                     # as Claude reads it: the same file
         self.assertEqual(self.api.agent.shelf.text("user's report.md"), "y")
 

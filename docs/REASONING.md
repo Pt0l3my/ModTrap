@@ -226,6 +226,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 201 | 2027-01-01 | A new tool: why it is always asked, and why it has a folder of its own | DECIDED | #safety #tools #ai |
 | 202 | 2027-01-01 | What the try-out in the browser showed | FACT | #page #ai |
 | 203 | 2027-01-01 | The jobs read by a second pair of eyes: an approval that reached too far, and waits after which nothing was looked at again | FACT | #safety #ai #mo2 |
+| 204 | 2027-01-01 | A tick stands for the row as it was shown: four more ways round it, and the second of two presses | FACT | #safety #ai #page |
 
 ## Entries
 
@@ -5406,3 +5407,20 @@ that fails on the version before.
 - **A line was split within a letter.** Python ends a line at 0x85 too, which is half of some letters in UTF-8. ModTrap's two other writers of
   MO2's settings files (MT32, MT92) had the same fault, and have the same mend.
 - METHOD: what is asked at the beginning of a call is asked again at the moment of the change. Whoever adds a wait adds the look after it.
+
+### 204. A tick stands for the row as it was shown: four more ways round it, and the second of two presses
+`2027-01-01` · FACT · `#safety #ai #page` · refs: MT129, MT134, DESIGN§77, WHY§197, WHY§200, WHY§203
+
+Found in 0.3.117 by the session that built the Chat, tried there on invented modlists; mended in 0.3.118, each with a test.
+
+- **A row changed while it lay before the owner.** The plan can wait for hours, and Claude could write another source over a row meanwhile: the
+  owner ticked one page and approved another. Now nothing of a plan changes while it waits for its answer, the page says which plan it
+  shows, and another source is always another row.
+- **A tool that is here already could bring a source along**, and the page said only "set up in MO2". Such a row is not taken now.
+- **The row of a new program covered its install as a mod.** It covers the download; the rest is asked about, as MT134 has it.
+- **A row to add covered any mod here that was called the same.** It stands for what it brought now, and for a mod the row itself said is here.
+- **The owner's name could still go out in an address.** WHY§200 had mended the searches only. What leaves for a site is taken as it was written
+  now, in every tool (`agentdefs.LEAVES`).
+- **Two asks can follow one another in the same place.** The second press of a double press would have answered an ask nobody had read. A
+  new one, and one that moves up, takes no press for 0.7 seconds. Tried in Chromium with three quick presses on two asks, on two pages.
+- METHOD: of every approval it is asked what the owner had before their eyes at the press, and whether the thing done is that.

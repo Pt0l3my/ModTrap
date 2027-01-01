@@ -180,34 +180,40 @@ def knowledge() -> dict:
     return json.loads(DATA.read_text(encoding="utf-8"))
 
 
-def _facts(a, m, do: str, name: str, source: str) -> tuple[str, str, bool]:
-    """ModTrap's own name for a row of the plan, and what it knows of it: (name, facts, is it an adult page)."""
+def _facts(a, m, do: str, name: str, source: str) -> tuple[str, str, bool, list[str]]:
+    """ModTrap's own name for a row of the plan, and what it knows of it: (name, facts, is it an adult page, the mods here that
+    it stands for)."""
     if do == "remove":
         mod = agenttools._mod(m, name)
         row = next((r for r in _census(a, m, 0)["mods"] if r["mod"] == mod.name), None)
         need = [r for r in m.dependants_of_mod(mod) if r.active]
         said = aifit.line(row).split(" | ", 1)[-1] if row is not None else "needed by %d plugins" % len(need) if need else "nothing needs it"
-        return mod.name, said + ("; already disabled" if not mod.enabled else ""), False
+        return mod.name, said + ("; already disabled" if not mod.enabled else ""), False, [mod.name]
+    if do == "add" and not source:
+        mod = agenttools._mod(m, name)
+        return mod.name, "it is here already, %s" % ("enabled" if mod.enabled else "disabled: it is put on"), False, [mod.name]
     if do in ("add", "todo") and source:
         kind, _, what = source.partition(":")
         if kind.lower() == "hub":
             p = a.look.plugin(what)
-            return name, "%s, by %s, version %s%s" % ("a mod" if p["mod"] else "installed in the game, from SkyrimNet's own page (Content Library)", p["by"], p["version"] or "?", ", needs SkyrimNet %s" % p["needs_skyrimnet"] if p["needs_skyrimnet"] else ""), p["adult"]
+            return name, "%s, by %s, version %s%s" % ("a mod" if p["mod"] else "installed in the game, from SkyrimNet's own page (Content Library)", p["by"], p["version"] or "?", ", needs SkyrimNet %s" % p["needs_skyrimnet"] if p["needs_skyrimnet"] else ""), p["adult"], []
         if kind.lower() == "nexus":
             got = a.look.mod(int(what))
             have = [x.name for x in m.instance.mods if x.kind == "mod" and x.folder is not None and sources.mod_meta(x.folder).get("mod_id") == int(what)]
-            return name, "Nexus %s: “%s” version %s, updated %s, %d endorsements%s" % (what, got["name"], got["version"], got["updated"], got["endorsements"], "; the modlist has it already as “%s”" % have[0] if have else ""), got["adult"]
+            return name, "Nexus %s: “%s” version %s, updated %s, %d endorsements%s" % (what, got["name"], got["version"], got["updated"], got["endorsements"], "; the modlist has it already as %s" % ", ".join("“%s”" % x for x in have) if have else ""), got["adult"], have
         got = a.look.repo(what)
         new = got["releases"][0] if got["releases"] else None
-        return name, "GitHub: %s%s" % (got["repository"], ", newest release %s of %s" % (new["tag"], new["date"]) if new else ", no release"), False
+        return name, "GitHub: %s%s" % (got["repository"], ", newest release %s of %s" % (new["tag"], new["date"]) if new else ", no release"), False, []
     if do == "tool":
         exe = next((e for e in m.instance.executables if fold(e.title) == fold(name)), None)
         if exe is not None:
-            return exe.title, "set up in MO2", False
+            if source:
+                raise ToolError("MO2 has “%s” already: to run it, leave the source out. Another version of it is a new program, with a name of its own" % exe.title)
+            return exe.title, "set up in MO2: it is started", False, []
         if not source:
             raise ToolError("MO2 has no tool “%s”; its tools: %s. A new one needs its source" % (name, ", ".join("“%s”" % e.title for e in m.instance.executables)))
-        return name, _facts(a, m, "add", name, source)[1] + "; to be set up in MO2", False
-    return name, "", False
+        return name, _facts(a, m, "add", name, source)[1] + "; it is downloaded, and you are asked again before it is set up in MO2", False, []
+    return name, "", False, []
 
 
 def mission(a, args: dict) -> object:
@@ -230,17 +236,17 @@ def mission(a, args: dict) -> object:
         for r in rows:
             try:
                 r = dict(r, why=clean.text(str(r.get("why") or "")))
-                name, said, adult = _facts(a, m, r.get("do"), str(r.get("name") or "").strip(), str(r.get("source") or "").strip())
+                name, said, adult, had = _facts(a, m, r.get("do"), str(r.get("name") or "").strip(), str(r.get("source") or "").strip())
                 if r.get("replaces"):
                     r["replaces"] = agenttools._mod(m, r["replaces"]).name
                     said = "takes the place of “%s”, which is then disabled; %s" % (r["replaces"], said)
                 if adult and j.need()["kind"] == "convert" and not j.need()["options"].get("adult"):
                     raise ToolError("it is an adult page, and the owner asked for none")
-                known[(r.get("do"), str(r.get("name") or "").strip()[:200])] = (name, said)
+                known[(r.get("do"), str(r.get("name") or "").strip()[:200], str(r.get("source") or "").strip())] = (name, said, had)
                 good.append(dict(r, adult=adult or r.get("adult") is True))
             except (ToolError, Bad, lookup.Refused, ValueError) as e:
                 wrong.append("%s: %s" % (str(r.get("name"))[:80], e))
-        out = j.add_rows(good, lambda d, n, _s: known[(d, n)]) if good else []
+        out = j.add_rows(good, lambda d, n, s: known[(d, n, s)]) if good else []
         return {"on_the_plan": ["%s %s %s (%s)" % (r["id"], r["do"], r["name"], r["facts"]) for r in out], **({"not_taken": wrong} if wrong else {}), "next": "mission do=propose shows the owner the plan, once it is whole"}
     if do == "plan_drop":
         return "%d row(s) taken off the plan" % j.drop_rows(args.get("ids") or [])
@@ -530,7 +536,7 @@ def get_mod(a, args: dict) -> object:
         plan = api.post("/api/add/plan", body)[1]
     except Bad as e:
         raise ToolError("%s. What ModTrap found: %s" % (e, json.dumps(_report(api, got), ensure_ascii=False)[:3000])) from None
-    planned = [_jobs(a).sourced(r["source"]) for r in rows] if _mission(a) else []
+    planned = [_jobs(a).sourced(r["source"], ("add",)) for r in rows] if _mission(a) else []
     named = all(not x.get("updates") or any(p is not None and fold(p.get("replaces") or "") == fold(x["updates"]) for p in planned) for x in plan["mods"])
     lines = ["Install “%s”%s%s" % (x["name"], ", in place of “%s”" % x["updates"] if x.get("updates") else "", ", directly before “%s”" % x["before"] if x.get("before") else "") for x in plan["mods"]] + ["Plugin %s, before %s" % (p["name"], p["before"] or "the end") for p in plan["plugins"]]
     row = _may(a, bool(planned) and named and all(p is not None for p in planned), "Install %s" % agenttools._some([x["name"] for x in plan["mods"]]), lines, args, "Allow: install", lists=True)
