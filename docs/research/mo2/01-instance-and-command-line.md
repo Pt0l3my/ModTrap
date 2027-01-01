@@ -300,3 +300,19 @@ Read at `4ba22f0`; facts only, nothing copied.
 - **FACT (`src/modinforegular.cpp:943-953`, `src/organizercore.cpp:909`, `:943`).** After an install from a download,
   the download's mod and file numbers are added to that list, at its end, once. So a mod merged from two downloads
   names both files; a mod replaced by an install names only the newer one.
+
+## 21. The list of programs in the settings file, and a profile's outputs (2027-01-01)
+
+Read at the same commit, `4ba22f0`.
+
+- **FACT (`src/executableslist.cpp:113-134`).** Each program is stored with nine values: `title`, `toolbar`, `ownicon`, `hide`, `binary`,
+  `arguments`, `workingDirectory`, `steamAppID`, `minimizeToSystemTray`.
+- **FACT (`src/settings.cpp:387-402`, `src/settingsutilities.cpp:116-131`).** They are written as an array of Qt's under `customExecutables`:
+  `1\title=…` and so on, counted from 1, with `size` beside them. MO2 clears the section first when the list has become shorter.
+- **FACT (the same lines).** MO2 writes the list it holds, not what the file says meanwhile. So an entry made while MO2 is open is lost.
+- **LIKELY.** Which mod a program's new files go to stands in the profile's own `settings.ini`, under `custom_overwrites`, by the program's
+  title (§2). A profile copied as a folder therefore sends its tools' files to the same mods.
+- **FACT (`src/profile.cpp:160-191`).** Whether a profile has its own saves and its own game settings stands in the same file, as `LocalSaves`
+  and `LocalSettings`.
+- NOT READ: what MO2's file system does with a file that is there already and is opened for writing (§5). Taken as **LIKELY**, from general
+  knowledge: it is changed where it lies, in the mod it belongs to.

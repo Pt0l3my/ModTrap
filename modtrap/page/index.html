@@ -13,6 +13,7 @@
   <nav id="tabs" hidden aria-label="Pages">
     <button data-group="home" data-tab="home" class="on" title="Your modlist at a glance: what needs you, what is worth a look, and what is in order"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.3 8 2.8l5.5 4.5v6h-4V9.6h-3v3.7h-4z"/></svg><span class="t">Home</span></button>
     <button data-group="chat" data-tab="chat" title="Talk with your own Claude Code about this modlist: it reads the modlist, ModTrap and Skyrim's logs, and asks before anything is changed"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.2h11v7.6H7.4l-3 2.6v-2.6H2.5z"/></svg><span class="t">Chat</span><span id="chat-dot" class="live-dot" hidden></span></button>
+    <button data-group="mission" data-tab="mission" title="Longer work that Claude carries out with you: this modlist turned into one for AI gameplay, or a demaster"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 2.6 8.3 6 11.7 7.3 8.3 8.6 7 12 5.7 8.6 2.3 7.3 5.7 6zM12 10.2l.6 1.5 1.5.6-1.5.6-.6 1.5-.6-1.5-1.5-.6 1.5-.6z"/></svg><span class="t">AI jobs</span><span id="mission-dot" class="live-dot" hidden></span></button>
     <button data-group="guide" data-tab="guide" title="Every function of ModTrap in pictures and steps, setting up Claude Code among them"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4.2C6.6 3.1 4.6 2.8 2.4 3v9.4c2.2-.2 4.2.1 5.6 1.2 1.4-1.1 3.4-1.4 5.6-1.2V3C11.4 2.8 9.4 3.1 8 4.2zM8 4.2v9.4"/></svg><span class="t">User guide</span></button>
     <div class="sec" data-sec="modlist">
     <button type="button" class="cap" data-fold="modlist" aria-expanded="true" title="Press to fold this part of the list, or to unfold it. Look at the modlist: its mods, its plugins, the health check, its tools"><span class="t">Modlist</span><span class="fold" aria-hidden="true"></span></button>
@@ -222,6 +223,7 @@
     <div class="tools">
       <button id="dry-run" class="primary gated" disabled>Dry run through xEdit</button>
       <button id="demaster" class="gated" disabled>Demaster Selected</button>
+      <label class="with-ai"><input id="demaster-ai" type="checkbox"> With Claude</label>
       <span class="dim" id="demaster-hint">The dry run starts your xEdit through MO2 and lists what would be taken out of each dependant. It changes nothing.</span>
       <button id="dm-purge" type="button" class="gated" title="Takes out every demaster in place on this modlist, newest first, each by its own Revert. Asks first.">Purge demasters…</button>
       <button id="probe-reset" type="button" title="Forgets that the probe passed on this modlist, so that it is made again before the next demaster. Asks first.">Reset the probe…</button>
@@ -401,6 +403,7 @@
   <section id="tab-process" class="tab" hidden>
     <div class="tools">
       <button id="process-go" type="button" class="primary gated" disabled>Demaster Selected</button>
+      <label class="with-ai"><input id="process-ai" type="checkbox"> With Claude</label>
       <strong id="process-summary">Nothing is going on</strong>
       <span class="spacer"></span>
       <span class="legend"><span class="t-waiting">to come</span><span class="t-going">going on now</span><span class="t-done">done</span><span class="t-failed">stopped with an error</span><span class="t-yours">waits for you</span><span class="t-skipped">not needed</span></span>
@@ -457,6 +460,41 @@
     </div>
   </section>
 
+  <section id="tab-mission" class="tab" hidden>
+    <div class="tools">
+      <strong id="ai-name">AI jobs</strong>
+      <span id="ai-state" class="jstate" role="status"></span>
+      <span class="spacer"></span>
+      <label title="Which Claude does the work, by Claude Code's own names. It holds from its next answer on.">Model <select id="ai-model"></select></label>
+      <button id="ai-back" type="button" class="primary" title="ModTrap goes back to the profile this job was begun from. The new one stays, here and in MO2" hidden></button>
+      <button id="ai-new" type="button" title="Puts this job among those before it" hidden>Another job</button>
+      <button id="ai-on" type="button" class="primary" hidden>Go on</button>
+      <button id="ai-pause" type="button" title="Claude stops where it is, and goes on when you say so" hidden>Pause</button>
+      <button id="ai-stop" type="button" title="Ends the job for good. What was done stays, and can be undone" hidden>Stop…</button>
+    </div>
+    <div class="split">
+      <div id="ai-main" class="scroll">
+        <div id="ai-fetches"></div>
+        <div id="ai-start" hidden></div>
+        <div id="ai-now" hidden>
+          <ol id="ai-stages" class="jstages" aria-label="The stages of this job"></ol>
+          <div id="ai-note"></div>
+          <div id="ai-asks" aria-live="assertive"></div>
+          <div id="ai-plan"></div>
+          <div id="ai-report"></div>
+        </div>
+      </div>
+      <aside id="ai-side" class="detail" aria-label="What Claude says and does" hidden>
+        <h2>What Claude says and does</h2>
+        <div id="ai-rows" class="scroll" role="log" aria-label="What Claude says and does" tabindex="0"></div>
+        <form id="ai-form" autocomplete="off">
+          <textarea id="ai-input" rows="2" maxlength="15000" placeholder="Write to Claude at any time: it hears it at its next step. Enter sends." aria-label="Your message to Claude"></textarea>
+          <button type="submit">Send</button>
+        </form>
+      </aside>
+    </div>
+  </section>
+
   <section id="tab-guide" class="tab" hidden>
     <div class="guide-tabs"><button id="guide-back" type="button" title="Back to where a modlist is opened" hidden>← Back</button><div id="guide-tabs" class="chips-none" role="group" aria-label="The guides"></div></div>
     <div id="guide-pane" class="scroll" tabindex="-1"><div id="guide"></div></div>
@@ -500,6 +538,7 @@
   </div>
 </div>
 <div id="scan-note" class="scannote" hidden></div>
+<div id="asks-pop" class="asks-pop" role="region" aria-label="What Claude needs from you" aria-live="assertive" hidden></div>
 <div id="toast" class="toast" role="status" hidden></div>
 <script nonce="__NONCE__">/*__JS__*/</script>
 </body>

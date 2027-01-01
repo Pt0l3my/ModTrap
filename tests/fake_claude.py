@@ -15,6 +15,53 @@ def say(**m) -> None:
 args = sys.argv[1:]
 text = sys.stdin.buffer.read().decode("utf-8")
 word = text.split()[0]
+
+
+def job(steps: list) -> None:
+    """A job's conversation (MT129): this message's own steps, each a tool of ModTrap's with what it is given, called over the
+    real bridge. "@last.x" stands for x of the answer before; a step that is a text is said."""
+    sys.path.insert(0, os.environ.get("FAKE_ROOT", os.getcwd()))
+    config = json.load(open(args[args.index("--mcp-config") + 1], encoding="utf-8"))["mcpServers"]["modtrap"]
+    os.environ.update(config.get("env", {}))
+    sys.path.insert(0, config["env"]["PYTHONPATH"])
+    from modtrap import mcp
+    say(type="system", subtype="init", session_id="11111111-2222-4333-8444-666666666666", mcp_servers=[{"name": "modtrap", "status": "connected"}])
+    last: dict = {}
+
+    def put(v):
+        return [put(x) for x in v] if isinstance(v, list) else {k: put(x) for k, x in v.items()} if isinstance(v, dict) else last.get(v[6:], "") if isinstance(v, str) and v.startswith("@last.") else v
+    for n, step in enumerate(steps):
+        if isinstance(step, str):
+            say(type="assistant", message={"id": "m%d" % n, "content": [{"type": "text", "text": step}]})
+            continue
+        if isinstance(step, (int, float)):
+            time.sleep(step)
+            continue
+        tool, given = step[0], put(step[1])
+        say(type="assistant", message={"id": "m%d" % n, "content": [{"type": "tool_use", "id": "t%d" % n, "name": "mcp__modtrap__" + tool, "input": given}]})
+        got = mcp.ask(tool, given)
+        said, bad = got.get("text", ""), bool(got.get("error"))
+        with open(os.environ["FAKE_CLAUDE_LOG"], "a", encoding="utf-8") as f:
+            f.write(json.dumps({"tool": tool, "given": given, "said": said, "error": bad}) + "\n")
+        try:
+            last = json.loads(said)
+        except ValueError:
+            last = {}
+        say(type="user", message={"content": [{"type": "tool_result", "tool_use_id": "t%d" % n, "content": [{"type": "text", "text": said[:2000]}], "is_error": bad}]})
+    say(type="result", subtype="success", is_error=False, result="", session_id="11111111-2222-4333-8444-666666666666")
+
+
+if os.environ.get("FAKE_JOB") and "mission" in args[args.index("--mcp-config") + 1].replace("\\", "/").split("/"):
+    with open(os.environ["FAKE_CLAUDE_LOG"], "a", encoding="utf-8") as f:
+        f.write(json.dumps({"args": args, "text": text}) + "\n")
+    with open(os.environ["FAKE_JOB"], encoding="utf-8") as f:
+        turns = json.load(f)
+    at = os.environ["FAKE_JOB"] + ".at"
+    n = int(open(at).read()) if os.path.exists(at) else 0
+    with open(at, "w") as f:
+        f.write(str(n + 1))
+    job(turns[n] if n < len(turns) else [])
+    sys.exit(0)
 with open(os.environ["FAKE_CLAUDE_LOG"], "a", encoding="utf-8") as f:
     f.write(json.dumps({"args": args, "text": text, "cwd": os.getcwd(), "env": {k: v for k, v in os.environ.items() if k.startswith(("CLAUDE", "ENABLE_"))}}) + "\n")
 if word == "lost":

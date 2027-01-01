@@ -15,7 +15,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from modtrap import agent, agentdefs, agenttools, api, changes, chat, gamelogs, handover, knowncrashes, loadcheck, logbook, mcp, paths, selfupdate, server, version, workshop
+from modtrap import agent, agentdefs, agenttools, agentwork, api, changes, chat, gamelogs, handover, knowncrashes, loadcheck, logbook, mcp, paths, selfupdate, server, version, workshop
 from modtrap.server import Bad
 from tests import _fixtures as fx
 
@@ -221,7 +221,7 @@ class TheOwnersNameInTheModlist(Base):
 
 class TheTools(Base):
     def test_every_tool_named_is_there_and_reads(self) -> None:
-        self.assertEqual({t["name"] for t in agentdefs.TOOLS}, set(agenttools.HANDLERS))
+        self.assertEqual({t["name"] for t in agentdefs.TOOLS}, set(agenttools.HANDLERS) | set(agentwork.HANDLERS))
         before = {str(p): p.stat().st_mtime_ns for p in self.root.rglob("*")}
         for name, args in (("status", {}), ("log", {}), ("log", {"show": "history"}), ("modlist", {}), ("modlist", {"show": "mods"}), ("modlist", {"show": "plugins"}), ("modlist", {"show": "problems"}),
                            ("modlist", {"show": "tools"}), ("modlist", {"show": "mod", "name": "bramble"}), ("modlist", {"show": "plugin", "name": "Bramble.esp"}), ("mod_check", {"mod": "Quill"}),
@@ -606,7 +606,7 @@ class TheBridge(Base):
         mcp.serve(io.BytesIO(b"".join(json.dumps(m).encode() + b"\n" for m in asked) + b"not json\n"), out)
         got = {m["id"]: m for m in map(json.loads, out.getvalue().splitlines())}
         self.assertEqual(got[1]["result"]["protocolVersion"], "2025-06-18")
-        self.assertEqual(len(got[2]["result"]["tools"]), len(agentdefs.TOOLS))
+        self.assertEqual(len(got[2]["result"]["tools"]), len(agentdefs.listing()))
         self.assertFalse(got[3]["result"]["isError"])
         self.assertIn('"mods":7', got[3]["result"]["content"][0]["text"])
         self.assertEqual((got[4]["error"]["code"], got[5]["error"]["code"], got[None]["error"]["code"]), (-32602, -32601, -32700))

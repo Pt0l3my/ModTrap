@@ -42,7 +42,7 @@ PUBLIC_PAUSE = 0.2                   # seconds between two of them: no hurry, an
 ARCHIVE_TIME = re.compile(r"-(\d{9,11})\.(?:zip|7z|rar)$", re.IGNORECASE)   # the upload's time in a Nexus file's name
 ACCOUNT = "users/validate"           # under NEXUS: what kind of account a key is of (MO01§15)
 KEY_PAGE = "https://next.nexusmods.com/settings/api-keys"   # where an account's keys are, for the owner to open (WHY§107)
-HOSTS = ("api.nexusmods.com", "api.github.com")
+HOSTS = ("api.nexusmods.com", "api.github.com", "raw.githubusercontent.com")
 # A mod's file is fetched from these and no others (MT40): GitHub's own store of release files, and the hosts Nexus
 # names in the download address it gives. The owner's key is never sent to any of them.
 DOWNLOAD_SUFFIXES = (".githubusercontent.com", ".nexus-cdn.com", ".nexusmods.com")

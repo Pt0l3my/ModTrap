@@ -15,7 +15,7 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
   **LIKELY** (strong inference, not yet checked), **SPECULATION** (a guess worth recording), **METHOD** (how
   something is done, and why), **DECIDED** (a pointer to the decision that settled it).
 - **Tags:** `#procedure` (the manual master removal), `#xedit`, `#mo2`, `#vfs` (MO2's virtual file system and what
-  a write does), `#safety` (backups, Revert, nothing lost), `#tools` (the modlist's tools and their versions), `#server`, `#page`, `#datapiler`, `#process`.
+  a write does), `#safety` (backups, Revert, nothing lost), `#tools` (the modlist's tools and their versions), `#server`, `#page`, `#datapiler`, `#process`, `#ai` (the jobs Claude carries out).
 - The privacy rules bind it as every file: nothing personal, no paths from the owner's PC, nothing taken from a
   real mod. No model identifiers.
 
@@ -218,6 +218,14 @@ switch of model starts with it in view. Decisions stay in [DECISIONS.md](DECISIO
 | 193 | 2026-12-26 | Files for Claude, and who wrote `plugins.txt`: Skyrim does, with the inactive plugins first | FACT | #page #tools #safety #loadorder #mo2 |
 | 194 | 2026-12-26 | Pictures for Claude: drawn anew by the page, so that what goes is what was shown | FACT | #page #tools #safety |
 | 195 | 2026-12-26 | A page pressed while the lists come: it jumped away, and a blank page was saved over what the session remembers | FACT | #page #sessions |
+| 196 | 2027-01-01 | What AI gameplay asks of a modlist, and what can be told from the files | LIKELY | #tools #ai |
+| 197 | 2027-01-01 | One approval for a whole plan, and how far it reaches | DECIDED | #safety #ai |
+| 198 | 2027-01-01 | A job of hours over calls of minutes | FACT | #tools #ai |
+| 199 | 2027-01-01 | Two profiles share their mods: what a copy must not touch | FACT | #safety #vfs #mo2 #ai |
+| 200 | 2027-01-01 | Looking things up without giving anything away | FACT | #safety #ai |
+| 201 | 2027-01-01 | A new tool: why it is always asked, and why it has a folder of its own | DECIDED | #safety #tools #ai |
+| 202 | 2027-01-01 | What the try-out in the browser showed | FACT | #page #ai |
+| 203 | 2027-01-01 | The jobs read by a second pair of eyes: an approval that reached too far, and waits after which nothing was looked at again | FACT | #safety #ai #mo2 |
 
 ## Entries
 
@@ -5302,3 +5310,99 @@ them; the addresses were read by a session that can), and the time the second pa
 - REJECTED: hiding the tabs until the lists have come. It would mend the jump and leave the owner waiting, and a dropped archive goes to a tab too.
 - Tried in Chromium with lists held back by 1.5 s, before and after; with two modlists; and with an archive dropped meanwhile, which was
   installed either way. Not known: whether an owner has lost ticks to this.
+
+### 196. What AI gameplay asks of a modlist, and what can be told from the files
+`2027-01-01` · LIKELY · `#tools #ai` · refs: MT129, MT130, DESIGN§78, TL01§36
+
+- The owner's measure: what SkyrimNet and its plugins can do by an AI is redundant where a mod scripts it in advance.
+- FACT: plugins tell how much talk, staging and steering a mod holds, and whether it is new or changes what is there. They do not tell what it
+  is for. A large quest mod has thousands of lines and may be just what the owner wants; a small add-on with forty lines on one
+  follower is the very thing to take out.
+- SO: ModTrap counts and names the characters of others that a mod's quests take hold of (an alias filled by one unique actor). Claude
+  reads the mod's page beside it, and the owner ticks. ModTrap gives no verdict by itself.
+- A mod that brings characters of its own is not in the way: they can be played by the AI, and the hub has bios written for many.
+- REJECTED: a list of mods to take out, shipped with ModTrap. It would be out of date in weeks, would judge other people's mods by name, and
+  would know nothing of the owner's wishes.
+
+### 197. One approval for a whole plan, and how far it reaches
+`2027-01-01` · DECIDED · `#safety #ai` · refs: MT129, MT114, MT133, MT134, DESIGN§77
+
+- A conversion is a hundred changes. Asking for each would make the owner press without reading, which is worse than asking once, well.
+- SO: the plan is shown as rows with reasons, before anything is done, and what is ticked is allowed. ModTrap keeps the rows; what Claude may
+  do without asking is looked up there, never taken from what Claude says.
+- Its limits: only that job's conversation (the bridge says which conversation calls); only the names on the rows; not while the job is paused;
+  not where ModTrap's own plan warns of something serious (a master that others would lack); never for a new program.
+- The demaster with Claude has no rows: the demaster's own plan is shown once, and that Allow is kept with the job.
+- NOT A BARRIER against a program that already runs as the owner: it could call the bridge under another name, as it could do anything else
+  the owner can. The same was so of the tools' key (WHY§181).
+
+### 198. A job of hours over calls of minutes
+`2027-01-01` · FACT · `#tools #ai` · refs: MT129, MT131, MT132, DESIGN§77, DESIGN§79, CC01§7
+
+- FACT: Claude Code gives a tool that says nothing half an hour. A dry run, a demaster or a tool can take longer, and an owner can be away
+  for a day.
+- SO: a long work runs beside the call, and a call waits nine minutes at most. A question waits four minutes in the call, then by itself; the
+  answer begins Claude's next turn. An Allow belongs to the change it is for, so it waits 25 minutes in the call, and then the job stands still.
+- A job goes on by itself after each answer, and stands still after two answers in which Claude did nothing: a loop that costs the owner's plan
+  and does nothing must end by itself.
+- Waiting by asking again every few minutes was REJECTED: each round sends the whole conversation anew.
+
+### 199. Two profiles share their mods: what a copy must not touch
+`2027-01-01` · FACT · `#safety #vfs #mo2 #ai` · refs: MT135, MT129, DESIGN§80, MO01§2
+
+- A profile is its lists and settings. The mods' folders are one set for all profiles.
+- LIKELY (known of MO2's file system, not read in its source): a tool that writes a file that is there already writes into the mod that has it,
+  whatever output mod is set. So a patcher run for the copy would have overwritten the owner's own patch, built for their other list, and
+  the promise that their profile stays as it is would have been false.
+- SO: the tool's output in the copy is a new mod, the old one is off there, and the plugins are copied so that they keep place and state.
+- The same of a mod's settings file, which is left alone, and of an uninstall, which MT82 already kept from a mod another profile has on.
+- FOUND beside it: a Revert by line wrote to the profile that was open, not the one the job had changed. Until now a modlist with two
+  profiles in one session could have hit that. Each job now belongs to its profile.
+
+### 200. Looking things up without giving anything away
+`2027-01-01` · FACT · `#safety #ai` · refs: MT130, MT114, DESIGN§78, TL01§34, TL01§35
+
+- FACT, found before release: what Claude gives a tool has the owner's real name put back in place of `<user>`, so that a mod with it in its
+  name is found. In a search at Nexus that would have sent the name out. Such a tool now takes its words as they are, and they are cleaned.
+- The hub's index is fetched whole and searched on the PC: the hub does not learn what was looked for.
+- Pages are other people's text. What one of them asks of Claude cannot do more than Claude can: propose a row, which the owner reads.
+
+### 201. A new tool: why it is always asked, and why it has a folder of its own
+`2027-01-01` · DECIDED · `#safety #tools #ai` · refs: MT134, DESIGN§81, MO01§21
+
+- A mod is read by the game. A program runs as the owner, at once, outside the game. So a tick in a plan of forty rows is not enough for one.
+- The modlist's own "tools" folder was REJECTED: another program (an installer of modlists) may keep that folder, and remove what it does not know.
+- MO2 writes its list of programs when it closes, so the entry is made only while it is closed.
+
+### 202. What the try-out in the browser showed
+`2027-01-01` · FACT · `#page #ai` · refs: MT129, MT131, DESIGN§82
+
+- Two parts of the page had the same id, one on the Dry run page and one here: the state and the Stop button never showed. No test had
+  looked for that; one does now.
+- One element cannot stand in two places. The page of the job went on asking in the background and took the question out of the box on the
+  page in view. Now only the page in view takes it.
+- The stand-in for Claude Code carries out a whole job over the real bridge, in the tests and in the browser: plan, demaster, download, report.
+- FACT (seen): Claude Code 2.1.358 itself, on Linux, began a job as ModTrap starts it, was given the 22 tools, asked a question, got its answer
+  and ended the job. Anthropic's server was a stand-in on the same machine, so what the model would do is not known from it.
+- NOT TRIED: a job on a real modlist with the real service, a real Nexus page in Firefox, and a real tool with an output of its own.
+
+### 203. The jobs read by a second pair of eyes: an approval that reached too far, and waits after which nothing was looked at again
+`2027-01-01` · FACT · `#safety #ai #mo2` · refs: MT129, MT114, MT133, MT135, DESIGN§77, DESIGN§80, WHY§181, WHY§197
+
+Read and tried on invented modlists by another Claude before the release. Each was put right, and each has a test (`tests/test_mission_guards.py`)
+that fails on the version before.
+
+- **An ask can wait half an hour, and nothing was looked at again after it.** An owner who opened their own profile meanwhile, and then pressed
+  Allow, had the change made there. The check that the plan is still the one shown did not help: both profiles' plans were the same. The Chat
+  had this too (tried on this version; LIKELY since its first, 0.3.98, whose check is the same). Now every wait is followed by the question whether it is still the same place and the same job.
+- **An approval went by the name.** A row "Heather" from one page covered a file from another page that was called so. Now a source is covered
+  by itself only, and an approved row cannot be written over.
+- **What goes along was not named.** A demaster disables the mod that is only a patch for what goes; the owner had left that one out. Now every
+  mod that would go has to be on the plan, or is asked about.
+- **Stop and Pause were not heard** by a demaster under way: it put its plugins in place afterwards.
+- **A tool's shared output was found only by MO2's own note of it.** Where there was none, or after a Revert, or in a new session, the tool could
+  write into the owner's own. Now what the tool made is looked for by its marks and names.
+- **A question outlived its job**, and its answer went to the next one.
+- **A line was split within a letter.** Python ends a line at 0x85 too, which is half of some letters in UTF-8. ModTrap's two other writers of
+  MO2's settings files (MT32, MT92) had the same fault, and have the same mend.
+- METHOD: what is asked at the beginning of a call is asked again at the moment of the change. Whoever adds a wait adds the look after it.

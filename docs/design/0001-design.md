@@ -2190,3 +2190,66 @@ them; `guide.css` the looks. No guide is a page of its own to the rest of ModTra
 - `given_files` `do=see` gives an `agent.Picture`; `Agent.call` answers with `image` beside `text`, and `mcp.answer` makes it the protocol's
   image. The words are cleaned; the picture goes as it is.
 - `files/look` gives a picture as a `data:` address, which the page's rules allow for images.
+
+## 77. AI jobs: the engine (MT129, MT131, MT133, WHY§197, WHY§198)
+
+- `mission.Missions` holds one job per session, in `missions/<id>/mission.json` (state, options, stages, rows, report), written after every
+  change; `talk.json` beside it is its conversation. States: working, yours, paused, done, stopped. `follow()` takes up the session's job.
+- `mission.Talk` is a `chat.Chat` of its own (`NAME` "mission"): its own bridge, instructions (`agentdefs.MISSION` and `MISSIONS[kind]`) and
+  asks. `Chat.ended(turn, why)` tells of each answer's end; `Missions.turned` then goes on, waits for the owner, or pauses.
+- A row: `do` (remove, add, tool, setting, todo), name, why, sure, source, facts (ModTrap's own, `agentwork._facts`), `approved` (None, True,
+  False), state, note, `replaces`. `covers(do, names, talk)` says whether the approved plan names it; only `talk == "mission"` is ever covered.
+  What comes from the web is covered by its source alone (`sourced`, a hub's id taken to where it leads), never by a name. An approved row is
+  never written over, and no number is given twice.
+- `agentwork.still(a)` looks again, after every wait and right before every change: is the same session and profile open as when the call
+  began (`Agent.place`), and is the job still at work? The thread of a long work carries both with it.
+- One message at a time: whoever sends Claude the next one takes `_telling` first (`_next`): an answer's end (`turned`), the end of a long work
+  (`worked`), an owner's answer (`answered`), a download (`came`).
+- `propose` asks with `kind="plan"`; `approve` sets the ticks and answers it. `finish` refuses while an approved row is neither done nor told of.
+- `Asks.ask` has kinds (allow, question, plan), the conversation that asks, `keep` and `wait`. A kept ask outlives the call: after
+  `works.KEPT_WAIT` the call returns, and `Asks.late` takes the answer to the job later.
+- What the owner writes meanwhile goes with the next tool's answer (`heard`). A call of a job that is paused or over is refused (`at_work`).
+- `GET /api/mission`, `POST /api/mission/<what>` (start, pause, on, stop, say, approve, model, skip, back, clear), `POST /api/mission/fetch`,
+  `GET /api/asks`, `POST /api/asks/allow|answer`. The round brings `mission` (brief) and `asks` (what waits).
+
+## 78. What mods script, and looking up (MT130, WHY§196, WHY§200)
+
+- `aifit.look(m, census)`: for each enabled mod the six kinds (INFO, DIAL, QUST, SCEN, PACK, NPC_), new and changed, by `plugin.Records`;
+  compiled scripts, separator, MO2's category, who needs it, whether it is made for SkyrimNet. Kept by the plugin's size and time in
+  `cache/census.json`. At most `SECONDS` a look; the rest is told as not looked at. `detail` names quests and whose characters they take hold of.
+- `lookup.Lookup` asks through the update check's own `Net` (its list of hosts holds here too; `raw.githubusercontent.com` is new on it). The
+  hub's index is kept six hours. Pages come back as plain text, cut.
+- `look_up` is in `agentdefs.AS_WRITTEN` and its words are cleaned: the owner's name is never put into a question.
+
+## 79. Long works, and getting mods (MT132, WHY§198)
+
+- `works.Works`: one work at a time in a thread of its own; `wait` returns when it ends or after `WAIT`. The tools `demaster` and `run_tool`
+  begin one and wait; `do=wait` waits on.
+- `getting.Getting`: rows by id, from asking to installed. Nexus without Premium: `press`, then `pressed` puts it on the watch for downloads
+  (`updating._expect`) under a name no mod has, and `updater.arrived` hands the file back. `came` tells the job.
+- `agentwork.py` holds the handlers. `_may` is the one door to an ask; `_closed` sees to MO2; `_probe` runs the probe where it is due.
+
+## 80. The copied profile (MT129, MT135, WHY§199)
+
+- `profilecopy.copy` copies the folder without `saves`, with MO2 closed. `Api.copy_profile` notes it in ModTrap's own `copies.json`, by modlist, and
+  opens it in the same session.
+- `Api.own_output(title)`, called before every start of a tool in such a copy. `_holds_output` finds what the tool made so far: the mod MO2 keeps
+  for it, the mods with plugins of its marks, and those named as its output. Where another profile uses one of them (or there is none, for a
+  patcher or generator ModTrap knows), a mod "<output> - <profile>" is put right above it through the install job, with copies of the
+  plugins; the shared ones are off in this profile; `program.own_output` writes `[custom_overwrites]`. It is looked at again at the end.
+- `Api.shared_with(mod)`; `Changes.settings_fix` leaves a shared mod's file alone.
+- `Changes.elsewhere(work)`: the profile whose lists a job kept. Such a job is not listed, and `_here_only` refuses its Revert.
+
+## 81. Programs for MO2 (MT134, WHY§201, MO01§21)
+
+- `program.place`: copies the unpacked folder to `<modlist>/ModTrap tools/<name>`, adds an entry to `[customExecutables]` and writes `size`
+  anew; a copy of `ModOrganizer.ini` is kept first. `program.remove` takes the entry out, numbers the rest anew, and moves the folder aside.
+- `program.found` lists the .exe files that could be meant; uninstallers, set-ups and runtimes are not among them.
+
+## 82. The page of AI jobs, and the box that asks (MT129, MT131, MT133)
+
+- `mission.js`, `mission.css`; ids begin with `ai-`. `jobPoll` asks while something goes, else the round's `mission.rev` says when.
+- `asksTick` fetches what waits when the round's `asks` changes; `asksShow` puts the first of it in `#asks-pop`, unless its own page is open.
+  `askNode` keeps one element for each ask, so that a half-written answer stays.
+- "With Claude": the setting `agent_demaster`; `demasterGo` hands over to `demasterWithClaude`. While a job goes, the Process page offers
+  nothing to press beside it (`aiAtIt`).

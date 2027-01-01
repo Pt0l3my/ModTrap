@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 from . import paths
+from .instance import ini_lines
 
 INI = "ModOrganizer.ini"
 SECTION = "PluginPersistance"
@@ -103,7 +104,7 @@ def plugin_of(path: Path, line: int) -> dict | None:
 
 
 def _lines(raw: bytes) -> list[str]:
-    return raw.decode("latin-1").splitlines(keepends=True)        # one byte, one character: nothing is re-coded
+    return ini_lines(raw)                                # one byte, one character: nothing is re-coded
 
 
 def _find(lines: list[str], key: str) -> tuple[int | None, int | None, int | None]:

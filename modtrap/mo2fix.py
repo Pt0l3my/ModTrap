@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 from . import paths
-from .instance import ini_value
+from .instance import ini_lines, ini_value
 
 INI = "ModOrganizer.ini"
 SECTION = "Settings"
@@ -31,7 +31,7 @@ _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._ +\-]{0,80}\.(exe|dll)", re.IGNORECA
 
 
 def _lines(raw: bytes) -> list[str]:
-    return raw.decode("latin-1").splitlines(keepends=True)        # one byte, one character: nothing is re-coded
+    return ini_lines(raw)                                # one byte, one character: nothing is re-coded
 
 
 def _find(lines: list[str]) -> tuple[int | None, int | None, int | None]:

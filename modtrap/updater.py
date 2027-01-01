@@ -385,6 +385,8 @@ class Updater:
     def arrived(self, path, as_name: str, mod: str, version: str, meta: dict) -> dict:
         """What the watch for a download calls when the file is whole (WHY§112): the run takes it from here."""
         run = self._run_for(mod)
+        if run is None and self.api.agent.getting.mine(mod):        # a new mod that Claude asked for (MT132)
+            return self.api.agent.getting.arrived(Path(path), as_name, mod, version)
         if run is None:
             # No run waits for it (a watch begun another way): it goes to Install mods as before.
             return self.api.stage_where_it_lies(path, as_name, mod, version, meta)

@@ -180,6 +180,33 @@ class Changes:
         except (OSError, ValueError, Bad, TypeError):
             return set()
 
+    def elsewhere(self, work: Path) -> str:
+        """The profile a job was done in, where that is another one than is open now and it is still there; else "". A
+        modlist's profiles have lists of their own (MT129): what was done to one is put back in that one. The job's safe folder
+        says it, by where the lists it kept a copy of lie."""
+        m = self.api.model
+        if m is None:
+            return ""
+        kept = self.__dict__.setdefault("_of_profile", {})
+        if work.name not in kept:
+            try:
+                lists = [Path(i["path"]) for i in safe.Safe(work / "safe").items if Path(i["path"]).name in addjob.LISTS]
+            except (safe.Refused, KeyError, TypeError):
+                lists = []
+            if not lists:                       # a job that has kept no list (yet)
+                return ""
+            # A rename or an uninstall writes every profile's mod list; the plugins' lists are the one profile's.
+            kept[work.name] = {p.parent for p in lists if p.name != "modlist.txt"} or {p.parent for p in lists}
+        inst = m.instance
+        if any(p.parent != inst.profiles_dir or fold(p.name) == fold(inst.profile) for p in kept[work.name]):
+            return ""
+        return next((p.name for p in sorted(kept[work.name]) if p.is_dir()), "")
+
+    def _here_only(self, work: Path) -> None:
+        other = self.elsewhere(work)
+        if other:
+            raise Bad("that was done in the profile “%s”, and “%s” is open: open that profile first, then it can be put back" % (other, self.api.model.instance.profile))
+
     def jobs(self) -> list[dict]:
         """The adds this session carried out, newest first. Read from the jobs' own folders. What a folder said is
         kept for as long as its files are as they were (WHY§155): several answers to the page ask for this list, and
@@ -293,7 +320,7 @@ class Changes:
                 log.info("  %s: enabled at priority %s", x["name"], x["priority"])
             for x in done["plugins"]:
                 log.info("  %s: active at position %s", x["name"], x["position"])
-            olds = [x["updates"] for x in p.mods if x.get("updates")] if api.settings().get("update_removes_old") else []
+            olds = [x["updates"] for x in p.mods if x.get("updates")] if api.settings().get("update_removes_old") and not api.in_copy() else []      # in a copied profile the mods are the other one's too (MT135)
         # The modlist is read as it now is. Where an older version is to be removed too (MT82), that reading is
         # waited for: the removal is planned on the modlist with the newer version in it.
         api.open(api.folder, api.profile or None, session=api.session, wait=bool(olds))
@@ -574,6 +601,9 @@ class Changes:
                 inside = False
             if not inside:
                 raise Bad("that file lies in the game's own folder, or outside this modlist's mods: ModTrap changes no file there")
+            shared = api.shared_with(hit["mod"])
+            if shared:
+                raise Bad("that file belongs to “%s”, which your profile “%s” uses as well: it is left as it is. A line that names a plugin that is not there does no harm" % (hit["mod"], shared[0]))
             maker = next((t for t, mod in inst.output_mods.items() if fold(mod) == fold(hit["mod"])), "")
             if maker and maker not in self.tools_run():
                 raise Bad("“%s” makes that file: it is written anew, without the mod, at its run. Run it first" % maker)
@@ -1049,6 +1079,7 @@ class Changes:
             work = self._jobs_dir() / name
             if not work.is_dir():
                 raise Bad("that change is not in this session")
+            self._here_only(work)
             try:
                 job = listjob.ListJob(m.instance, m, work, api.store.dir(api.session.id), self.closed)
                 if newest is not None and (body.get("look") or body.get("expect") is not None):
@@ -1070,6 +1101,7 @@ class Changes:
         name = body.get("job")
         if not isinstance(name, str) or not re.fullmatch(r"add-[0-9]{8}-[0-9]{6}(-[0-9]+)?", name):
             raise Bad("that is not one of this session's adds")
+        self._here_only(self._jobs_dir() / name)
         back = self._old_back(name)             # an older version removed after this update comes back first (MT82)
         with self._lock:
             m = api._need()
@@ -1367,7 +1399,7 @@ class Changes:
         hidden = self._hidden()
         seen = False                 # has the newest demaster that was put in place been met yet
         for d in folders:
-            if seen and d.name in hidden:
+            if seen and d.name in hidden or self.elsewhere(d):
                 continue
             try:
                 with open(d / "plan.json", "rb") as f:
@@ -1432,7 +1464,7 @@ class Changes:
                     data = json.loads(f.read(16 * 1024 * 1024).decode("utf-8"))
                 with open(d / "installed.json", "rb") as f:
                     done = json.loads(f.read(16 * 1024 * 1024).decode("utf-8"))
-                if safe.Safe(d / "safe").reverted or (d / FORGOTTEN).is_file():
+                if safe.Safe(d / "safe").reverted or (d / FORGOTTEN).is_file() or self.elsewhere(d):
                     continue
             except (OSError, ValueError, safe.Refused):
                 continue
@@ -1666,6 +1698,7 @@ class Changes:
         name = body.get("job")
         if not isinstance(name, str) or not re.fullmatch(r"demaster-[0-9]{8}-[0-9]{6}(-[0-9]+)?", name):
             raise Bad("that is not one of this session's demasters")
+        self._here_only(self._jobs_dir() / name)
         if body.get("finish") is True:
             with self._lock:
                 api._need()

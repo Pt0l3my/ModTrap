@@ -1,0 +1,77 @@
+/* --- AI jobs (MT129, DESIGN§82), and the box in which Claude asks on any page (MT131) ------------------------------------- */
+#ai-main { padding: 16px 20px 40px; }
+#ai-main h2 { margin: 18px 0 8px; font-size: 16px; }
+#ai-main h3 { margin: 16px 0 6px; font-size: 14px; }
+#ai-main .card h2 { margin-top: 0; }
+#ai-start, #ai-now, #ai-fetches { max-width: 940px; }
+#ai-fetches:not(:empty) { margin-bottom: 18px; }
+.jhow { margin: 6px 0 4px; padding-left: 20px; }
+.jhow li { margin: 4px 0; }
+.jtick { display: flex; gap: 10px; align-items: flex-start; padding: 7px 0; cursor: pointer; }
+.jtick input { margin-top: 3px; flex: none; }
+.jtick > span { display: grid; gap: 1px; }
+.jdepths { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+.jdepths .jtick { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.jdepths .jtick:has(input:checked) { border-color: var(--accent); background: var(--sel); }
+#ai-main textarea, .asks-pop textarea, #ai-side textarea { width: 100%; resize: vertical; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 11px; font: inherit; }
+#ai-main textarea:focus-visible, .asks-pop textarea:focus-visible, #ai-side textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button.big { padding: 9px 22px; font-size: 15px; }
+.jstate { border: 1px solid var(--line); border-radius: 999px; padding: 1px 10px; color: var(--dim); }
+.jstate:empty { display: none; }
+.jstate.j-working { border-color: var(--warn); color: var(--warn); }
+.jstate.j-yours, .jstate.j-paused { border-color: var(--accent); color: var(--accent); }
+.jstate.j-done { border-color: var(--good); color: var(--good); }
+.jstages { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 0 0 12px; padding: 0; counter-reset: s; }
+.jstages li { position: relative; display: grid; gap: 2px; align-content: start; padding: 9px 11px 9px 30px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 13px; }
+.jstages .dim { font-size: 12px; overflow-wrap: anywhere; }
+.jdot { position: absolute; left: 11px; top: 14px; width: 9px; height: 9px; border-radius: 50%; background: var(--mute); }
+.js-waiting b { color: var(--dim); font-weight: 500; }
+.js-going { border-color: var(--warn) !important; } .js-going .jdot { background: var(--warn); }
+.js-yours { border-color: var(--accent) !important; } .js-yours .jdot { background: var(--accent); }
+.js-done .jdot { background: var(--good); }
+.js-failed { border-color: var(--bad) !important; } .js-failed .jdot { background: var(--bad); }
+.js-skipped b { color: var(--dim); text-decoration: line-through; }
+.jwork { display: flex; gap: 10px; align-items: baseline; padding: 9px 13px; margin: 0 0 10px; border: 1px solid var(--warn); border-radius: 10px; background: var(--panel); overflow-wrap: anywhere; white-space: pre-wrap; }
+.jfetches, .jplan { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.jfetch { display: flex; gap: 8px; align-items: center; padding: 8px 12px; }
+.jfetch + .jfetch, .jrow + .jrow { border-top: 1px solid var(--line2); }
+.jf-name { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; }
+.jrow { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; padding: 9px 12px; }
+.jrow input { margin-top: 4px; }
+.jrow p { margin: 2px 0 0; overflow-wrap: anywhere; }
+.jrow.off { opacity: .6; }
+.jname { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; overflow-wrap: anywhere; }
+.jmark { color: var(--dim); text-align: center; }
+.r-done .jmark { color: var(--good); } .r-failed .jmark { color: var(--bad); } .r-going .jmark { color: var(--warn); } .r-yours .jmark { color: var(--accent); }
+.jrow .tag { border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; font-size: 12px; color: var(--dim); }
+.jrow .tag.s-done { color: var(--good); border-color: var(--good); } .jrow .tag.s-failed { color: var(--bad); border-color: var(--bad); } .jrow .tag.s-going { color: var(--warn); border-color: var(--warn); } .jrow .tag.s-yours { color: var(--accent); border-color: var(--accent); }
+.linkish { background: none; border: 0; padding: 0; color: var(--link2); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.jgo { position: sticky; bottom: -40px; margin-top: 14px; padding: 12px 14px; border: 1px solid var(--accent); border-radius: 12px; background: var(--panel); box-shadow: 0 -10px 26px rgba(0, 0, 0, .45); }
+.jgo .actions { align-items: center; flex-wrap: wrap; }
+.jreport { list-style: none; margin: 0; padding: 0; }
+.jreport li { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 10px; padding: 4px 0; overflow-wrap: anywhere; }
+.jreport .k-done span:last-child { color: var(--good); } .jreport .k-warn span:last-child { color: var(--warn); } .jreport .k-fail span:last-child { color: var(--bad); } .jreport .k-you span:last-child { color: var(--accent); }
+.jpast { padding: 8px 0; border-top: 1px solid var(--line2); }
+#ai-side { display: flex; flex-direction: column; max-width: 460px; padding: 0; }
+#ai-side > h2 { margin: 0; padding: 12px 16px 8px; font-size: 14px; }
+#ai-rows { flex: 1; padding: 4px 16px; }
+#ai-form { display: grid; gap: 8px; padding: 10px 16px 14px; border-top: 1px solid var(--line); }
+#ai-form button { justify-self: end; }
+.with-ai { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; }
+/* The box on any page. */
+.asks-pop { position: fixed; right: 20px; bottom: 20px; z-index: 40; width: min(520px, calc(100vw - 40px)); max-height: min(76vh, 760px); overflow: auto; padding: 12px 14px 4px; border: 1px solid var(--warn); border-radius: 14px; background: var(--bg); box-shadow: 0 18px 60px rgba(0, 0, 0, .7); animation: ask-in .22s ease-out; }
+.asks-pop.small { width: auto; padding: 0; border: 0; background: none; box-shadow: none; overflow: visible; }
+.ask-pill { border-color: var(--warn); border-radius: 999px; padding: 8px 18px; background: var(--panel); color: var(--warn); font-weight: 600; box-shadow: 0 8px 26px rgba(0, 0, 0, .6); }
+.asks-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.asks-pop .chat-ask { border: 0; padding: 4px 0 8px; margin: 0; background: none; }
+.asks-pop .chat-ask h2, #ai-asks .chat-ask h2 { font-size: 15.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ask-opts { display: grid; gap: 7px; margin: 8px 0; }
+.ask-opt { display: flex; gap: 10px; align-items: flex-start; width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel2); text-align: left; cursor: pointer; }
+.ask-opt:hover { border-color: var(--accent); }
+.ask-opt:has(input:checked) { border-color: var(--accent); background: var(--sel); }
+.ask-opt > span { display: grid; gap: 1px; }
+.ask-own { display: grid; gap: 7px; }
+.ask-own button { justify-self: end; }
+@keyframes ask-in { from { transform: translateY(14px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .asks-pop { animation: none; } }
+@media (max-width: 1100px) { #tab-mission .split { flex-direction: column; } #ai-side { max-width: none; max-height: 38vh; border-left: 0; border-top: 1px solid var(--line); } }

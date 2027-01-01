@@ -361,41 +361,43 @@ function chatShow(d) {
 }
 
 // --- what waits for the owner ------------------------------------------------------------------------------------------------
-const ASK_WORDS = { allowed: "you allowed it: it is being done", refused: "you refused", late: "nobody answered: nothing was done", left: "Claude Code gave up waiting: nothing was done", stopped: "stopped: nothing was done", done: "done", failed: "allowed, but it did not work" };
+const ASK_WORDS = { answered: "you answered", allowed: "you allowed it: it is being done", refused: "you refused", late: "nobody answered: nothing was done", left: "Claude Code gave up waiting: nothing was done", stopped: "stopped: nothing was done", done: "done", failed: "allowed, but it did not work" };
+// An Allow, here and in the box that comes up on any page (mission.js). `after`: what to do once it is answered.
+function askAllow(a, after) {
+  const blocked = a.lists && mo2Open();
+  const yes = el("button", { type: "button", class: "primary", text: a.button, disabled: blocked }), no = el("button", { type: "button", text: "Refuse" });
+  const say = async (allow) => {
+    yes.disabled = no.disabled = true;
+    try { await api("/api/asks/allow", { id: a.id, allow }); } catch (e) { toast(e.message); }
+    after();
+  };
+  yes.addEventListener("click", () => say(true));
+  no.addEventListener("click", () => say(false));
+  // An Allow covers all of it: what does not fit is behind a line that says how much it is, and opens.
+  const bad = a.warnings.filter((w) => w.level === "bad").length, warning = (w) => el("p", { class: w.level === "bad" ? "badnum" : "would-needs", text: w.text });
+  const later = a.warnings.slice(CHAT_WARNINGS), laterBad = later.filter((w) => w.level === "bad").length;
+  const rest = (id, words, nodes) => {
+    const d = el("details", { class: "chat-rest" }, el("summary", { text: words }), ...nodes);
+    d.open = chat.opened.has(a.id + id);
+    d.addEventListener("toggle", () => { if (d.open) chat.opened.add(a.id + id); else chat.opened.delete(a.id + id); });
+    return d;
+  };
+  return el("div", { class: "card warn chat-ask", role: "alert" }, el("h2", { text: a.title + "?" }),
+    later.length ? el("p", { class: bad ? "badnum" : "would-needs", text: plural(a.warnings.length, "warning") + (bad ? ", " + bad + " of them serious" : "") + ":" }) : null,
+    ...a.warnings.slice(0, CHAT_WARNINGS).map(warning),
+    later.length ? rest("w", "Show the other " + plural(later.length, "warning") + (laterBad ? " (" + laterBad + " serious)" : ""), later.map(warning)) : null,
+    el("ul", {}, ...a.lines.slice(0, CHAT_LINES).map((x) => el("li", { text: x }))),
+    a.lines.length > CHAT_LINES ? rest("l", "Show the other " + plural(a.lines.length - CHAT_LINES, "line") + ": the whole list is what you allow", [el("ul", {}, ...a.lines.slice(CHAT_LINES).map((x) => el("li", { text: x })))]) : null,
+    a.why ? el("p", { class: "dim" }, "Claude's reason: ", el("em", { text: a.why })) : null,
+    blocked ? el("p", { class: "would-needs", text: "MO2 is open on this modlist: close it first (the chip above does that)." }) : null,
+    el("div", { class: "actions" }, yes, no));
+}
 function chatAsks(d) {
   const now = d.asks.filter((a) => a.state === "waiting"), last = d.asks.filter((a) => a.state !== "waiting").slice(-1);
   const text = JSON.stringify([now, last, mo2Open()]);
   if (text === chat.asksText) return;
   chat.asksText = text;
-  $("chat-asks").replaceChildren(...now.map((a) => {
-    const blocked = a.lists && mo2Open();
-    const yes = el("button", { type: "button", class: "primary", text: a.button, disabled: blocked }), no = el("button", { type: "button", text: "Refuse" });
-    const say = async (allow) => {
-      yes.disabled = no.disabled = true;
-      try { await api("/api/chat/decide", { id: a.id, allow }); } catch (e) { toast(e.message); }
-      chatPoll();
-    };
-    yes.addEventListener("click", () => say(true));
-    no.addEventListener("click", () => say(false));
-    // An Allow covers all of it: what does not fit is behind a line that says how much it is, and opens.
-    const bad = a.warnings.filter((w) => w.level === "bad").length, warning = (w) => el("p", { class: w.level === "bad" ? "badnum" : "would-needs", text: w.text });
-    const later = a.warnings.slice(CHAT_WARNINGS), laterBad = later.filter((w) => w.level === "bad").length;
-    const rest = (id, words, nodes) => {
-      const d = el("details", { class: "chat-rest" }, el("summary", { text: words }), ...nodes);
-      d.open = chat.opened.has(a.id + id);
-      d.addEventListener("toggle", () => { if (d.open) chat.opened.add(a.id + id); else chat.opened.delete(a.id + id); });
-      return d;
-    };
-    return el("div", { class: "card warn chat-ask", role: "alert" }, el("h2", { text: a.title + "?" }),
-      later.length ? el("p", { class: bad ? "badnum" : "would-needs", text: plural(a.warnings.length, "warning") + (bad ? ", " + bad + " of them serious" : "") + ":" }) : null,
-      ...a.warnings.slice(0, CHAT_WARNINGS).map(warning),
-      later.length ? rest("w", "Show the other " + plural(later.length, "warning") + (laterBad ? " (" + laterBad + " serious)" : ""), later.map(warning)) : null,
-      el("ul", {}, ...a.lines.slice(0, CHAT_LINES).map((x) => el("li", { text: x }))),
-      a.lines.length > CHAT_LINES ? rest("l", "Show the other " + plural(a.lines.length - CHAT_LINES, "line") + ": the whole list is what you allow", [el("ul", {}, ...a.lines.slice(CHAT_LINES).map((x) => el("li", { text: x })))]) : null,
-      a.why ? el("p", { class: "dim" }, "Claude's reason: ", el("em", { text: a.why })) : null,
-      blocked ? el("p", { class: "would-needs", text: "MO2 is open on this modlist: close it first (the chip above does that)." }) : null,
-      el("div", { class: "actions" }, yes, no));
-  }), ...(now.length ? [] : last.map((a) => el("p", { class: "dim small", text: a.title + ": " + ASK_WORDS[a.state] + (a.result ? ". " + a.result : "") }))));
+  $("chat-asks").replaceChildren(...now.map((a) => askCard(a, chatPoll)), ...(now.length ? [] : last.map((a) => el("p", { class: "dim small", text: a.title + ": " + ASK_WORDS[a.state] + (a.result ? ". " + a.result : "") }))));
 }
 
 // --- beside the conversation: a change to ModTrap, Claude's memory, the owner's own window -----------------------------------
@@ -433,9 +435,9 @@ function chatSide(d) {
   parts.push(el("details", { class: "chat-more" }, el("summary", { text: "What Claude can see and do here" }),
     el("ul", {}, el("li", { text: "It reads, through ModTrap: the modlist, its plugins and records, settings files of mods, ModTrap's log and history, Skyrim's crash, SKSE and Papyrus logs, MO2's logs, and which plugins your saves need. And the files you give it: drop them on this page." }),
       el("li", { text: "Your folders' paths, your Windows name, this PC's name, e-mail and internet addresses, keys and passwords are taken out before anything is given to it, and out of what you write. Names of mods and plugins stay, but for your own name in them. Rules do this: they catch the usual forms, not every one there could be." }),
-      el("li", { text: "It changes nothing by itself. Enabling, moving, undoing, a dry run or an update check are shown here first and wait for your Allow." }),
+      el("li", { text: "It changes nothing by itself. Enabling, moving, installing, a demaster, a tool's start, a look at a site: all of it is shown to you first and waits for your Allow." }),
       el("li", { text: "It writes three things of ModTrap's own, all shown here: files it makes for you (reports, copies of logs, .zip and .7z archives of them), what it keeps in mind about this modlist, and the known crashes. None of them is sent anywhere." }),
-      el("li", { text: "It has no other tools: it cannot open other files on this PC, run commands or go on the web (but for a web search, if you tick it above)." }))));
+      el("li", { text: "It has no other tools: it cannot open other files on this PC or run commands. On the web it can look mods up through ModTrap, once you allowed that, and search if you tick it above." }))));
   parts.push(chatKnown(d));
   if (d.notes) {
     const clear = el("button", { type: "button", text: "Clear these" });
@@ -535,7 +537,6 @@ function chatTick(c) {
   dot.hidden = !(c.going || c.waiting);
   dot.className = "live-dot" + (c.waiting ? " yours" : "");
   dot.title = c.waiting ? "Claude asks for your Allow" : "Claude is at work";
-  if (c.waiting > chat.waited && state.tab !== "chat") toast("Claude asks for your Allow: see the Chat tab.");
   chat.waited = c.waiting;
   if (state.tab === "chat") chatPoll();
 }

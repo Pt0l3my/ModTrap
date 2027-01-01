@@ -157,7 +157,10 @@ and ids are never renumbered. Everything is cited by code: `WHY§n` is the [reas
   MT126 (a mod updated by hand keeps its source; a file is known by its name and records, never by its size alone).
 - **2026-12-26.** MT127 (files the owner gives Claude in the Chat: texts, and .zip and .7z of them). MT128 (pictures too, each
   shown to the owner first).
-- **Open.** MT117 (what of Concord is still to come: the look-ups at Nexus next), MT118 (the owner's own Claude Code window can reach more than the Chat tab). Followed meanwhile, for the owner to confirm: MT12 (no
+- **2027-01-01.** MT129 (a modlist turned into one for AI gameplay, as a job Claude carries out: a plan the owner approves, in a copy of the
+  profile). MT130 (what mods script, counted; look-ups at Nexus, GitHub and the plugin hub). MT131 (questions as a box on any page). MT132
+  (getting mods). MT133 (the demaster with Claude, a switch). MT134 (new programs are always asked). MT135 (two profiles, one set of mods).
+- **Open.** MT117 (what of Concord is still to come; the look-ups at Nexus came with MT130), MT118 (the owner's own Claude Code window can reach more than the Chat tab). Followed meanwhile, for the owner to confirm: MT12 (no
   session link in commits), MT13 (the reference system).
 
 ## MT1
@@ -3268,6 +3271,8 @@ Claude gives it back.
 - What stays: a name of one or two letters; a name that is an everyday word; and a name that is part of ordinary words
   (Max, Mark, Vince), where it stands unbroken within a longer word.
 
+*Note of 2027-01-01.* With MT129 a job's plan that the owner ticked and approved is such an Allow, for what its rows name.
+
 ## MT115
 
 **The workshop: Claude Code may write a change to ModTrap, the owner puts it in** · *2026-12-24 · From MT111*
@@ -3308,6 +3313,8 @@ the running game through a plugin of its own.
 
 **Note of 2026-12-24: the list of known crashes is decided and built** (MT119). The owner: "Build the crash list". The rest
 stays open.
+
+*Note of 2027-01-01.* The look-ups at Nexus were built with MT130. The rest stays open.
 
 ## MT118
 
@@ -3525,3 +3532,85 @@ only at a press of its own. Until this is decided a picture is refused, and the 
 - **What goes is what was shown.** The page draws the picture anew, at most 2,576 pixels long. What its file holds besides (when,
   where and with what it was made) is not in the new one, and the server cuts out whatever else is left.
 - **Dropped, picked or pasted**, in any kind the browser opens. A picture inside an archive is refused: nobody was shown it.
+
+## MT129
+
+**A modlist turned into one for AI gameplay, as a job Claude carries out** · *2027-01-01 · From the owner's message*
+
+The owner: "I want to add big features: 1. I want to be able to convert modlists to be AI oriented, modlists made for AI gameplay are
+scarce and the best modlists are made for normal/script based gameplay. I want modtrap to be able to modify the modlist in a way to
+demaster/disable mods and then install AI mods. This will be an AI assisted only AI feature so develop tool for Modtrap to be able to do
+this, and also whilst doing to to be able to report process statuses, ask for various things with pop ups as the process goes, be able to
+use all the tools (pandora, synthesis, Dyndolod, etc.) also to be aware what are the best tools to use (instead of dyndolod, there are
+newer tools like Skyrim Nanite - Mesh Rendering and LODs, so I want the AI to be able find, install, and use the latest and most
+sophisticated tools. 2. Make an AI assisted toggle for Demaster feature to be able to carry out demaster process with AI agent." And:
+"for that you need to understand what "AI gameplay" means: having AI mods to play Skyrim means, that those function the SkyrimNet and its
+plugin can execute with AI support, are considered redundant. For example mods like [an add-on for a follower] is something that adds
+scripts to Serana and her quest chain, how she behaves etc. is a prime example what the user does not want in the modlist, because that
+takes away agency from the AI to roleplay freely. […] you are given free hand, and make these features very comprehensive."
+
+**Built** (DESIGN§77 to §82, WHY§196 to §202). The choices below are ModTrap's, under that free hand; the owner may overrule any of them.
+
+- **A page of its own, "AI jobs"**, where a job is begun, its plan approved, its progress watched. One job at a time.
+- **The plan is ModTrap's record, not Claude's.** Claude proposes rows: a mod to take out, one to add, a tool to run, something for the
+  owner. The owner ticks and approves. Before that nothing is changed.
+- **What is ticked and approved needs no second Allow** (an addition to MT114), for the job's own conversation only, and only for what the
+  row names: that mod, from that source, in the place of that other mod. Everything else asks as before: the Chat, the owner's own
+  window, and the job for what the plan does not name, such as a patch's own mod that would go along.
+- **What was asked for one profile is never done to another**, and nothing more is done once the job is paused or stopped (WHY§203).
+- **It works in a copy of the MO2 profile**, unless the owner says otherwise. Their own profile, its lists, settings and saves stay as they are.
+- **Three depths**: light, balanced (the one offered), full. Quest mods are asked about one by one, and only at full.
+- **Adult plugins** are proposed only where the owner ticked that they may be.
+- **The job outlives** Claude's answer, a closed page and a closed ModTrap. It stands still, with its reason, when Claude cannot go on.
+- **Each change goes through what ModTrap had already**: the demaster, the install, the lists, each with its copy kept and its Revert.
+
+## MT130
+
+**What mods script, and looking things up** · *2027-01-01 · Part of MT129*
+
+- **ModTrap counts, Claude judges, the owner decides.** For each enabled mod: lines of dialogue, topics, quests, scenes, AI packages and
+  characters, new ones and changed ones of others. A number is evidence and never a verdict.
+- **Look-ups at Nexus, GitHub and SkyrimNet's plugin hub**, without a key and with nothing of the modlist: this is what MT117 had next.
+  In a job the owner's start of it allows them, and the page says so; in the Chat they are asked for once, until ModTrap closes (MT114).
+- **The guide Claude reads** (`data/aiplay.json`) says kinds and not mods, carries its date, and tells it to look at today's pages first.
+
+## MT131
+
+**Questions as a box on any page** · *2027-01-01 · Part of MT129*
+
+- Claude's questions, and every Allow, come up on whatever page is open, can be folded away, and wait for as long as the owner needs.
+- The browser can tell of them too while another window is in front; the owner switches that on, in the browser's own words.
+
+## MT132
+
+**Getting mods, and waiting for the owner's press** · *2027-01-01 · Part of MT129*
+
+- ModTrap fetches by itself what a site lets a program fetch (a release at GitHub; Nexus with the key of a Premium account). For the rest the
+  page lists the downloads with one button each, and takes each file as it takes an update's (MT42). Each can be left out.
+
+## MT133
+
+**The demaster with Claude: a switch beside the button** · *2027-01-01 · From the owner's message (MT129)*
+
+- "With Claude", beside "Demaster Selected" and in Settings; off at first. On: the same button begins a job instead.
+- Claude makes the dry run, settles what the records settle, and asks the rest. The whole plan is shown once; that Allow covers the demaster
+  and the runs of the tools whose output held the mod. Another plan than the one that was shown is shown again.
+- Off, nothing is different from before.
+
+## MT134
+
+**New programs: always asked, in a folder of ModTrap's own** · *2027-01-01 · Part of MT129*
+
+- A program is set up at the owner's Allow only, **whatever the plan says**: it can do what the owner can. The ask names its page, its file
+  and its .exe. Setting it up starts nothing.
+- It goes into "ModTrap tools" beside the modlist, never into the game or a mod, and into MO2's list of programs; both can be undone.
+
+## MT135
+
+**Two profiles, one set of mods** · *2027-01-01 · Part of MT129*
+
+- **A tool run for the copied profile gets an output of its own**, where what it made so far is used by the other profile too. Where that
+  lies in MO2's Overwrite, which all profiles share, the tool is not started, and the page says what to do.
+- **Nothing is uninstalled in a copied profile** when a newer version takes a mod's place, whatever Settings says.
+- **A settings file of a mod the other profile uses is left as it is** in the copied one.
+- **What was done in a profile is put back in that profile**: elsewhere its Revert is not offered, and is refused with the profile's name.

@@ -344,8 +344,9 @@ function renderTools(s) {
 
 // The Settings tab (DESIGN§19): how ModTrap goes about its work. Kept by the server, for every session.
 const SETTING_TEXT = [
-  ["agent_on", "Let Claude Code use ModTrap's tools", "On: the Chat tab talks with the Claude Code you have installed, and Claude Code may read this modlist, ModTrap's log and Skyrim's logs through ModTrap. What it reads goes to Anthropic through your own Claude account, with your folders' paths, your Windows name, addresses, keys and passwords taken out first. It changes nothing without your Allow. Off: every one of its questions is refused."],
-  ["agent_web", "On the Chat tab, let Claude search the web", "On: Claude Code's own web search may be used for an answer; what is searched for leaves this PC. Off: it has ModTrap's tools only."],
+  ["agent_on", "Let Claude Code use ModTrap's tools", "On: the Chat tab and AI jobs work with the Claude Code you have installed, and Claude Code may read this modlist, ModTrap's log and Skyrim's logs through ModTrap. What it reads goes to Anthropic through your own Claude account, with your folders' paths, your Windows name, addresses, keys and passwords taken out first. It changes nothing without your Allow. Off: every one of its questions is refused."],
+  ["agent_demaster", "Let Claude carry out the demaster", "On: “Demaster Selected” gives the demaster to your Claude Code (AI jobs). It makes the dry run, settles what the evidence settles, asks you what only you can say, shows you the whole plan once, and runs the tools again. Off: ModTrap does it alone and leaves what needs a judgement to you. It needs Claude Code switched on. The same switch stands beside the button."],
+  ["agent_web", "On the Chat tab and in AI jobs, let Claude search the web", "On: Claude Code's own web search may be used for an answer; what is searched for leaves this PC. Off: it has ModTrap's tools only."],
   ["auto_go", "After the dry run, go ahead without asking", "When the plan leaves nothing to you, the demaster goes on by itself: no “Go ahead” to press. If anything is left to you, or a plugin cannot be demastered, it still stops and asks. Off: it always shows the plan and waits."],
   ["follow", "Show the Process tab when a demaster starts", "“Demaster Selected” takes you to the Process tab, where each stage and task is shown as it happens."],
   ["close_mo2", "Close this modlist's MO2 without asking", "Some steps change MO2's lists and need MO2 closed (putting a demaster in place, Revert, adding a mod). On: ModTrap asks MO2 to close, as a click on its X does, without asking you first. It never ends MO2 by force. The one go closes MO2 for its last step either way: its plan says so."],
@@ -2175,19 +2176,21 @@ function updateDemasterButton() {
   const probing = state.probe && state.probe.state === "working";
   const probe = state.changes ? probeReason() : "";
   const waits = libWaiting().length;
-  b.disabled = !state.changes || !waits || !!locked || !!going || !!dryBusy || !!probing;
+  const ai = aiAtIt() && state.mission.kind === "demaster";
+  b.disabled = !state.changes || !waits || !!locked || !!going || !!dryBusy || !!probing || ai;
   b.title = !state.changes ? "Switched off. ModTrap changes a modlist only when it is started with --allow-changes, which is for once it has been proven on your PC. Until then the Steps tab lists the steps to do by hand." :
     locked ? "Not now: " + locked : !state.picked.size ? "Tick a mod first" : !waits ? "Every mod of the library is demastered already: tick another on Pick mods to add it" : probing ? "The probe is running; the demaster follows by itself if you started it from here" :
-    dryBusy ? "The dry run is going" : going ? "A demaster is already in hand: see below" :
+    ai ? "Claude has a demaster in hand: see AI jobs" : dryBusy ? "The dry run is going" : going ? "A demaster is already in hand: see below" :
     probe ? "First runs the probe (" + probe + "), then goes on by itself" :
     !dryDone ? "Runs the dry run first, then shows what ModTrap would do and asks before doing it" : "Shows what ModTrap would do, and asks before doing it";
   const pg = $("process-go");                       // the same button on the Process tab
   pg.disabled = b.disabled; pg.title = b.title;
   // What the button will do first is said in plain sight, not only when the mouse rests on it (WHY§60).
   const hint = $("demaster-hint");
-  hint.className = probe && waits ? "would-needs" : "dim";
+  hint.className = probe && waits && !aiDemaster() ? "would-needs" : "dim";
   hint.textContent = probing ? "The probe is running (Tools tab)." :
     state.picked.size && !waits ? "Every mod of the library is demastered. Tick another mod on Pick mods to add it; “Run the tools again” below runs only the tools." :
+    aiDemaster() && waits ? "“Demaster Selected” gives the demaster to Claude, on AI jobs: it makes the dry run, settles what it can, asks you the rest, shows you the whole plan once, and runs the tools again." :
     probe && waits ? "“Demaster Selected” will first run the probe again (a few minutes, on invented test plugins, undone afterwards): " + probe + ". Then it goes on by itself." :
     state.changes ? "“Demaster Selected” does the whole demaster in one go: the dry run if needed, its plan for you to confirm, then everything. “Dry run through xEdit” only looks, and changes nothing." :
     "The dry run starts your xEdit through MO2 and lists what would be taken out of each dependant. It changes nothing.";
@@ -2201,6 +2204,7 @@ const BEING_READ = /being read|still at work/;
 
 async function demasterGo() {
   if (!state.changes || !libWaiting().length) { showTab("selection"); return; }
+  if (aiDemaster() && state.dmChain !== "wait") { demasterWithClaude(); return; }        // the owner's switch (MT133)
   if ((state.settings || {}).follow) showTab("process");            // the owner's setting: watch it where it shows
   if (state.probe && state.probe.state === "working") { goTab("tools"); return; }
   if (probeReason()) {
@@ -2782,7 +2786,8 @@ function renderSave() {
 // --- the History tab (MT15, DESIGN§12) ------------------------------------------------------------------------------
 
 const HISTORY_WORDS = { "mod disabled": "Mod disabled", "mod enabled": "Mod enabled", "mod added": "Mod added", "plugin deactivated": "Plugin deactivated",
-  "plugin activated": "Plugin activated", "plugin moved": "Plugin moved", "plugin grouped": "Plugin's group", "mod moved": "Mod moved", "separator moved": "Separator moved", "separator renamed": "Separator renamed", "mod renamed": "Mod renamed", "mod uninstalled": "Mod uninstalled", "mod put back": "Mod put back", "separator deleted": "Separator deleted", "separator put back": "Separator put back", "plugin demastered": "Plugin demastered", "plugin off the lists": "Plugin taken off the lists", "settings file changed": "Settings file changed", "plugin back on the lists": "Plugin back on the lists", "reverted": "Reverted", "revert finished": "Revert finished", "tool settings changed": "A tool's settings changed", "mo2 settings changed": "MO2's settings changed", "tool ran": "Tool run", "verified": "Checked" };
+  "plugin activated": "Plugin activated", "plugin moved": "Plugin moved", "plugin grouped": "Plugin's group", "mod moved": "Mod moved", "separator moved": "Separator moved", "separator renamed": "Separator renamed", "mod renamed": "Mod renamed", "mod uninstalled": "Mod uninstalled", "mod put back": "Mod put back", "separator deleted": "Separator deleted", "separator put back": "Separator put back", "plugin demastered": "Plugin demastered", "plugin off the lists": "Plugin taken off the lists", "settings file changed": "Settings file changed", "plugin back on the lists": "Plugin back on the lists", "reverted": "Reverted", "revert finished": "Revert finished", "tool settings changed": "A tool's settings changed", "mo2 settings changed": "MO2's settings changed", "tool ran": "Tool run", "verified": "Checked",
+  "profile copied": "Profile copied", "mission begun": "AI job begun", "mission plan approved": "Plan of an AI job approved", "mission done": "AI job done", "mission stopped": "AI job stopped", "program set up": "Program set up in MO2", "program taken out": "Program taken out of MO2" };
 
 function historyLine(e) {
   const bits = [];
@@ -2794,6 +2799,8 @@ function historyLine(e) {
   if (e.before) bits.push("placed directly before " + e.before);
   if (e.archive) bits.push("from " + e.archive);
   if (Array.isArray(e.plugins) && e.plugins.length) bits.push("plugins: " + e.plugins.map((p) => p.name + (p.position != null ? " at " + p.position : "")).join(", "));
+  if (/^mission /.test(e.kind)) bits.push([e.what, ...(e.mods || []), ...(e.rows || e.done || [])].filter(Boolean).join("; "));
+  if (e.kind === "profile copied") bits.push("“" + e.profile + "”, from “" + e.was + "”");
   if (e.why) bits.push(e.why);
   if (e.kind === "verified") bits.push(e.ok === false ? "something to look at" : "as planned" + (e.what ? " (" + e.what + ")" : ""));
   if (Array.isArray(e.restored) && e.restored.length) bits.push("put back: " + e.restored.join(", "));
@@ -3334,7 +3341,7 @@ function gotoMod(name) {
 function updateTray() {
   const n = state.picked.size;
   const tab = state.tab || "mods";
-  $("tray").hidden = !n || tab === "selection" || tab === "job" || tab === "steps" || tab === "process";
+  $("tray").hidden = !n || tab === "selection" || tab === "job" || tab === "steps" || tab === "process" || tab === "mission";
   const names = [...state.picked];
   $("tray-review").textContent = n === 1 ? "See what depends on it" : "See what depends on them";
   $("tray-text").textContent = plural(n, "mod") + " ticked: " + names.slice(0, 3).join(", ") + (n > 3 ? " and " + (n - 3) + " more" : "");
@@ -5983,6 +5990,10 @@ function processIdle() {
 function taskActions(stage, task, first, firstOpen) {
   const d = state.demaster, out = [];
   const can = state.changes && state.picked.size;
+  if (aiAtIt() && task.state !== "failed") {                    // Claude has it in hand: nothing is pressed beside it (MT133)
+    if (first && firstOpen || task.state === "yours") out.push(el("span", { class: "act-note", text: "Claude has this in hand." }), navButton("mission", "AI jobs"));
+    return out;
+  }
   if (stage.key === "plan" && task.key === "confirm" && task.state === "yours" && can) {
     const p = state.dmPlan;
     if (p) {
@@ -7453,6 +7464,8 @@ function showTab(name) {
   if (pane !== "mods" && !split) dragEnd();
   if (name === "downloads") loadDownloads();
   if (name === "chat") chatPoll();
+  if (name === "mission") jobPoll();
+  asksShow();
   $("notes").hidden = name === "home" || !(state.notes || []).length;
   if (name === "home") homeTick(true);
   if (name === "crashes") crashTick(true);
@@ -7549,6 +7562,9 @@ async function tick() {
   state.settings = s.settings || {};
   renderSettings();
   chatTick(s.chat);
+  jobTick(s.mission);
+  aiSwitchDraw();
+  asksTick(s);
   if (s.status === "ready" && state.updater === undefined && !state.updaterBusy) pollUpdater(true);     // updates begun before the page was opened
   state.process = s.process || [];
   renderProcess();

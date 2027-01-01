@@ -105,6 +105,12 @@ whether it came again after you called it fixed, in which mod's file it fell, an
 Each log can be read there, and copied to be shown to others with your folders, your Windows name and the description of
 your PC taken out. Skyrim writes no crash logs by itself: a crash logger, an SKSE plugin, does.
 
+On the **AI jobs** page Claude Code carries out longer work with you. It can turn a modlist made for scripted play into one for AI
+gameplay with SkyrimNet: it looks at what each mod scripts, asks what only you can say, shows a plan for you to tick, takes mods
+out by the demaster, gets and installs the AI mods, runs the tools again, and ends with a report. It works in a copy of your MO2
+profile, so your own stays as it is. The demaster can be given to it too, with the switch "With Claude" beside its button.
+Nothing is changed before you have approved the plan, and a new program is never set up without your word.
+
 The **User guide** page shows how to use all of this in pictures and steps: each step has a drawing of where to press, and a
 press that goes there. It begins with the five steps that get ModTrap ready, and one guide sets up Claude Code for the Chat.
 It can be read before a modlist is open.

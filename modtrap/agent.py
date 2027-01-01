@@ -26,7 +26,7 @@ import unicodedata
 from pathlib import Path
 from typing import Callable
 
-from . import agentdefs, logbook, paths, savelog, shelf, workshop
+from . import agentdefs, getting, logbook, lookup, paths, savelog, shelf, works, workshop
 from .server import Bad
 
 log = logbook.get("chat")
@@ -34,6 +34,10 @@ MOST = 45_000                           # characters of one answer: Claude Code 
 ASK_WAIT = 15 * 60.0                    # seconds an ask waits for the owner
 ASK_LOOK = 0.5                          # and how often it is looked whether the one who asked is still there
 ASKS_KEPT = 30
+WORDS_MOST = 4000                       # characters of an answer in the owner's own words
+
+
+TALKS = ("chat", "mission")             # ModTrap's own conversations; a call with neither is from the owner's own window
 
 
 class Picture:
@@ -247,22 +251,29 @@ class Asks:
         self._rows: list[dict] = []
         self._events: dict[str, threading.Event] = {}
         self.wait = ASK_WAIT                    # shorter in tests
+        self.late: Callable[[dict], None] | None = None     # told of a kept question's answer that nobody waits for any more (mission.py)
 
-    def ask(self, title: str, lines: list[str], warnings: list[dict], why: str, button: str = "Allow", lists: bool = False, gone: Callable[[], bool] | None = None) -> dict:
+    def ask(self, title: str, lines: list[str], warnings: list[dict], why: str, button: str = "Allow", lists: bool = False, gone: Callable[[], bool] | None = None,
+            kind: str = "allow", talk: str = "", keep: bool = False, wait: float | None = None, **more) -> dict:
         """Shows an ask and waits for the answer. The row that comes back has the state: allowed, refused, late, stopped,
         or left (`gone` says that the one who asked is no longer there to be answered: then nothing is done, even
         where Allow was pressed at that moment). `lists`: it changes MO2's lists, which needs MO2 closed; the page says so
         and greys Allow while it is open. Every line and warning goes to the page, what is bad first: an Allow covers
-        all of it, so all of it can be read."""
+        all of it, so all of it can be read.
+
+        `kind`: "allow"; "question", with `options` [{"label", "note"}], `many`, `words` (MT131): the row then comes back
+        "answered", with `answer` {"picked": [labels], "words"}; "plan", the plan of a mission, answered on its page. `talk` is
+        the conversation that asks. With `keep` a question stays when the time is up: the row comes back "later", and `late`
+        is told when it is answered. `wait`: how many seconds, where it is not the usual time."""
         row = {"id": secrets.token_hex(6), "when": time.time(), "title": title, "lines": list(lines), "warnings": sorted(warnings, key=lambda w: w["level"] != "bad"),
-               "why": why, "button": button, "lists": lists, "state": "waiting", "result": ""}
+               "why": why, "button": button, "lists": lists, "state": "waiting", "result": "", "kind": kind, "talk": talk, **more}
         event = threading.Event()
         with self._lock:
             self._rows = [r for r in self._rows if r["state"] == "waiting"] + [r for r in self._rows if r["state"] != "waiting"][-ASKS_KEPT:]
             self._rows.append(row)
             self._events[row["id"]] = event
         log.info("Claude Code asks: %s. It waits for Allow or Refuse on the Chat tab", title)
-        end, left = time.monotonic() + self.wait, False
+        end, left = time.monotonic() + (self.wait if wait is None else wait), False
         while not event.wait(max(0.0, min(ASK_LOOK, end - time.monotonic()))) and time.monotonic() < end and not left:
             left = gone is not None and gone()
         left = left or gone is not None and gone()
@@ -270,6 +281,8 @@ class Asks:
             self._events.pop(row["id"], None)
             if left and row["state"] in ("waiting", "allowed"):
                 row["state"] = "left"
+            elif row["state"] == "waiting" and keep:
+                return dict(row, state="later")             # the row itself goes on waiting
             elif row["state"] == "waiting":
                 row["state"] = "late"
         if row["state"] in ("late", "left"):
@@ -281,7 +294,7 @@ class Asks:
             row = next((r for r in self._rows if r["id"] == ask_id), None)
             if row is None or row["state"] != "waiting":
                 raise Bad("that is not waiting any more")
-            if not isinstance(allow, bool):
+            if not isinstance(allow, bool) or row["kind"] != "allow":
                 raise Bad("allow or refuse was not said")
             row["state"] = "allowed" if allow else "refused"
             event = self._events.get(row["id"])
@@ -290,27 +303,66 @@ class Asks:
             event.set()
         return dict(row)
 
+    def answer(self, ask_id: object, picked: object, words: object = "") -> dict:
+        """The owner's answer to a question: the labels they pressed, and their own words."""
+        with self._lock:
+            row = next((r for r in self._rows if r["id"] == ask_id and r["kind"] != "allow"), None)
+            if row is None or row["state"] != "waiting":
+                raise Bad("that is not waiting any more")
+            labels = [o["label"] for o in row.get("options", [])]
+            picked = picked if isinstance(picked, list) else []
+            words = words.strip()[:WORDS_MOST] if isinstance(words, str) else ""
+            if any(p not in labels for p in picked) or len(picked) > 1 and not row.get("many") or words and not row.get("words", True):
+                raise Bad("that is not one of the answers")
+            if row["kind"] == "question" and not picked and not words:
+                raise Bad("choose an answer, or write one")
+            row.update(state="answered", answer={"picked": [x for x in labels if x in picked], "words": words})
+            row["result"] = "; ".join([*row["answer"]["picked"], *([words[:200]] if words else [])])
+            event = self._events.get(row["id"])
+        log.info("you answered: %s", row["title"][:160])
+        if event is not None:
+            event.set()
+        elif self.late is not None:
+            self.late(dict(row))
+        return dict(row)
+
+    def take_back(self, talk: str, kind: str = "") -> None:
+        """What a conversation still asks is no longer asked."""
+        with self._lock:
+            for r in self._rows:
+                if r["state"] == "waiting" and r["talk"] == talk and (not kind or r["kind"] == kind):
+                    r["state"] = "stopped"
+                    if r["id"] in self._events:
+                        self._events[r["id"]].set()
+
     def done(self, row: dict, state: str, result: str) -> None:
         with self._lock:
             row["state"], row["result"] = state, result[:600]
 
-    def stop(self) -> None:
-        """Whatever waits is let go, with nothing done."""
+    def stop(self, talk: str | None = None) -> None:
+        """Whatever waits is let go, with nothing done; of one conversation only, where it is named. What the owner's own Claude
+        Code window asks goes with the Chat's."""
         with self._lock:
             for r in self._rows:
-                if r["state"] == "waiting":
+                if r["state"] == "waiting" and (talk is None or (r["talk"] or "chat") == talk):
                     r["state"] = "stopped"
-            for e in self._events.values():
-                e.set()
+                    if r["id"] in self._events:
+                        self._events[r["id"]].set()
 
-    def waiting(self) -> int:
+    def waiting(self, talk: str | None = None) -> int:
+        """How many wait; of one conversation only, where it is named (the owner's own window counts to the Chat)."""
         with self._lock:
-            return sum(r["state"] == "waiting" for r in self._rows)
+            return sum(r["state"] == "waiting" and (talk is None or (r["talk"] or "chat") == talk) for r in self._rows)
+
+    def brief(self) -> list[list[str]]:
+        """What waits, for the page's round: [id, kind, conversation]."""
+        with self._lock:
+            return [[r["id"], r["kind"], r["talk"] or "chat"] for r in self._rows if r["state"] == "waiting"]
 
     def public(self) -> list[dict]:
         """As the page shows them; of one that is answered, only what became of it."""
         with self._lock:
-            return [dict(r) if r["state"] == "waiting" else {k: r[k] for k in ("id", "when", "title", "state", "result")} for r in self._rows]
+            return [dict(r) if r["state"] == "waiting" else {k: r[k] for k in ("id", "when", "title", "state", "result", "kind", "talk")} for r in self._rows]
 
 
 # --- the tools by name -----------------------------------------------------------------------------------------------
@@ -326,6 +378,14 @@ class Agent:
         self.acting = threading.Lock()          # one change at a time
         self.here = threading.local()           # .gone: whether the one who asked on this thread is still there
         self.last = 0.0                         # when a tool was last called, from anywhere
+        self.works = works.Works()              # one long piece of work at a time (MT132)
+        self.look = lookup.Lookup(lambda: api.updating.net, paths.home)      # Nexus, GitHub and the plugin hub, asked when Claude asks
+        self.getting = getting.Getting(api, self.look)                                  # mods that are not in the modlist yet
+
+    def place(self) -> tuple[str, str]:
+        """Which modlist's session and which profile is open: what is asked for one is not done to another."""
+        s = self.api.session
+        return (s.id if s is not None else "", (self.api.profile or "").casefold())
 
     def _folder(self, name: str) -> Path | None:
         s = self.api.session
@@ -344,25 +404,35 @@ class Agent:
     def call(self, body: dict, gone: Callable[[], bool] | None = None) -> dict:
         """One tool, as the bridge asks for it: {"tool", "args"} -> {"text", "error"}, and "image" for a picture. `gone` says whether the bridge has
         hung up meanwhile: an ask it can no longer be answered about is taken back."""
-        from . import agenttools
+        from . import agenttools, agentwork
         self.here.gone = gone
+        self.here.talk = body.get("talk") if body.get("talk") in TALKS else ""
+        self.here.place = self.place()
         if not self.on():
             return {"text": "ModTrap's tools for Claude Code are switched off. The owner switches them on in ModTrap, on its Chat tab.", "error": True}
         name, args = body.get("tool"), body.get("args")
         tool = agentdefs.BY_NAME.get(name) if isinstance(name, str) else None
         if tool is None or not isinstance(args, dict):
             return {"text": "ModTrap has no tool of that name", "error": True}
+        if self.here.talk == "mission" and self.api.missions.astray():
+            self.api.missions.pause(self.api.missions.astray())
+        if self.here.talk == "mission" and not self.api.missions.at_work():
+            return {"text": "The owner has paused or stopped the job. Do nothing more: end your answer.", "error": True}
         self.last = time.time()
         try:
             args = _checked(tool, args)
             if name not in agentdefs.AS_WRITTEN:
                 args = self.clean().back(args, self._named)
-            got, error = agenttools.HANDLERS[name](self, args), False
-        except (ToolError, Bad, shelf.Refused, workshop.Refused) as e:
+            got, error = (agenttools.HANDLERS.get(name) or agentwork.HANDLERS[name])(self, args), False
+        except (ToolError, Bad, shelf.Refused, workshop.Refused, lookup.Refused) as e:
             got, error = str(e), True
         except Exception as e:
             log.error("the tool “%s” failed: %s", name, logbook.why(e))
             got, error = "the tool failed: %s" % logbook.why(e), True
+        if self.here.talk == "mission":                         # what the owner wrote meanwhile goes along (MT129)
+            heard = self.api.missions.heard()
+            if heard and not isinstance(got, Picture):
+                got = told(got) + heard
         clean, image = self.clean(), None
         if isinstance(got, Picture):
             got, image = got.words, {"data": base64.b64encode(got.data).decode("ascii"), "mimeType": got.kind}
@@ -392,10 +462,13 @@ def _checked(tool: dict, args: dict) -> dict:
             v = v == "true"
         if kind == "array" and isinstance(v, str):
             v = [v]
+        rows = kind == "array" and p["items"].get("type") == "object"
         good = {"string": isinstance(v, str), "integer": isinstance(v, int) and not isinstance(v, bool), "boolean": isinstance(v, bool),
-                "array": isinstance(v, list) and len(v) <= 500 and all(isinstance(x, str) and 0 < len(x) <= 300 for x in v)}[kind]
+                "array": isinstance(v, list) and len(v) <= 500 and (all(isinstance(x, dict) for x in v) if rows else all(isinstance(x, str) and 0 < len(x) <= 300 for x in v))}[kind]
+        if good and rows:
+            v = [_checked({"schema": p["items"]}, x) for x in v]
         if not good:
-            raise ToolError("“%s” is to be %s" % (k, {"string": "a text", "integer": "a whole number", "boolean": "true or false", "array": "a list of names"}[kind]))
+            raise ToolError("“%s” is to be %s" % (k, {"string": "a text", "integer": "a whole number", "boolean": "true or false", "array": "a list of %s" % ("objects" if rows else "names")}[kind]))
         if "enum" in p and v not in p["enum"]:
             raise ToolError("“%s” is one of: %s" % (k, ", ".join(p["enum"])))
         out[k] = v

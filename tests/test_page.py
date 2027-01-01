@@ -18,6 +18,21 @@ class PageTests(unittest.TestCase):
         wanted = set(re.findall(r'\$\("([^"]+)"\)', self.js))
         self.assertEqual(sorted(wanted - ids), [])
 
+    def test_no_two_things_on_the_page_have_one_name(self):
+        """WHY§202: with one id twice, the script finds the first, and the second never shows what it should."""
+        ids = re.findall(r'\bid="([^"]+)"', self.html)
+        self.assertEqual(sorted({i for i in ids if ids.count(i) > 1}), [])
+
+    def test_claude_s_jobs_and_questions_have_their_places(self):
+        """MT129, MT131, MT133."""
+        for ident in ("ai-stages", "ai-plan", "ai-report", "ai-fetches", "ai-stop", "asks-pop", "demaster-ai", "process-ai"):
+            self.assertIn('id="%s"' % ident, self.html)
+        self.assertLess(self.html.index('id="ai-fetches"'), self.html.index('id="ai-now"'))       # shown without a job too: the Chat can ask for a mod
+        asks = self.js[self.js.index("function jobAsks("):self.js.index("// The downloads a site gives only")]
+        self.assertIn('if (state.tab !== "mission") return;', asks)                               # else it takes the question out of the box in view (WHY§202)
+        go = self.js[self.js.index("async function demasterGo("):]
+        self.assertLess(go.index("demasterWithClaude()"), go.index("/api/probe/start"))
+
     def test_nothing_is_loaded_from_outside_and_nothing_runs_inline(self):
         page = server.assemble("nonce", "token").decode("utf-8")
         self.assertEqual(re.findall(r'(?:src|href)\s*=', page), [])               # no outside file at all

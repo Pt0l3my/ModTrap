@@ -1,0 +1,72 @@
+{
+ "format": "modtrap-aiplay/1",
+ "as_of": "2027-01-01",
+ "about": "What a modlist for AI gameplay is, for Claude to judge a modlist by. It says kinds, not verdicts: the modlist's own evidence (ai_census), a mod's own page and the owner decide. What a page says today goes before what is said here.",
+ "meaning": "The characters of Skyrim talk, feel, remember, decide and act through SkyrimNet and its plugins, by a language model, as the game goes. What scripts the same things in advance is redundant there, and gets in the way: it speaks for a character in lines written beforehand, sets what they feel by points and stages, ties them to quests and scenes, and steers them by packages of its own, so that the AI cannot play them freely.",
+ "what_skyrimnet_does": [
+  "conversation with every character, by typing or voice, and between characters; spoken with generated voices",
+  "memory of what happened, per character, and thoughts of their own",
+  "scenes that start by themselves among characters near the player (its GameMaster)",
+  "actions a character can choose to do: fight, follow, move, give and take items, trade-like exchanges, magic, gestures and expressions, changes of a relationship, intimacy where allowed; plugins add more",
+  "triggers: characters react to events of the game; vision: what is on the screen can be described to them",
+  "since its beta 25, trading windows, renting a room and the plain follower commands go through the game's own dialogue again: do not take out the game's own ways for these"
+ ],
+ "go": [
+  {"kind": "add-ons that script a companion, spouse or other named character of the game: new lines, new quests, romance by points, behaviour, commentary", "from": "light", "why": "the AI plays that character; the add-on speaks and decides in its place. This is the owner's own example of what must go", "look_for": "many new lines and scenes, quests whose aliases take hold of a character of another plugin, packages on that character"},
+  {"kind": "more talk for everyone: added greetings, comments, banter, gossip, guards' remarks, idle chatter, reactions to dress, deeds or fame", "from": "light", "why": "the AI does this from what it knows and sees", "look_for": "new or changed lines on the game's own topics, few or no new places or items"},
+  {"kind": "scripted relationships: friendship or romance systems, dialogue for courting, marriage talk, jealousy, affection by points or gifts", "from": "light", "why": "SkyrimNet and its relationship plugins keep these from what really happens"},
+  {"kind": "follower frameworks with menus and lines of their own for commands, moods, camp life", "from": "balanced", "why": "the hub has an AI follower framework and others; two frameworks fight over the same companions. If one is kept for more companions or outfits, choose which one leads, and say so"},
+  {"kind": "systems that run characters' social life: scripted scenes between characters, events with staged talk, simulated reactions to crime or status", "from": "balanced", "why": "the AI's own scenes and triggers do it; staged scenes hold characters still while the AI would let them act"},
+  {"kind": "overhauls of characters' daily schedules and packages", "from": "ask at balanced", "why": "they make towns lively with no AI cost, but can pull a character away from what the AI has them do. Most play well beside SkyrimNet: keep them unless the owner wants the AI to lead there too"},
+  {"kind": "quest mods whose story is told by scripted talk", "from": "ask at full", "why": "a told story is no fault: it is a part of the game the AI can play around. Only the owner says whether they want it. Never take one out for its size"}
+ ],
+ "stay": [
+  "places, landscapes, weather, light, textures, models, sound, music",
+  "combat, magic, perks, enemies, items, economy, survival, crafting, the interface, cameras, animations, physics",
+  "fixes and frameworks (script extender plugins, libraries, patches of the game's own faults): others need them",
+  "characters' looks, and mods that bring new characters. A new character can be played by the AI, and the hub has written bios for many such mods (ai_census show=bios). Where such a mod also scripts its character's talk heavily, tell the owner both sides and ask",
+  "what a SkyrimNet plugin needs or works with: look at its page before its framework is taken out",
+  "the game's own quests and dialogue"
+ ],
+ "care": [
+  "A mod many plugins depend on costs a demaster: say how many plugins, and weigh it against what is won.",
+  "A mod made only as a patch between two others goes when one of the two goes.",
+  "Scripts and quests stay in a save: a save made with the old list must not be played with the new one. A new game is needed, and is the owner's to know before they approve.",
+  "Voice: generated voices need either the voices SkyrimNet makes from the game's own sound files, or a service the owner sets up. Costs of a language model and of voices are the owner's: say that there are some.",
+  "Two plugins that do the same (two relationship plugins, two that start scenes, two that direct travel) spoil each other. Choose one, with the reason.",
+  "Adult plugins only where the owner said so at the start."
+ ],
+ "needs": {
+  "skyrimnet": {
+   "page": "nexus:198346",
+   "needs_as_read": ["the script extender for this game version", "Address Library (nexus:32444)", "Papyrus Extender (nexus:22854)", "PapyrusUtil SE (nexus:13048)", "powerofthree's Tweaks (nexus:51073)", "a page host in the game: Prisma UI (nexus:148718) with Media Keys Fix (nexus:92948), or Magelight UI (nexus:193303)", "Microsoft's Visual C++ runtime"],
+   "after": "Its own page opens in a browser while the game runs (the address is in its documentation): the key for a language model and the voice are entered there, and the hub's plugins are installed there under Content Library. These are the owner's to do, with the game running: put them on the plan as todo, in order.",
+   "note": "Read its page again for what it needs now: this list is as of the date above. What an author writes beside a need is free text: “Required” can stand beside both of two mods of which one is enough, or hold only for VR or for an older game. Read the notes."
+  },
+  "hub": "look_up what=hub. mods=true: mods of their own, which ModTrap installs (from GitHub or Nexus). mods=false: plugins installed in the game from SkyrimNet's own page; todo rows. Curated ones were looked at by the hub's keepers. Read min versions, and the last change: a plugin untouched through several versions of SkyrimNet may no longer work."
+ },
+ "tools": {
+  "about": "What does each job today, as of the date above. Before proposing one, look at its page (look_up mod, files) and search for what is newer: look_up search with text about the job, sort=new or updated, days=180. Newest is not best: weigh its age, its endorsements, what its page and the mods that need it say, and whether it fits this game version. What the modlist has and its author built on stays, unless the new one is plainly worth it.",
+  "roles": [
+   {"role": "what is seen from afar (LOD), and heavy scenes", "now": [
+     {"name": "Skyrim Nanite - Mesh Rendering and LODs", "source": "nexus:204993", "say": "an early beta; a script extender plugin and no program: it builds its store at the first start of the game, which takes a while and much disk space (20 GB free is advised). Works beside DynDOLOD's output or without it. Needs the script extender, Address Library and a DirectX 11 card"},
+     {"name": "EasyLod - Lodlite", "source": "nexus:203500", "say": "calls itself a replacement of TexGen, DynDOLOD and xLODGen in one; young"},
+     {"name": "DynDOLOD 3", "source": "nexus:68518", "say": "the proven way, with its Resources SE 3 (nexus:52897); worked by hand, hours on a large list. Its output is made anew when places change. DynDOLOD 2 (nexus:32382) is not for game 1.6.1130 and later"},
+     {"name": "xLODGen", "source": "", "say": "distant terrain; proven"}]},
+   {"role": "behaviour files for animations", "now": [
+     {"name": "Pandora Behaviour Engine", "source": "nexus:133232", "say": "takes what was made for Nemesis and FNIS; runs by itself from ModTrap. One of the three, never two"},
+     {"name": "Nemesis", "source": "nexus:60033", "say": "older"}]},
+   {"role": "patches over the whole load order", "now": [
+     {"name": "Synthesis", "source": "github:Mutagen-Modding/Synthesis", "say": "patchers built on this PC; runs by itself from ModTrap. Needs Microsoft's .NET development kit"},
+     {"name": "Wrye Bash", "source": "github:wrye-bash/wrye-bash", "say": "the Bashed Patch: merged levelled lists"}]},
+   {"role": "meshes that suit the textures (parallax, complex material)", "now": [{"name": "PGPatcher", "source": "nexus:120946", "say": "after all meshes and textures are in, before the distant land"}]},
+   {"role": "bodies and outfits", "now": [{"name": "BodySlide and Outfit Studio", "source": "nexus:201", "say": "worked by hand: a batch build for the body of this modlist. Where a mod has its built meshes as files, BodySlide writes over them in that mod: in a copied profile have the owner set its output folder (its settings) to the output mod instead"}]},
+   {"role": "whose version of a character's face is used", "now": [{"name": "NPC Plugin Chooser 2", "source": "nexus:157055", "say": "choose per character without plugin conflicts"}, {"name": "EasyNPC Next", "source": "nexus:187138", "say": "the same job"}]},
+   {"role": "textures too large for the graphics card", "now": [{"name": "VRAMr", "source": "nexus:90557", "say": "makes smaller copies"}, {"name": "Cathedral Assets Optimizer", "source": "nexus:23316", "say": "older; only for single mods"}]},
+   {"role": "grass far away", "now": [{"name": "No Grass In Objects", "source": "nexus:42161", "say": "its grass cache; made anew when the landscape or grass changes"}]},
+   {"role": "the game's settings files", "now": [{"name": "Bethini Pie", "source": "nexus:631", "say": "under Nexus's site pages (look_up with site=true); one look by the owner. Not in a copied profile that shares the game's settings files with the owner's own (mission do=state says so)"}]},
+   {"role": "order of plugins", "now": [{"name": "LOOT", "source": "nexus:439", "say": "under Nexus's site pages. A modlist with an order of its author's own must not be sorted anew as a whole: ModTrap places each new plugin by itself"}]},
+   {"role": "looking into and editing plugins", "now": [{"name": "SSEEdit (xEdit)", "source": "nexus:164", "say": "ModTrap itself uses the one set up in MO2"}]}
+  ]
+ }
+}

@@ -137,7 +137,8 @@ SETTINGS = {
     "start_from_page": True,   # a link of ModTrap's own kind starts ModTrap.exe, so that a page brought back can start it (MT64)
     "console_window": False,   # ModTrap's own console window is shown, minimised; off: it is hidden, its lines being on the page (MT63)
     "agent_on": False,         # Claude Code may use ModTrap's tools: the Chat tab, and the owner's own Claude Code window (MT111)
-    "agent_web": False,        # and may search the web while it answers on the Chat tab (MT111)
+    "agent_web": False,        # and may search the web while it answers on the Chat tab, or carries out a job (MT111)
+    "agent_demaster": False,   # "Demaster Selected" gives the demaster to Claude Code, as a job of its own (MT133)
     "mod_pictures": True,      # a mod's pop-up shows the picture its page opens with, fetched from its site (MT62)
 }
 
@@ -160,6 +161,9 @@ def _open_folder(path: Path) -> None:
     if start is None:
         raise OSError("a folder can be shown this way on Windows only")
     start(str(path))
+
+
+COPIES = "copies.json"                # the profiles ModTrap made as copies, by modlist (MT129)
 
 
 class Api:
@@ -209,6 +213,7 @@ class Api:
         self._home_newer: tuple | None = None   # (the model, the scan and the added mods it was counted for, the count)
         self._crash_page: tuple | None = None   # (its mark, what the Crashes page was told last) (MT122)
         self._chat = None                       # the Chat tab, made when it is first asked for
+        self._missions = None                   # the long jobs Claude is given (MT129), made when first asked for
         self.session: sessions.Session | None = None
         self.log_epoch = 0                     # goes up when the log is replaced: the page then reads it afresh
         self.on_quit: Callable[[], None] | None = None
@@ -386,6 +391,8 @@ class Api:
         log.info("ModTrap is closing; the session is saved")
         if self._chat is not None:
             self._chat.close()
+        if self._missions is not None:
+            self._missions.close()
         self.agent.asks.stop()
         self.save_log()
         self._no_wait.set()
@@ -403,6 +410,8 @@ class Api:
             return "a scan of the modlist"
         if self._chat is not None and self._chat.going:
             return "an answer of Claude's"
+        if self._missions is not None and (self._missions.talk.going or self.agent.works.going()):
+            return "a job of Claude's"
         try:
             work = self.working()
         except Exception:
@@ -426,6 +435,162 @@ class Api:
                 from . import chat
                 self._chat = chat.Chat(self, self.agent)
             return self._chat
+
+    @property
+    def missions(self):
+        with self._lock:
+            if self._missions is None:
+                from . import mission
+                self._missions = mission.Missions(self, self.agent)
+            return self._missions
+
+    def asks_do(self, what: str, body: dict) -> dict:
+        """The owner's answer to what Claude asks, from whatever page is open (MT131)."""
+        if what == "answer":
+            self.agent.asks.answer(body.get("id"), body.get("picked"), body.get("words"))
+        elif what == "allow":
+            self.agent.asks.decide(body.get("id"), body.get("allow"))
+        else:
+            raise Bad("that is not something an ask takes")
+        return {"asks": self.agent.asks.public()}
+
+    # --- a profile made as a copy of the owner's (MT129, DESIGN§80) -------------------------------------------------------------
+
+    def _copies(self) -> dict[str, str]:
+        """{a profile ModTrap made, folded: the one it was made from}, of the open modlist. Kept for the modlist and not for the
+        session: another session on it must know too which profile shares its mods with the owner's own."""
+        try:
+            got = json.loads((paths.home() / COPIES).read_text(encoding="utf-8")).get(sessions.modlist_key(self.folder)) if self.folder else None
+            return {str(k): str(v) for k, v in got.items()} if isinstance(got, dict) else {}
+        except (OSError, ValueError, AttributeError):
+            return {}
+
+    def in_copy(self) -> bool:
+        m = self.model
+        return m is not None and instance.fold(m.instance.profile) in self._copies()
+
+    def copy_profile(self, name: str) -> None:
+        """Copies the open profile under a new name and goes over to the copy, in the same session. MO2 is closed for it."""
+        from . import history, profilecopy
+        m = self._need()
+        if self._busy():
+            raise Bad("something else is going; wait for it to end")
+        if self._locked():
+            raise Bad(self._locked())
+        self.wait_mo2_gone()
+        was, folder, session = m.instance.profile, self.folder, self.session
+        try:
+            got = profilecopy.copy(m.instance, name, self.mo2_closed())
+        except profilecopy.Refused as e:
+            raise Bad(str(e)) from None
+        try:
+            every = json.loads((paths.home() / COPIES).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            every = {}
+        every = every if isinstance(every, dict) else {}
+        every[sessions.modlist_key(folder)] = {**self._copies(), instance.fold(name): was}
+        paths.write_atomic(paths.home() / COPIES, (json.dumps(every, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
+        home = self.store.dir(session.id)
+        history.History(home).add("profile copied", profile=name, was=was, files=len(got["files"]), why="for a large change that leaves the other profile as it is")
+        self.open(folder, name, wait=True, session=session)
+        if self.status != "ready" or self.profile != name:
+            raise Bad("the copy “%s” was made, but it could not be read: %s" % (name, self.message or "choose it at the top of the page"))
+
+    def shared_with(self, mod: str) -> list[str]:
+        """The other profiles that use a mod of a profile ModTrap made as a copy. Such a mod's files are not changed for the copy."""
+        from . import program
+        return program.others(self.model.instance, mod) if self.in_copy() else []
+
+    def _holds_output(self, m, tool: str) -> tuple[list, list[str]]:
+        """Where what this tool made lies now: (the enabled mods, the plugins of its in Overwrite). By the plugins that bear its
+        marks, and by a mod's name that says both the tool and that it is an output."""
+        memo: dict = {}
+        words = [w for t in tools.load() if t["tool"] == tool for w in t.get("executables", []) if "." not in w]
+        mine = [r for r in m.plugins.values() if r.source and any(e.tool == tool for e in adding.generated(m, r, memo))]
+        names = {instance.fold(r.source) for r in mine}
+        return ([x for x in sorted(m.instance.mods, key=lambda x: -x.priority) if x.kind == "mod" and x.enabled and x.folder is not None
+                 and (instance.fold(x.name) in names or "output" in x.name.lower() and any(w in x.name.lower() for w in words))],
+                [r.name for r in mine if r.source == instance.OVERWRITE])
+
+    def own_output(self, title: str) -> str:
+        """A tool that is to run for a copied profile gets a mod of its own for its new files, where what it made so far is another
+        profile's too: a tool writes into the file that is there, wherever that lies, so it would write over what was built for
+        that profile (MT135, WHY§199). The new mod stands right above the shared one, which is off in this profile, and begins
+        with a copy of its plugins, so that they keep their places and stay active. What was done, in words; "" where nothing
+        had to be."""
+        from . import program
+        m = self._need()
+        inst = m.instance
+        exe = next((e for e in inst.executables if e.title == title), None)
+        if exe is None or not self.in_copy():
+            return ""
+        tool, kind = tools.of_executable(exe.title, exe.binary)
+        # One that MO2 keeps an output for, and the patchers and generators ModTrap knows. Not an editor, nor the game.
+        if kind == "editor" or kind == "tool" and not inst.output_mods.get(title):
+            return ""
+        mapped = inst.mod(inst.output_mods.get(title, "")) if inst.output_mods.get(title) else None
+        held, loose = self._holds_output(m, tool)
+        shared = [x for x in dict.fromkeys(([mapped] if mapped is not None and mapped.enabled else []) + held) if program.others(inst, x.name)]
+        was = self._copies()[instance.fold(inst.profile)]
+        if loose:
+            raise Bad("%s, which “%s” made, lies in MO2's Overwrite, which all your profiles share: it would be written over. In MO2, right-click Overwrite and choose “Create Mod…” first" % (", ".join(loose[:3]), title))
+        if mapped is not None and mapped.enabled and not shared:
+            return ""                                           # it has its own
+        if self.changes is None:
+            raise Bad("“%s” would write over what your other profile uses, and this ModTrap may not change the modlist" % title)
+        self.wait_mo2_gone()
+        if self.mo2_closed() is not True:
+            raise Bad("close MO2 first: “%s” needs an output of its own in this profile, so that it does not write over what your profile “%s” uses" % (title, was))
+        had = shared[0] if shared else None
+        rec = self._new_staged("%s.zip" % title, "output", updates=had.name if had is not None else "")
+        root = Path(rec["dir"]) / "files"
+        root.mkdir()
+        plugins: dict[str, Path] = {}
+        for x in shared:                                        # the highest first: its file is the one in force
+            for n in x.plugins:
+                if (x.folder / n).is_file():
+                    plugins.setdefault(instance.fold(n), x.folder / n)
+        for p in plugins.values():
+            shutil.copy2(p, root / p.name)
+        if not plugins:
+            (root / "ModTrap.txt").write_text("The new files of “%s” for the profile “%s” go here. Made by ModTrap.\n" % (title, inst.profile), encoding="utf-8")
+        name = self._free_name("%s - %s" % (had.name if had is not None else title + " output", inst.profile), self._names_taken(rec))
+        rec.update(state="ready", root=str(root), name=name, named=True, meta={}, version="", files=max(1, len(plugins)), kind="folder", already=[])
+        self._save_staged(rec)
+        settings_file = inst.profiles_dir / inst.profile / "settings.ini"
+        before = settings_file.read_bytes() if settings_file.is_file() else None
+        try:
+            program.own_output(inst, title, name, self.mo2_closed(), self.store.dir(self.session.id) / "settings-kept")
+            body = {"mods": [], "staged": [rec["id"]], "before": "" if had is not None else adding.LAST}
+            end = time.monotonic() + 120
+            while self.add(body).get("looking") and time.monotonic() < end:
+                time.sleep(0.1)
+            self.changes.run(body)
+            self._read_through()
+            if len(shared) > 1:
+                self.changes.list_set({"mods": [x.name for x in shared[1:]], "on": False, "sure": True})
+                self._read_through()
+            left = [x.name for x in self._holds_output(self._need(), tool)[0] if program.others(self._need().instance, x.name)]
+            if left:
+                raise Bad("%s is still on here" % ", ".join("“%s”" % n for n in left))
+        except Exception as e:
+            if inst.mod(name) is None and not (inst.mods_dir / name).exists():          # the mod was not made: nothing may point to it
+                if before is not None:
+                    paths.write_atomic(settings_file, before)
+                elif settings_file.is_file():
+                    settings_file.unlink()
+            raise Bad("“%s” could not be given an output of its own, so it was not started: %s" % (title, e if isinstance(e, (Bad, program.Refused)) else logbook.why(e))) from None
+        said = "“%s” writes to “%s” in this profile%s" % (title, name, ": %s %s your other profile's too, and stays as it is" % (", ".join("“%s”" % x.name for x in shared), "is" if len(shared) == 1 else "are") if shared else "")
+        log.info("%s", said)
+        return said
+
+    def _read_through(self, seconds: float = 300.0) -> None:
+        """Waits until the modlist is read again, and what ModTrap looks at beside that has ended."""
+        end = time.monotonic() + seconds
+        while (self.status == "reading" or self.working()) and time.monotonic() < end:
+            time.sleep(0.1)
+        if self.status != "ready":
+            raise Bad("the modlist could not be read again")
 
     def agent_call(self, body: dict, gone: Callable[[], bool] | None = None) -> dict:
         return self.agent.call(body, gone)
@@ -1475,6 +1640,16 @@ class Api:
         title = body.get("title")
         if not isinstance(title, str) or not title or len(title) > 300:
             raise Bad("which tool to start did not arrive")
+        if self.in_copy():                          # what a tool writes here must not be the other profile's (MT135)
+            if self._busy():
+                raise Bad("something else is going; wait for it to end")
+            if self.unsettled():
+                raise Bad(self.unsettled() + "; try again in a moment")
+            if self._locked():
+                raise Bad(self._locked())
+            if self.own_output(title):
+                self._read_through()
+                m = self._need()
         with self._lock:
             if self._busy():
                 raise Bad("something else is going; wait for it to end")
@@ -1913,6 +2088,7 @@ class Api:
             about = savelog.describe()
             about["session"] = {"name": s.name, "status": s.status, "created": s.created, "profile": s.profile}
             about["changes_allowed"] = self.changes is not None
+            about["copied_profiles"] = self._copies()
             profile_dir = None
             if m is not None:
                 inst = m.instance
@@ -1975,9 +2151,9 @@ class Api:
         out = {"events": events[::-1][:2000], "total": len(events), "jobs": [], "can_change": self.changes is not None}
         if self.changes is not None:                    # the jobs themselves, standing or not (WHY§67)
             out["jobs"] = ([dict(j, what="demaster") for j in self.changes.demaster_jobs()] +
-                           [dict(j, what="add") for j in self.changes.jobs()])
+                           [dict(j, what="add") for j in self.changes.jobs() if not self.changes.elsewhere(self.changes._jobs_dir() / j["job"])])
             out["jobs"].sort(key=lambda j: j.get("when", ""), reverse=True)
-            out["list_jobs"] = self.changes.list_jobs()      # every change made on the Modlist page, each with its Revert (MT66)
+            out["list_jobs"] = [j for j in self.changes.list_jobs() if not self.changes.elsewhere(self.changes._jobs_dir() / j["job"])]      # every change made on the Modlist page, each with its Revert (MT66)
         return out
 
     def home(self) -> dict:
@@ -3249,7 +3425,9 @@ class Api:
         out["log_epoch"] = self.log_epoch
         out["working"] = self.working()
         # Without the count of what was written: the Chat tab asks for that itself, and every word would else be news here.
-        out["chat"] = {"on": self.agent.on(), "going": self._chat is not None and self._chat.going, "waiting": self.agent.asks.waiting()}
+        out["chat"] = {"on": self.agent.on(), "going": self._chat is not None and self._chat.going, "waiting": self.agent.asks.waiting("chat")}
+        out["mission"] = self.mission_brief()
+        out["asks"] = self.agent.asks.brief()
         every = self.store.all()
         live = [x for x in every if x.status != sessions.FINISHED]
         done = [x for x in every if x.status == sessions.FINISHED][-10:]
@@ -3278,6 +3456,14 @@ class Api:
                 "scan": self.listscan_brief(m),
             })
         return out
+
+    def mission_brief(self) -> dict:
+        """The long job in hand, for the round: read from the session's folder the first time, where there could be one."""
+        if self._missions is None:
+            if self.session is None or not (self.store.dir(self.session.id) / "missions").is_dir():
+                return {"rev": 0, "state": "", "kind": "", "title": "", "stage": "", "press": 0}
+        self.missions.follow()
+        return self.missions.brief()
 
     def mo2_message_closed(self, image: str = "") -> None:
         """MO2's own log, as it stands when ModTrap has closed the message MO2 stops at after a run (MT92, MO01§18).
@@ -3446,6 +3632,8 @@ class Api:
             self.agent.asks.stop()
             if self._chat is not None:
                 self._chat.stop()
+            if self._missions is not None:
+                self._missions.pause("Claude Code was switched off.")
         return now
 
     def tools_made(self) -> dict:
@@ -3626,6 +3814,14 @@ class Api:
             except ValueError:
                 after = 0
             return 200, self.chat.public(after)
+        if path == "/api/mission":
+            try:
+                after = int(query.get("after", "0"))
+            except ValueError:
+                after = 0
+            return 200, self.missions.public(after)
+        if path == "/api/asks":
+            return 200, {"asks": self.agent.asks.public()}
         if path == "/api/log":
             try:
                 after = int(query.get("after", "0"))
@@ -3659,6 +3855,12 @@ class Api:
         if path.startswith("/api/chat/"):
             answer, after = self.chat.do(path[len("/api/chat/"):], body)
             return 200, answer, after
+        if path == "/api/mission/fetch":
+            return 200, self.agent.getting.pressed(str(body.get("id") or "")), None
+        if path.startswith("/api/mission/"):
+            return 200, self.missions.act(path[len("/api/mission/"):], body), None
+        if path.startswith("/api/asks/"):
+            return 200, self.asks_do(path[len("/api/asks/"):], body), None
         if path.startswith("/api/updates/"):
             return 200, self.updates_do(path[len("/api/updates/"):], body), None
         if path.startswith("/api/updater/") or path == "/api/downloads/folder":

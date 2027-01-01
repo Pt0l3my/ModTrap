@@ -156,6 +156,17 @@ class Saving(unittest.TestCase):
         p.write_bytes(body)
         return read_back(p)
 
+    def test_a_job_of_claudes_goes_along_without_what_was_said_in_it(self) -> None:
+        """MT129."""
+        home = self.api.store.dir(self.api.session.id) / "missions" / "20270101-000000-ab"
+        home.mkdir(parents=True)
+        (home / "mission.json").write_text(json.dumps({"state": "done", "report": [{"text": "written to %s/x.ini" % self.tmp.name}]}), encoding="utf-8")
+        (home / "talk.json").write_text("{}", encoding="utf-8")
+        self.assertEqual(self.packed()["state"], "ready")
+        files = self.download()
+        self.assertEqual([n for n in files if n.startswith("missions/")], ["missions/20270101-000000-ab/mission.json"])
+        self.assertNotIn(self.tmp.name.encode(), files["missions/20270101-000000-ab/mission.json"])
+
     def test_the_session_is_packed_cleaned_and_downloaded_once(self) -> None:
         self.api.post("/api/dryrun/start", {"mods": ["Bramble"]})
         self.api.job.join(20)

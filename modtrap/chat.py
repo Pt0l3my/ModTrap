@@ -99,11 +99,11 @@ def work_folder() -> Path:
     return own
 
 
-def bridge(in_chat: bool = False) -> dict:
-    """The bridge as Claude Code is told to start it."""
+def bridge(talk: str = "") -> dict:
+    """The bridge as Claude Code is told to start it; `talk` names the conversation of ModTrap's own it is for."""
     env = {"PYTHONPATH": str(version.ROOT.parent), "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1"}
-    if in_chat:
-        env[mcp.IN_CHAT] = "1"
+    if talk:
+        env[mcp.IN_CHAT] = talk
     if os.environ.get("MODTRAP_HOME"):
         env["MODTRAP_HOME"] = os.environ["MODTRAP_HOME"]
     # The Python without a console (pythonw) is not sure to have an input and an output: its sister is taken.
@@ -121,6 +121,8 @@ def terminal_command() -> str:
 
 
 class Chat:
+    NAME = "chat"                                   # which conversation this is, for the tools it calls (agent.py)
+
     def __init__(self, api, agent: agent_mod.Agent) -> None:
         self.api, self.agent = api, agent
         self._lock = threading.RLock()
@@ -160,6 +162,13 @@ class Chat:
         with self._lock:
             self.rev += 1
             row.update(what, rev=self.rev)
+
+    def instructions(self) -> str:
+        """What Claude is told before the first message."""
+        return agentdefs.CHAT
+
+    def ended(self, turn: "_Turn", why: str) -> None:
+        """An answer has ended: `why` says what went wrong, "" for nothing. Nothing waits on it here."""
 
     def _file(self) -> Path | None:
         return self.api.store.dir(self._for) / FILE if self._for else None
@@ -207,7 +216,7 @@ class Chat:
     def brief(self) -> dict:
         """What the page's round is told: whether something is going, and what waits for the owner."""
         with self._lock:
-            return {"on": self.agent.on(), "going": self.going, "waiting": self.agent.asks.waiting(), "rev": self.rev, "epoch": self.epoch}
+            return {"on": self.agent.on(), "going": self.going, "waiting": self.agent.asks.waiting("chat"), "rev": self.rev, "epoch": self.epoch}
 
     def public(self, after: int = 0) -> dict:
         self._follow()
@@ -215,7 +224,7 @@ class Chat:
         cmd, why = self.found() if on else ([], "")
         with self._lock:
             out = {**self.brief(), "rows": [r for r in self.rows if r["rev"] > after], "model": self.model, "models": list(MODELS), "web": bool(self.api.settings().get("agent_web")),
-                   "ready": bool(cmd), "why": why, "asks": self.agent.asks.public(), "modlist": self.api.status == "ready", "talking": bool(self.sid)}
+                   "ready": bool(cmd), "why": why, "asks": [r for r in self.agent.asks.public() if r["talk"] != "mission"], "modlist": self.api.status == "ready", "talking": bool(self.sid)}
         try:
             out["workshop"] = self.agent.workshop.public()
         except OSError:
@@ -394,8 +403,10 @@ class Chat:
         if not cmd:
             raise Bad(why)
         web = bool(self.api.settings().get("agent_web"))
-        paths.write_atomic(folder / "bridge.json", (json.dumps({"mcpServers": {agentdefs.SERVER: bridge(True)}}, indent=1) + "\n").encode("utf-8"))
-        paths.write_atomic(folder / "instructions.md", agentdefs.CHAT.encode("utf-8"))
+        folder = folder if self.NAME == "chat" else folder / self.NAME
+        folder.mkdir(parents=True, exist_ok=True)
+        paths.write_atomic(folder / "bridge.json", (json.dumps({"mcpServers": {agentdefs.SERVER: bridge(self.NAME)}}, indent=1) + "\n").encode("utf-8"))
+        paths.write_atomic(folder / "instructions.md", self.instructions().encode("utf-8"))
         out = [*cmd, "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--mcp-config", str(folder / "bridge.json"), "--strict-mcp-config",
                "--tools", "WebSearch" if web else "", "--allowedTools", "mcp__%s__*" % agentdefs.SERVER + (",WebSearch" if web else ""), "--permission-mode", "dontAsk",
                "--disable-slash-commands", "--setting-sources", "user", "--system-prompt-file", str(folder / "instructions.md")]
@@ -405,7 +416,9 @@ class Chat:
             out += ["--resume", self.sid]
         return out
 
-    def send(self, text: object, names: object = None) -> None:
+    def send(self, text: object, names: object = None, shown: str | None = None) -> None:
+        """One message to Claude. `shown` is for a message ModTrap itself sends: what stands in the conversation for it, or
+        "" for nothing."""
         files = self._given(names)
         if not isinstance(text, str) or not text.strip() and not files:
             raise Bad("write something first")
@@ -430,7 +443,10 @@ class Chat:
             text = text.strip()
             clean = self.agent.clean()
             sent = clean.text(text)
-            self._add("you", text, **({"sent": sent} if sent != text else {}), **({"files": files} if files else {}))
+            if shown is None:
+                self._add("you", text, **({"sent": sent} if sent != text else {}), **({"files": files} if files else {}))
+            elif shown:
+                self._add("note", shown)
             if files:
                 sent = (sent + "\n\n" + clean.text(self._told_of(files))).strip()
         log.info("a message was handed to Claude Code (%d characters%s)", len(text), ", %d file(s) with it" % len(files) if files else "")
@@ -483,22 +499,28 @@ class Chat:
                     f.close()
                 except OSError:
                     pass
-        self.agent.asks.stop() if self._stopped else None
+        self.agent.asks.stop(self.NAME) if self._stopped else None
         turn.close()
+        why = "stopped" if self._stopped else ""
         if self._stopped:
             self._add("note", "Stopped.")
         elif not turn.ended or turn.failed:
             said = " ".join(x for x in [turn.failed if turn.failed != "error_during_execution" or not errors else "", *errors[-3:]] if x) or "it ended with code %s and said nothing" % code
             if self.sid and "no conversation found" in said.lower():
                 self.sid = ""
-                self._add("note", "Claude Code no longer has the earlier part of this conversation. Send your message again: it begins anew.", bad=True)
+                why = "Claude Code no longer has the earlier part of this conversation. Send your message again: it begins anew."
             else:
-                self._add("note", LOGIN if turn.refused or _login(said) else "Claude Code could not answer: %s" % self.agent.clean().text(said)[:500], bad=True)
+                why = LOGIN if turn.refused or _login(said) else "Claude Code could not answer: %s" % self.agent.clean().text(said)[:500]
+            self._add("note", why, bad=True)
             log.warn("Claude Code gave no answer (code %s)", code)
         self._keep()                                        # before it is called done: whoever sees that finds it kept
         with self._lock:
             self.proc, self.going = None, False
             self.rev += 1
+        try:
+            self.ended(turn, why)
+        except Exception as e:
+            log.error("what follows an answer failed: %s", logbook.why(e))
 
     def _end(self, proc: subprocess.Popen) -> None:
         """Ends the Claude Code this chat started, and what that started (the bridge); nothing else."""
@@ -521,7 +543,7 @@ class Chat:
         with self._lock:
             proc = self.proc
             self._stopped = self.going
-        self.agent.asks.stop()
+        self.agent.asks.stop(self.NAME)
         if proc is not None:
             threading.Thread(target=self._end, args=(proc,), name="chat-end", daemon=True).start()
 
@@ -529,7 +551,7 @@ class Chat:
         """ModTrap closes: the answer that is going ends with it."""
         with self._lock:
             proc, self._stopped = self.proc, True
-        self.agent.asks.stop()
+        self.agent.asks.stop(self.NAME)
         if proc is not None:
             self._end(proc)
 
@@ -609,8 +631,13 @@ class _Turn:
         short = name.rsplit("__", 1)[-1]
         known = agentdefs.BY_NAME.get(short)
         given = b.get("input") if isinstance(b.get("input"), dict) else {}
+        words = agentdefs.said(known, given.get("do")) if known else "searched the web" if name == "WebSearch" else name
+        if (short, given.get("do")) in agentdefs.SAID:        # the words say it already
+            given = {k: v for k, v in given.items() if k != "do"}
+        if short in ("mission", "ask_owner"):                 # the page shows these themselves
+            given = {}
         some = ", ".join("%s: %s" % (k, (", ".join(map(str, v)) if isinstance(v, list) else str(v)).replace("\n", " ")[:80]) for k, v in given.items() if k not in ("old", "new", "why", "cause", "fix", "note") and not (k == "text" and short == "make_files") and v not in ("", None))
-        self.tools[str(b.get("id"))] = self.chat._add("tool", "", tool=agentdefs.said(known, given.get("do")) if known else "searched the web" if name == "WebSearch" else name, given=some[:240], going=True)
+        self.tools[str(b.get("id"))] = self.chat._add("tool", "", tool=words, given=some[:240], going=True)
 
     def close(self) -> None:
         if self.text is not None:

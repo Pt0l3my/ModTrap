@@ -772,7 +772,8 @@ def make_files(a, args: dict) -> object:
         raise ToolError("there is no file “%s” here yet: write, copy or pack it first" % wanted[rows.index(None)][:80])
     note = a.clean().text(args.get("note", "").strip())[:400]
     journal.info("Claude Code shared %s", ", ".join("“%s”" % r["name"] for r in rows))
-    if a.api.chat.share(rows, note):
+    talk = a.api.missions.talk if getattr(a.here, "talk", "") == "mission" else a.api.chat
+    if talk.share(rows, note):
         return "Shown in the chat, with a button to save each."
     return "Listed for the owner in ModTrap, on the Chat tab under “Files Claude made”, with a button to save each."
 
@@ -790,14 +791,23 @@ def _ready(api) -> str:
     return "The modlist was read again: %d problem(s) with masters%s." % (len(m.issues), " (%s)" % "; ".join("%s needs %s" % (i.plugin, i.master) for i in m.issues[:5]) if m.issues else "")
 
 
-def _asked(a, title: str, lines: list[str], warnings: list[dict], args: dict, button: str, do, lists: bool = True) -> str:
-    """Shows the ask, waits, and does it when allowed. Exactly what was shown is done, or nothing."""
-    row = a.asks.ask(title, lines, warnings, a.clean().text(args["why"].strip())[:400], button, lists, getattr(a.here, "gone", None))
-    if row["state"] != "allowed":
-        raise ToolError({"refused": "The owner refused. Nothing was done; do not ask for the same again.", "late": "Nobody answered within %d minutes, so nothing was done." % (a.asks.wait // 60),
-                         "stopped": "It was stopped before an answer. Nothing was done.", "left": "The call was given up before an answer. Nothing was done."}[row["state"]])
+def _asked(a, title: str, lines: list[str], warnings: list[dict], args: dict, button: str, do, lists: bool = True, covered: bool = False) -> str:
+    """Shows the ask, waits, and does it when allowed. Exactly what was shown is done, or nothing. `covered`: the owner approved
+    it with the plan of a job (MT129), so it is not asked again; what would break something is not done on that word."""
+    from . import agentwork
+    if covered:
+        bad = [w["text"] for w in warnings if w["level"] == "bad"]
+        if bad:
+            raise ToolError("not done: %s. What others depend on is taken out with the demaster tool first" % " ".join(bad)[:1500])
+        if lists:
+            agentwork._closed(a, args, "Changing the lists")
+        with a.acting:
+            agentwork.still(a)
+            return "Done, as the owner approved it. " + do()
+    row = agentwork._may(a, False, title, lines, args, button, warnings, lists)
     with a.acting:
         try:
+            agentwork.still(a)
             said = do()
         except Exception as e:
             a.asks.done(row, "failed", str(e) if isinstance(e, (ToolError, agent_mod.Bad)) else logbook.why(e))
@@ -806,7 +816,11 @@ def _asked(a, title: str, lines: list[str], warnings: list[dict], args: dict, bu
         return "Allowed and done. " + said
 
 
-def _list_change(a, path: str, body: dict, args: dict, button: str, show) -> str:
+def _covered(a, do: str, names: list[str]) -> bool:
+    return getattr(a.here, "talk", "") == "mission" and a.api.missions.covers(do, names, "mission")
+
+
+def _list_change(a, path: str, body: dict, args: dict, button: str, show, covered: bool = False) -> str:
     """A change of MO2's lists through the page's own endpoint. It is looked at first, so what cannot be done is refused
     before the owner is asked; `show(plan)` gives the ask's title and lines, or None where there is nothing to do;
     and what is done at the Allow is that very plan, or nothing (changes.Changes._as_shown)."""
@@ -824,7 +838,7 @@ def _list_change(a, path: str, body: dict, args: dict, button: str, show) -> str
         if path == "/api/list/undo" and got.get("notes"):
             said.append("Not turned back: %s." % "; ".join(got["notes"]))
         return " ".join(said + [_ready(api)])
-    return _asked(a, shown[0], shown[1], plan.get("warnings", []), args, button, go)
+    return _asked(a, shown[0], shown[1], plan.get("warnings", []), args, button, go, True, covered)
 
 
 def _some(names: list[str], n: int = 4) -> str:
@@ -875,7 +889,7 @@ def ask_to_do(a, args: dict) -> str:
         word = "Enable" if on else "Disable"
         return _list_change(a, "/api/list/set", {"mods": names, "on": on}, args, "Allow: %s" % word.lower(), lambda p: (
             "%s %s" % (word, _some([x["name"] for x in p["mods"]])),
-            ["%s “%s” (priority %d)" % (word, x["name"], x["priority"]) for x in p["mods"]] + ["%s: %s, %s" % (x["name"], x["how"], x["why"]) for x in p["plugins"]] + p["notes"]) if p["mods"] else None)
+            ["%s “%s” (priority %d)" % (word, x["name"], x["priority"]) for x in p["mods"]] + ["%s: %s, %s" % (x["name"], x["how"], x["why"]) for x in p["plugins"]] + p["notes"]) if p["mods"] else None, _covered(a, "add" if on else "remove", names))
     if do == "move_mods":
         inst, before = m.instance, args.get("before")
         if before is None:
@@ -892,14 +906,14 @@ def ask_to_do(a, args: dict) -> str:
         return _list_change(a, "/api/list/move", {"mods": names, "before": to.name if to else ""}, args, "Allow: move", lambda p: (
             "Move %s %s" % (_some([bare(x["name"]) for x in p["mods"]]), place),
             ["“%s”: from priority %d to %d" % (bare(x["name"]), x["priority"], x["to"]) for x in p["mods"]]
-            + (["Among themselves they keep the order they have now."] if len(p["mods"]) > 1 else []) + ["Which mod's files win can change with this."]))
+            + (["Among themselves they keep the order they have now."] if len(p["mods"]) > 1 else []) + ["Which mod's files win can change with this."]), _covered(a, "add", names))
     names, on = args.get("plugins", []), do == "activate_plugins"
     wrong = next((n for n in names if m.row(n) is None), None)
     if not names or wrong is not None:
         raise ToolError("name plugins of this profile" + ("; there is no “%s”%s" % (wrong, _near(wrong, [x.name for x in m.plugins.values()])) if wrong is not None else ""))
     word = "Activate" if on else "Deactivate"
     return _list_change(a, "/api/list/plugins/set", {"plugins": names, "on": on}, args, "Allow: %s" % word.lower(), lambda p: (
-        "%s %s" % (word, _some([x["name"] for x in p["plugins"]])), ["%s %s, of “%s”" % (word, x["name"], x["mod"] or "no mod") for x in p["plugins"]]) if p["plugins"] else None)
+        "%s %s" % (word, _some([x["name"] for x in p["plugins"]])), ["%s %s, of “%s”" % (word, x["name"], x["mod"] or "no mod") for x in p["plugins"]]) if p["plugins"] else None, _covered(a, "add" if on else "remove", [m.row(n).source or "" for n in names]))
 
 
 # --- ModTrap's own code ------------------------------------------------------------------------------------------------

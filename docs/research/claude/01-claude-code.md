@@ -51,3 +51,14 @@
   picture, then the body, which begins with its form version and the plugins: a count of one byte and their names, and
   from form version 78 on the light plugins, with a count of two bytes.
 - Tried on invented saves in each packing only, not on a real one.
+
+## 7. Long calls and long conversations (2027-01-01)
+
+Read in Claude Code's documentation on 2027-01-01; not tried with a real one.
+
+- **FACT (documentation).** A tool of a local MCP server that sends nothing is given up after 30 minutes. In `-p` runs a call is not moved
+  to the background: Claude waits for it.
+- **FACT (documentation).** A conversation that grows too long is summed up by itself and goes on, in `-p` runs too.
+- **FACT (documentation).** An answer of a tool over 25,000 tokens is refused, and a text over 50,000 characters is put into a file that
+  Claude would have to open. ModTrap cuts its answers at 45,000 characters.
+- **SO:** no call of ModTrap's waits longer than 25 minutes, and the bridge gives up after 28.

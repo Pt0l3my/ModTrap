@@ -6,6 +6,7 @@
 const PAGE_LEAD = {
   home: "Your modlist at a glance. What needs you comes first.",
   chat: "Ask your own Claude Code about this modlist, its crashes, or ModTrap.",
+  mission: "Longer work Claude carries out with you: a plan you approve, its progress, and a report.",
   guide: "Every function in pictures and steps. What you press here goes there and shows it.",
   mods: "Tick to enable or disable · drag a row to move it · right-click for more",
   plugins: "Tick to activate or deactivate · drag a row to move it, onto a group's line to put it in that group · Ctrl- or Shift-click picks several · right-click for groups · ⚠ on a row: press for what it stands for",
@@ -139,6 +140,10 @@ function homeCards() {
   const upYours = runs.filter((r) => r.state === "yours" && !r.handed), upGoing = runs.filter((r) => r.state === "going");
   if (upYours.length) card("yours", plural(upYours.length, "update") + (upYours.length === 1 ? " waits" : " wait") + " for you", upYours.slice(0, 3).map((r) => r.mod).join(", "), go("updater", "Open the Updater tool"));
   else if (upGoing.length) card("going", plural(upGoing.length, "update") + " going on", upGoing.slice(0, 3).map((r) => r.mod).join(", "), go("updater", "Watch it"));
+  const mi = s.mission || {};
+  if (mi.state === "working") card("going", "Claude is at work: " + mi.title, mi.stage, go("mission", "Watch it"));
+  else if (mi.state === "yours") card("yours", "Claude waits for you: " + mi.title, mi.press ? plural(mi.press, "download") + " for you to press." : "A question, or its plan.", go("mission", "Answer it"));
+  else if (mi.state === "paused") card("yours", "Claude's job stands still: " + mi.title, mi.stage, go("mission", "Go on with it"));
   if ((s.chat || {}).waiting) card("yours", "Claude asks for your Allow", "Nothing is done before you answer.", go("chat", "See what it asks"));
 
   // Crashes, updates, the last change.
@@ -164,7 +169,7 @@ function homeCards() {
   else if (m && m.state === "open") card("info", "MO2 is open", "ModTrap reads, and changes nothing in MO2's lists until MO2 is closed.", { label: "Close MO2…", run: toggleMo2 });
   return out.sort((a, b) => HOME_ORDER.indexOf(a.level) - HOME_ORDER.indexOf(b.level));
 }
-const HOME_BEGIN = [["guide", "Read the User guide", "Every function in pictures and steps"], ["pick", "Take a mod out", "Its dependants are demastered"], ["add", "Install a mod", "Or drop its archive on this page"], ["updates", "Update mods", "What Nexus and GitHub have newer"], ["chat", "Ask Claude Code", "About a crash, a mod, or ModTrap"]];
+const HOME_BEGIN = [["guide", "Read the User guide", "Every function in pictures and steps"], ["pick", "Take a mod out", "Its dependants are demastered"], ["add", "Install a mod", "Or drop its archive on this page"], ["updates", "Update mods", "What Nexus and GitHub have newer"], ["mission", "Make it a modlist for AI gameplay", "Claude plans it with you, in a copy"], ["chat", "Ask Claude Code", "About a crash, a mod, or ModTrap"]];
 function renderHome() {
   const s = state.brief;
   if (!s || s.mods === undefined) return;

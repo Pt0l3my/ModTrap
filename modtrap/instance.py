@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import os
 import re
-import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -75,11 +74,22 @@ def ini_value(raw: str) -> str:
     return _ESCAPE.sub(sub, v)
 
 
+def ini_lines(raw: bytes) -> list[str]:
+    """A settings file's lines with their ends, one byte to a character, so that nothing is re-coded when they are written
+    again. Split at line ends only: str.splitlines also splits at 0x85, which is half of a letter in UTF-8."""
+    return [x.decode("latin-1") for x in re.findall(rb"[^\n]*\n|[^\n]+", raw)]
+
+
+def ini_key(text: str) -> str:
+    """A key as Qt's settings files write it: %XX for a character up to 255, %UXXXX for one beyond."""
+    return re.sub(r"%(?:U([0-9A-Fa-f]{4})|([0-9A-Fa-f]{2}))", lambda m: chr(int(m.group(1) or m.group(2), 16)), text)
+
+
 def parse_ini(text: str) -> dict[str, dict[str, str]]:
     """Sections to keys to values. Keys keep their case; a key of an array reads "1\\title"."""
     out: dict[str, dict[str, str]] = {}
     section = out.setdefault("", {})
-    for line in text.splitlines():
+    for line in text.split("\n"):
         line = line.strip()
         if not line or line[0] in ";#":
             continue
@@ -331,7 +341,7 @@ def load(root: Path | str, profile: str | None = None) -> Instance:
         section = parse_ini(_decode(_read_bytes(st_path))).get("custom_overwrites", {})
         for key, value in section.items():
             if value:
-                output_mods[urllib.parse.unquote(key)] = value
+                output_mods[ini_key(key)] = value
 
     return Instance(root=root, mods_dir=mods_dir, profiles_dir=profiles_dir, overwrite_dir=overwrite_dir,
                     game_dir=game_dir, game_name=game_name, profile=chosen, profiles=profiles,

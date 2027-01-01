@@ -678,3 +678,56 @@ Read in the public source of Tailor, an outfit and wig manager that works inside
 - **FACT (its build file `xmake.lua`, and `README.md:264`).** The program is `Tailor.dll`.
 - NOT READ: what Tailor does with the number of an outfit that is no longer in `outfits.json` where
   `assignments.json` or `library.json` still names it. So ModTrap takes no whole outfit out of the file.
+
+## 34. Nexus's public service: searching, a page's needs, and the sites of tools (2027-01-01)
+
+Asked of the live service on 2027-01-01 by a helper session of this work, without a key. Supplements §29.
+
+- **FACT (asked).** `mods(filter, sort, count, offset) { totalCount nodes {…} }` searches. At most 80 come at once, whatever is asked for. In
+  the filter: `nameStemmed` with `MATCHES` finds whole words of the name, in any order and any form; `name` with `WILDCARD` finds parts of words
+  (without a star); `description` with `MATCHES` looks through the page's text; `categoryName` and `tag` want the exact words, capitals too;
+  `updatedAt` and `createdAt` are compared with seconds since 1970, given as a text; `adultContent` with `false` leaves adult pages out.
+- **FACT (asked).** `mod(modId, gameId)` has `modRequirements`: mods of Nexus and other addresses, the game's expansions, and the mods that need
+  this one (`modsRequiringThisMod`). **An empty list does not say that nothing is needed**: authors often write it in the page's text only.
+- **FACT (asked).** In `modFiles`, `primary` is 1 for the file the page itself puts first. `description` and `changelogText` come with it.
+- **FACT (asked).** Tools that serve several games (LOOT, Bethini Pie) have their pages under the game `site`, which has a number of its own.
+- **FACT (asked).** A page's text comes with Nexus's own markup, `<br />`, and marks written as entities, some of them twice over.
+- **FACT (asked).** A file's `uri` can be a place in Nexus's store, without the file's name (§31), and `sizeInBytes` is a text. In the needs of a mod its
+  number is a text too, and "0" for something that is not at Nexus. What authors write beside a need is free: "Required" can stand beside each of two
+  mods of which one is enough, or hold only for one kind of game.
+- **FACT (asked).** The very questions ModTrap 0.3.117 sends were run once each on the same day, and each was answered without an error.
+
+## 35. The plugin hub of SkyrimNet (2027-01-01)
+
+Read in the public repository `FatelessAI/SkyrimNet-Plugins` at `36726f2a`. Its licence lets a player install the plugins for their own
+game; it gives no leave to pass them on. ModTrap reads the index live and ships nothing of it.
+
+- **FACT (`index.json`).** One file lists every plugin: 319 on that day. Fields used: `plugin_id`, `type`, `title`, `tagline`, `author`, `tags`, `nsfw`,
+  `version`, `min_skyrimnet_version`, `last_updated`, `mods` (the plugin files it is made for, each `required` or not), `stats`, `external_url`, `curated`,
+  `hidden`.
+- **FACT.** 236 were of the type `bundle`: installed in the game, from SkyrimNet's own page (Content Library). 83 were `listing`: mods of their own, 57 at
+  GitHub, 25 at Nexus, one elsewhere.
+- **FACT.** Packs of written characters ("bios") name the plugin file of the mod whose people they are for, in `mods`.
+
+## 36. What SkyrimNet does, and needs (2027-01-01)
+
+Read in `MinLL/SkyrimNet-GamePlugin` at `20c5bee1` and on its page at Nexus (number 198346, version 1.4.2).
+
+- **FACT (its page).** It needs the script extender, Address Library, Papyrus Extender, PapyrusUtil, powerofthree's Tweaks, a host for pages in
+  the game (Prisma UI with Media Keys Fix, or Magelight UI) and Microsoft's Visual C++ runtime.
+- **FACT (its documentation).** It covers talk, memory, thoughts, scenes begun by a game master, actions of characters (combat, following,
+  movement, items, economy, magic, expression, relationships, intimacy, the world), triggers and vision. From its beta 25 on, trading windows,
+  rooms at an inn and the plain commands to a follower go through the game's own dialogue.
+- **FACT (its documentation).** Its settings, the key for a language model and its Content Library are on a page it serves while the game runs.
+
+## 37. Tools of the day, for a modlist of 2027 (2027-01-01)
+
+From their own pages at Nexus and GitHub on that day; none was run. The list Claude reads is `modtrap/data/aiplay.json`, which carries the date.
+
+- **FACT (their pages).** Skyrim Nanite (204993), version 0.4.3, calls itself an early beta: a script extender plugin without a program, which builds its
+  store at the first start of the game, works beside DynDOLOD's output or without it, and advises 20 GB of free space. EasyLod - Lodlite (203500)
+  calls itself a replacement of TexGen, DynDOLOD and xLODGen.
+- **FACT (their pages).** DynDOLOD 3 (68518) with its Resources SE 3 (52897) is for the game as it is now; the page of DynDOLOD 2 (32382) says that it
+  is not for 1.6.1130 and later.
+- **FACT (its page).** Pandora (133232) takes the place of Nemesis (60033) and FNIS. Synthesis and Wrye Bash are at GitHub.
+- SO: no tool is called the best in ModTrap's code. The guide names what there is, what each costs, and that today's pages go before it.

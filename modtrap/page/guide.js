@@ -14,6 +14,7 @@ const GUIDE_PLACES = {
   chatAsks: ["chat", ".chat-ask", "Nothing waits for your answer now. What Claude asks for shows above the box you write in."], chatSide: ["chat", "#chat-side"],
   chatFiles: ["chat", ".chat-files, #chat-side details:has(.chat-file)", "Claude has made no file for this modlist yet: ask it for one."],
   chatModel: ["chat", "#chat-model-box", "Switch Claude Code on first: step 4."],
+  jobs: ["mission", "#ai-start, #ai-now"], jobPlan: ["mission", "#ai-plan, #ai-start", "No plan is there yet: begin a job first."], jobStop: ["mission", "#ai-pause, #ai-on, #ai-new, #ai-start"], withClaude: ["selection", "#demaster-ai"],
   mods: ["mods", "#mods-table"], modsSearch: ["mods", "#mods-search"], modsUndo: ["mods", "#list-undo", "There is nothing to undo now. The button comes with your first change."], modsOrder: ["mods", "#mods-order"],
   plugins: ["plugins", "#plugins-table"], split: ["split", "#split-bar"], healthPage: ["health", "#health"],
   crashes: ["crashes", "#crash-list"], crash: ["crashes", "#crash-detail .actions", "No crash is chosen: either none is there, or no crash logger is installed."],
@@ -193,6 +194,7 @@ const guideTalked = () => !!(chat.d && chat.d.talking);
 // --- the guides ---------------------------------------------------------------------------------------------------------------
 const GUIDE_WHAT = [
   ["chat", "chat", "Chat with Claude Code", "Install it, sign in, switch it on, and ask"],
+  ["ai", "mission", "AI gameplay with Claude", "Make the modlist one for SkyrimNet, step by step"],
   ["demaster", "pick", "Take a mod out", "And have nothing miss it as a master"],
   ["install", "add", "Install mods", "One, many at once, or from another modlist"],
   ["update", "updates", "Update mods", "Find what is newer, and put it in place"],
@@ -272,13 +274,47 @@ const GUIDES = [
       { title: "What leaves your PC", rows: [
         ["Goes to Anthropic", "What you write and what Claude reads for it: names of mods and plugins, what plugins hold, lines of logs and settings files."],
         ["Is taken out first", "Your folders' paths, your Windows name, this PC's name, e-mail and internet addresses, keys and passwords. Rules do this, and they catch the usual forms, not every form there could be."],
-        ["What it cannot do", "Open files by itself, run commands, or go on the web, but for a web search if you tick it. Here it has ModTrap's tools and no other."]] },
+        ["What it cannot do", "Open files by itself or run commands. On the web it can look mods up through ModTrap once you allowed it, and search if you tick it. Here it has ModTrap's tools and no other."]] },
       { title: "If something stops", stops: [
         ["“Claude Code was not found”", "Do step 2, then press {Look again} on Chat. If you installed it in another way than above, quit ModTrap and start it again, so that it sees the new program."],
         ["“Claude Code is not signed in on this PC”", "Do step 3 again. A sign-in runs out after some time."],
         ["“Anthropic did not answer”", "It tries again by itself. Is the PC online? If your plan's limit is reached, the answer says so: wait until it is given anew."],
         ["Allow is grey", "MO2 is open on this modlist. Close it first: [show me](mo2)."],
         ["Claude “could not reach ModTrap's tools”", "Send the message again. If it stays so, quit ModTrap, start it again, and try once more."]] }] },
+
+  { id: "ai", name: "AI gameplay with Claude", title: "AI gameplay with Claude (AI jobs)",
+    text: "With SkyrimNet and its plugins, the people of Skyrim talk, feel, remember and act by an AI. Most modlists are made for scripted play instead, and mods that script what people say and do get in the AI's way. On AI jobs, Claude turns your modlist into one for AI gameplay: it plans with you, and ModTrap carries out what you ticked. The demaster can be given to Claude there too.",
+    picture: { top: 36, high: 176, says: "Claude looks through the modlist, you approve its plan, mods go and come, tools run, and a report ends it",
+      boxes: [[20, 52, 150, 70, "main", "Claude looks", ["what scripts", "the people?"], ["2"]], [205, 52, 150, 70, "game", "You tick", ["the plan: what", "goes, what comes"], ["4", "3"]], [390, 52, 150, 70, "main", "Mods go and come", ["demastered out,", "installed in"], ["5"]], [575, 52, 170, 70, "main", "Tools and a check", ["what has to be", "built again"], ["6"]], [780, 52, 160, 70, "game", "The report", ["and what is", "yours to do"], ["7"]]],
+      lines: [[[[170, 87], [205, 87]], "main"], [[[355, 87], [390, 87]], "main"], [[[540, 87], [575, 87]], "main"], [[[745, 87], [780, 87]], "main"], [[[465, 122], [465, 160], [95, 160], [95, 122]], "web", [280, 154, "a copy of your profile: your own stays as it is"]]],
+      legend: [["main", "Claude and ModTrap"], ["game", "yours"], ["web", "where it works"]] },
+    parts: [{ title: "Step by step", steps: [
+      { done: "claude", go: "guide:chat", name: "Connect Claude Code once", text: "The jobs are carried out by your own Claude Code, on your own account. [Its guide](guide:chat) has every step." },
+      { go: "jobs", name: "Say how far it should go, and begin", text: "On [AI jobs](jobs), choose {Light}, {Balanced} or {Full}, write what matters to you, and press {Let Claude begin}. Leave “In a copy of this profile” ticked: MO2 then has a second profile for the AI modlist, and your own is not touched.",
+        mini: ["mission", [["card", 54, 42, 228, 62, "Turn this modlist into one for AI gameplay", ["Light · Balanced · Full", "In a copy of this profile"]], ["box", 54, 112, 228, "Keep my follower as she is"], ["btn", 54, 134, "Let Claude begin", true, true]]] },
+      { go: "jobs", name: "Answer when it asks", text: "Claude asks what only you can say: a follower you may love, a big quest mod. A box with the question comes up on whatever page is open. Press an answer or write your own. {Later} folds it away; it waits for as long as you need.",
+        mini: ["mods", [["row", 48, "Quiet Roads", { sel: true }], ["card", 120, 62, 162, 84, "Claude asks you something", ["May the AI play her?"], "warn"], ["row", 104, "Let the AI play her", { x: 128, to: 274, on: true, sel: true }], ["row", 124, "Keep her as she is", { x: 128, to: 274, sel: true }], ["btn", 242, 66, "Later"]]] },
+      { go: "jobPlan", name: "Tick the plan", text: "The plan lists what goes, what comes, which tools run and what is yours to do, each with its reason. Untick what you do not want, then press {Do what is ticked}. {Not yet: change it first} sends it back with your words. Before this nothing is changed; after it, what you ticked is done without asking again.",
+        mini: ["mission", [["row", 46, "Scripted Small Talk", { tick: true, sel: true, tag: "take out" }], ["row", 62, "Old Lanterns Romance", { tick: false, tag: "take out" }], ["row", 78, "SkyrimNet", { tick: true, sel: true, tag: "add" }], ["row", 94, "Run Synthesis", { tick: true, sel: true, tag: "tool" }], ["btn", 54, 118, "Do what is ticked", true, true], ["btn", 156, 118, "Not yet: change it first"]]] },
+      { go: "jobs", name: "Press the downloads that need you", text: "GitHub's files ModTrap gets by itself. Nexus gives its files only to your browser, unless you have Premium there and its key in ModTrap: then the page lists them, each with {Open its page}. Press the download button there; ModTrap takes the file when it is whole, and Claude goes on.",
+        mini: ["mission", [["card", 54, 44, 228, 78, "Downloads", []], ["row", 64, "SkyrimNet", { x: 60, to: 180, sel: true }], ["btn", 188, 63, "Open its page", true, true], ["row", 84, "Address Library", { x: 60, to: 180, sel: true }], ["btn", 188, 83, "Open its page"], ["row", 104, "An AI plugin", { x: 60, to: 276, tag: "here", level: "good" }]]] },
+      { go: "jobStop", name: "Let it work, or stop it", text: "The stages at the top say where it is, and beside the plan you see what Claude says and does. Write to it at any time. {Pause} holds it, {Go on} lets it go on: also after you closed ModTrap, on another day. Tools that need a hand say what to press in their window.",
+        mini: ["mission", [["card", 54, 44, 52, 30, "Plan", ["done"], "good"], ["card", 112, 44, 52, 30, "Take out", ["done"], "good"], ["card", 170, 44, 52, 30, "Install", ["going on"], "warn", true], ["card", 228, 44, 54, 30, "Tools", ["to come"]], ["btn", 180, 90, "Pause"], ["btn", 226, 90, "Stop…"]]] },
+      { go: "jobs", name: "Read the report, and start a new game", text: "It says what was changed, what was not, and what is left to you: usually choosing the new profile in MO2, starting a new game, and entering a key and a voice on SkyrimNet's own page. {Save the report} keeps it as a file. A save made with the old modlist does not fit the new one.",
+        mini: ["mission", [["card", 54, 44, 228, 72, "Done", ["Nine mods went, eleven came.", "Yours: choose “Default - AI” in MO2", "and start a new game."], "good"], ["btn", 62, 120, "Save the report"], ["btn", 170, 120, "Another job"]]] }] },
+      { title: "The demaster with Claude", rows: [
+        ["Switch it on", "Tick {With Claude} beside {Demaster Selected}: [show me](withClaude). From then on that button gives the demaster to Claude."],
+        ["What it does", "It makes the dry run, looks at each plugin that needs a judgement, settles what the evidence settles, and asks you the rest. Then it shows the whole plan once, and your Allow covers everything up to the tools."],
+        ["Without it", "Everything is as before: ModTrap does the demaster by its rules, and leaves what needs a judgement to you."]] },
+      { title: "Good to know", rows: [
+        ["Your own profile", "Stays as it was, with its saves. Mods are shared by both profiles, so the copy is small. A tool that runs for the new one gets an output of its own, so that it does not write over yours."],
+        ["Going back", "When the job is over, the button beside {Another job} leads back to your own profile. In the new one, each change has its Revert on [History](history)."],
+        ["New programs", "If Claude proposes a tool you do not have, ModTrap always asks before it is set up in MO2, whatever the plan says. A program can do what you can: allow it only if you trust its page."],
+        ["What it costs", "Your Claude plan's limits count. If they are reached, the job stands still and says so; press {Go on} later. SkyrimNet's own AI and voices are paid to whom you choose there."]] },
+      { title: "If something stops", stops: [
+        ["It stands still", "The yellow card on the page says why. Press {Go on}, or write to Claude what it should do."],
+        ["“The plan is ready” is gone", "ModTrap was closed meanwhile. Press {Go on}: Claude shows the plan again."],
+        ["A download does not come", "Open its page again, or press {Leave it out}: Claude goes on without it."]] }] },
 
   { id: "demaster", name: "Take a mod out", title: "Take a mod out (demaster)",
     text: "Other plugins can list a mod's plugin as a master. Disable the mod, and they miss it: the game may not start. ModTrap takes the mod out of those plugins first, in copies of its own, so that the mod can go.",

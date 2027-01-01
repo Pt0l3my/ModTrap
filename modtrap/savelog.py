@@ -28,6 +28,7 @@ from . import NAME, VERSION, logbook, sevenz
 
 BLOCK = 64 * 1024
 LINE_CAP = 1024 * 1024                 # a line longer than this is cut where it stands
+AI_JOBS = 5                             # of Claude's jobs, the newest
 JSON_CAP = 64 * 1024 * 1024            # a .json larger than this is packed as plain text
 FILE_CAP = 512 * 1024 * 1024           # a single file larger than this is left out
 JOBS = 40                              # the newest jobs of the session
@@ -225,6 +226,13 @@ def collect(session_dir: Path | None, profile_dir: Path | None, home_dir: Path, 
                     if f.stat().st_size > FILE_CAP:
                         continue
                     items.append(("tool-logs/%s/%s" % (d.name, f.name), f))
+        except OSError:
+            pass
+        # Claude's jobs (MT129): what was planned, done and told, the newest few. What was said in them stays here.
+        try:
+            for d in sorted(p for p in (session_dir / "missions").iterdir() if p.is_dir())[-AI_JOBS:]:
+                if (d / "mission.json").is_file():
+                    items.append(("missions/%s/mission.json" % d.name, d / "mission.json"))
         except OSError:
             pass
         try:
